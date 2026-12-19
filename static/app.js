@@ -118,6 +118,14 @@
     return data;
   }
 
+  // "+5 XP, +1 gold" (or just "+5 XP") for a tick or quest result.
+  function earned(r) {
+    const parts = [];
+    if (r && r.xp) parts.push(`+${r.xp} XP`);
+    if (r && r.gold) parts.push(`+${r.gold} gold`);
+    return parts.length ? parts.join(", ") : "";
+  }
+
   let flashTimer = null;
   function flash(msg, bad) {
     let el = document.getElementById("flash");
@@ -827,7 +835,7 @@
       if (form && el.dataset.id) form.scrollIntoView({ behavior: "smooth", block: "center" });
     },
     tick: (el) => act(() => api("POST", "/habit/tick", { habit_id: +el.dataset.id, player_id: state.me.id, date: el.dataset.date }),
-      (r) => (r && r.pending ? "Ticked. Waiting for a game master." : "Ticked!")),
+      (r) => (r && r.pending ? `Ticked. ${earned(r)} once a game master approves.` : `Ticked! ${earned(r)}`)),
     undo: (el) => act(() => api("POST", "/undo", { ledger_id: +el.dataset.id }), "Undone."),
     "goal-done": (el) => act(() => api("POST", "/goal/progress", { goal_id: +el.dataset.id, amount: 1 }), (r) => (r && r.pending ? "Sent for approval." : "Goal complete!")),
     redeem: (el) => {
@@ -863,7 +871,7 @@
         creator ? `Welcome, ${state.me.name}! Your adventure starts now.` : "Hero saved.");
     },
     "quest-done": (f, d) => act(() => api("POST", "/quest/done", { quest_id: +f.dataset.id, player_id: state.me.id, date: d.date || today() }),
-      (r) => (r && r.pending ? "Logged. Waiting for a game master." : "Quest done!")),
+      (r) => (r && r.pending ? `Logged. ${earned(r)} once a game master approves.` : `Quest done! ${earned(r)}`)),
     "goal-new": (f, d) => act(() => api("POST", "/goal", { title: d.title, size: d.size, stat: d.stat, player_id: state.me.id }), state.me.is_gm ? "Goal added." : "Sent to your game master."),
     fit: (f, d) => act(() => api("POST", "/fit/log", { player_id: state.me.id, minutes: parseInt(d.minutes, 10), date: d.date || today() }),
       (r) => (r && r.pending ? "Logged. Waiting for a game master." : r && r.bonus ? "Workout logged. Weekly bonus!" : "Workout logged.")),

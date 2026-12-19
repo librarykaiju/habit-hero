@@ -1644,7 +1644,7 @@ def do_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> di
         pending=pending,
         note=quest["title"],
     )
-    return {"ledger_id": lid, "pending": pending}
+    return {"ledger_id": lid, "pending": pending, "xp": quest["xp"], "gold": quest["gold"]}
 
 
 def undo_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
@@ -1764,7 +1764,7 @@ def tick_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         pending=pending,
         note=habit["title"],
     )
-    return {"ledger_id": lid, "pending": pending}
+    return {"ledger_id": lid, "pending": pending, "xp": xp, "gold": base_gold}
 
 
 def delete_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:

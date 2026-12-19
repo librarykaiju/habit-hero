@@ -267,6 +267,7 @@ class TestServer(unittest.TestCase):
         }, token=gm_token)
         self.assertEqual(status, 200, body)
         self.assertFalse(body["pending"])
+        self.assertEqual((body["xp"], body["gold"]), (25, 5))
 
         status, kid = self.request("GET", "/api/players", token=gm_token)
         target = next(p for p in kid["players"] if p["id"] == kid_id)
