@@ -92,7 +92,7 @@ class TestDashboardCompat(unittest.TestCase):
     def test_shared_key_get_rpg_requires_gm(self):
         # No players yet; shared key should not authenticate.
         status, body = self.request("GET", "/api/rpg", shared_key="dashboard-secret")
-        self.assertEqual(status, 403, body)
+        self.assertEqual(status, 401, body)
 
     def test_shared_key_get_rpg(self):
         self.bootstrap("Mom", "secret")

@@ -1262,18 +1262,17 @@
     }
   }
 
-  // Detect empty DB: if /api/me fails with no token, offer first-run.
+  // First run is decided by the server, not by guessing from a failed login:
+  // GET /api/setup is public and says whether any player exists yet.
   async function detectFirstRun() {
     try {
-      await api("GET", "/me");
-      return false;
+      const res = await api("GET", "/setup");
+      return !!(res && res.needs_setup);
     } catch (err) {
-      if (err.status === 401) return true;
       return false;
     }
   }
 
-  // Override init to handle first-run
   async function runInit() {
     if (state.view === "party") {
       renderParty();
@@ -1281,21 +1280,27 @@
       return;
     }
 
-    const firstRun = await detectFirstRun();
-    if (firstRun) {
+    if (await detectFirstRun()) {
+      state.token = null;
+      localStorage.removeItem(TOKEN_KEY);
       showLogin(true);
-    } else {
-      try {
-        await loadPayload();
-        renderTabs();
-      } catch (err) {
-        if (err.status === 401) {
-          showLogin(false);
-        } else {
-          setMessage("Server error: " + err.message, true);
-          showLogin(false);
-        }
+      return;
+    }
+    if (!state.token) {
+      showLogin(false);
+      return;
+    }
+    try {
+      await loadPayload();
+      renderTabs();
+    } catch (err) {
+      if (err.status === 401) {
+        state.token = null;
+        localStorage.removeItem(TOKEN_KEY);
+      } else {
+        setMessage("Server error: " + err.message, true);
       }
+      showLogin(false);
     }
   }
 

@@ -395,7 +395,13 @@ def get_int_setting(conn: sqlite3.Connection, key: str, default: int) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _fail_key(name: str) -> str:
+    # Logins match names case-insensitively, so lockouts must too.
+    return (name or "").strip().lower()
+
+
 def is_locked(conn: sqlite3.Connection, name: str) -> bool:
+    name = _fail_key(name)
     row = conn.execute("SELECT fails, last_fail FROM login_fails WHERE name=?", (name,)).fetchone()
     if not row:
         return False
@@ -406,6 +412,7 @@ def is_locked(conn: sqlite3.Connection, name: str) -> bool:
 
 
 def record_fail(conn: sqlite3.Connection, name: str):
+    name = _fail_key(name)
     conn.execute(
         """INSERT INTO login_fails (name, fails, last_fail)
            VALUES (?, 1, ?)
@@ -415,6 +422,7 @@ def record_fail(conn: sqlite3.Connection, name: str):
 
 
 def clear_fails(conn: sqlite3.Connection, name: str):
+    name = _fail_key(name)
     conn.execute("DELETE FROM login_fails WHERE name=?", (name,))
 
 
@@ -439,6 +447,10 @@ def load_session_player(conn: sqlite3.Connection, token: str | None) -> sqlite3.
     if row:
         conn.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now_iso(), _hash_token(token)))
     return row
+
+
+class AuthRequired(PermissionError):
+    """No valid session. Answered with 401 so clients know to show the login."""
 
 
 def auth_for_request(handler: SimpleHTTPRequestHandler) -> sqlite3.Row | None:
@@ -1436,6 +1448,9 @@ def save_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
                WHERE id=?""",
             (name, party_id, color, is_gm, is_kid, pin_hash, n, player_id),
         )
+        # A GM saving a player (new PIN, rename) also lifts any lockout on that name.
+        clear_fails(conn, name)
+        clear_fails(conn, existing["name"])
         # Keep gm_parties in sync when a GM has a party.
         if is_gm and party_id:
             conn.execute(
@@ -1459,6 +1474,9 @@ def save_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
             (name, party_id, color, is_gm, is_kid, pin_hash, None, n, n),
         )
         player_id = cur.lastrowid
+        # Old failed logins under this name (for example typos before the
+        # account existed) must not lock out a brand-new player.
+        clear_fails(conn, name)
         if is_gm and party_id:
             conn.execute(
                 "INSERT OR IGNORE INTO gm_parties (player_id, party_id, created) VALUES (?, ?, ?)",
@@ -1562,7 +1580,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _require_player(self) -> sqlite3.Row:
         p = auth_for_request(self)
         if not p:
-            raise PermissionError("Authentication required")
+            raise AuthRequired("Authentication required")
         return p
 
     def _dashboard_auth(self) -> tuple[sqlite3.Row, bool] | None:
@@ -1607,6 +1625,11 @@ class Handler(SimpleHTTPRequestHandler):
                         p = self._require_player()
                         self._ok(rpg_payload(conn, p))
                 return
+            if path == "/api/setup":
+                with _db_lock, _conn() as conn:
+                    count = conn.execute("SELECT COUNT(*) AS c FROM players").fetchone()["c"]
+                self._ok({"needs_setup": count == 0})
+                return
             if path == "/api/payload":
                 p = self._require_player()
                 with _db_lock, _conn() as conn:
@@ -1635,6 +1658,8 @@ class Handler(SimpleHTTPRequestHandler):
             # static files for unmatched paths
             self.path = "/index.html" if path == "/" else path
             super().do_GET()
+        except AuthRequired as e:
+            self._err(401, str(e))
         except PermissionError as e:
             self._err(403, str(e))
         except ValueError as e:
@@ -1691,6 +1716,8 @@ class Handler(SimpleHTTPRequestHandler):
                 result = self._dispatch_api(conn, path, body, p)
                 self._ok(result)
 
+        except AuthRequired as e:
+            self._err(401, str(e))
         except PermissionError as e:
             self._err(403, str(e))
         except ValueError as e:

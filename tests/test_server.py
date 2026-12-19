@@ -119,6 +119,43 @@ class TestServer(unittest.TestCase):
         status, body = self.request("POST", "/api/login", {"name": "Mom", "pin": "secret"})
         self.assertEqual(status, 429, body)
 
+    def test_setup_status_and_401(self):
+        status, body = self.request("GET", "/api/setup")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["needs_setup"])
+        status, _ = self.request("GET", "/api/me")
+        self.assertEqual(status, 401)
+        self.bootstrap()
+        status, body = self.request("GET", "/api/setup")
+        self.assertFalse(body["needs_setup"])
+
+    def test_new_player_not_locked_by_old_failures(self):
+        # Someone mistyped "Linc" five times before the GM made the account.
+        gm = self.bootstrap()
+        for i in range(5):
+            self.request("POST", "/api/login", {"name": "linc", "pin": "0000"})
+        status, body = self.request("POST", "/api/login", {"name": "Linc", "pin": "0000"})
+        self.assertEqual(status, 429, "lockout is case-insensitive")
+        status, kid = self.request("POST", "/api/players", {
+            "name": "Linc", "is_kid": True, "pin": "0818",
+        }, token=gm)
+        self.assertEqual(status, 200, kid)
+        status, body = self.request("POST", "/api/login", {"name": "Linc", "pin": "0818"})
+        self.assertEqual(status, 200, body)
+        self.assertIn("token", body)
+
+    def test_gm_pin_reset_lifts_lockout(self):
+        gm = self.bootstrap()
+        status, kid = self.request("POST", "/api/players", {"name": "Bay", "is_kid": True, "pin": "1129"}, token=gm)
+        for i in range(5):
+            self.request("POST", "/api/login", {"name": "Bay", "pin": "9999"})
+        status, _ = self.request("POST", "/api/login", {"name": "Bay", "pin": "1129"})
+        self.assertEqual(status, 429)
+        status, _ = self.request("POST", "/api/players", {"id": kid["id"], "name": "Bay", "pin": "2222"}, token=gm)
+        self.assertEqual(status, 200)
+        status, body = self.request("POST", "/api/login", {"name": "Bay", "pin": "2222"})
+        self.assertEqual(status, 200, body)
+
     def make_family(self):
         gm_token = self.bootstrap()
         status, party = self.request("POST", "/api/parties", {"name": "Family"}, token=gm_token)
