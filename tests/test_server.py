@@ -213,6 +213,64 @@ class TestServer(unittest.TestCase):
     def test_party_and_player_crud(self):
         self.make_family()
 
+    def test_item_library_upload_trophy_armory_and_gift(self):
+        import base64 as b64
+        self.make_family()
+        status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        kid_token = login["token"]
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+        pic = "data:image/png;base64," + b64.b64encode(png).decode()
+
+        # Only a game master can upload, and only real pictures are accepted.
+        status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "shelf", "image": pic}, token=kid_token)
+        self.assertEqual(status, 403, body)
+        fake = "data:image/png;base64," + b64.b64encode(b"<svg onload=alert(1)>").decode()
+        status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "shelf", "image": fake}, token=self.gm_token)
+        self.assertEqual(status, 400, body)
+        status, item = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "shelf", "rarity": "rare", "image": pic}, token=self.gm_token)
+        self.assertEqual(status, 200, item)
+        self.assertEqual(item["key"], f"custom:{item['id']}")
+
+        # The picture is served from the data folder.
+        req = urllib.request.Request(self.url(item["image"]))
+        with urllib.request.urlopen(req) as resp:
+            self.assertEqual(resp.headers["Content-Type"], "image/png")
+            self.assertEqual(resp.read(), png)
+
+        # A habit can use it as its trophy; the material still upgrades the name.
+        status, habit = self.request("POST", "/api/habit", {
+            "title": "Lift", "stat": "STR", "week_aim": 1, "party_id": self.party_id,
+            "assigned_to": [self.kid_id], "trophy_item": item["key"],
+        }, token=self.gm_token)
+        self.assertEqual(status, 200, habit)
+        status, body = self.request("POST", "/api/habit/tick", {"habit_id": habit["id"], "player_id": self.kid_id}, token=self.gm_token)
+        self.assertEqual(status, 200, body)
+        status, payload = self.request("GET", "/api/payload", token=kid_token)
+        trophy = next(i for i in payload["inventory"] if i["source"] == "trophy")
+        self.assertEqual((trophy["name"], trophy["slot"]), ("Leather Dumbbell", "shelf"))
+        self.assertTrue(trophy["image"].startswith(f"/item-img/{item['id']}"))
+
+        # Built-in pictures can be picked too.
+        status, h2 = self.request("POST", "/api/habit", {"title": "Read", "stat": "INT", "trophy_item": "cape"}, token=self.gm_token)
+        self.assertEqual(status, 200, h2)
+        status, bad = self.request("POST", "/api/habit", {"title": "Read", "stat": "INT", "trophy_item": "custom:999"}, token=self.gm_token)
+        self.assertEqual(status, 400, bad)
+
+        # Wearable uploads can be stocked in the armory and given directly.
+        status, hat = self.request("POST", "/api/items", {"name": "Party Hat", "slot": "head", "image": pic}, token=self.gm_token)
+        status, stocked = self.request("POST", "/api/armory", {"item_key": hat["key"], "price": 0}, token=self.gm_token)
+        self.assertEqual(status, 200, stocked)
+        status, bought = self.request("POST", "/api/armory/buy", {"armory_id": stocked["id"]}, token=kid_token)
+        self.assertEqual(status, 200, bought)
+        status, gift = self.request("POST", "/api/items/give", {"item_key": hat["key"], "player_id": self.kid_id}, token=self.gm_token)
+        self.assertEqual(status, 200, gift)
+        status, payload = self.request("GET", "/api/payload", token=kid_token)
+        self.assertEqual(sum(1 for i in payload["inventory"] if i["item_key"] == hat["key"]), 2)
+
+        # Items in use can't be deleted.
+        status, body = self.request("POST", "/api/items/delete", {"id": hat["id"]}, token=self.gm_token)
+        self.assertEqual(status, 400, body)
+
     def test_bounty_is_claimed_by_the_first_to_finish(self):
         self.make_family()
         status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})

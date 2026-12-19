@@ -451,6 +451,7 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   place-items: center;
 }
 .item-tile .icon svg { width: 80%; height: 80%; }
+.item-tile .icon .item-img { width: 80%; height: 80%; }
 .item-tile .nm { font-weight: 700; line-height: 1.15; }
 .item-tile .rar { font-family: var(--display); font-size: .68rem; text-transform: uppercase; }
 .item-tile.equipped::after {
@@ -665,3 +666,7 @@ tr.put-away td:last-child { opacity: 1; }
 @media (min-width: 701px) {
   .header-links { display: contents; }
 }
+
+/* uploaded item pictures */
+.item-img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; display: block; }
+.slot .item-img { width: 2.2rem; height: 2.2rem; }

@@ -419,7 +419,7 @@
 
   function heroAvatar(p, lookOverride) {
     if (!HH.avatarSvg) return `<span class="initial">${esc((p.name || "?").slice(0, 1).toUpperCase())}</span>`;
-    const gear = ((state.payload && state.payload.inventory) || []).filter((i) => i.player_id === p.id && i.equipped);
+    const gear = ((state.payload && state.payload.inventory) || []).filter((i) => i.player_id === p.id && i.equipped && !i.image);
     return HH.avatarSvg(lookOverride || p.look, { gear, color: heroColor(p), label: p.name });
   }
   HH.heroAvatar = heroAvatar;
@@ -676,7 +676,7 @@
     if (!state.me.is_gm) return "";
     return `<div class="grid two">
       <div class="stack">${gmApprovals()}${gmLogForParty()}${gmBonus()}${gmGoals()}</div>
-      <div class="stack">${gmQuests()}${gmHabits()}${gmRewards()}</div>
+      <div class="stack">${gmQuests()}${gmHabits()}${gmRewards()}${gmItems()}</div>
     </div>
     <div class="grid two" style="margin-top:1.5rem">
       <div class="stack">${gmPlayers()}</div>
@@ -770,7 +770,8 @@
         <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || "CON")}</select></div>
         <div class="form-row"><label>Weekly aim</label><input type="number" name="week_aim" min="1" max="7" value="${editing.week_aim || 5}"><span class="muted small-text">days a week for a trophy</span></div>
         <div class="form-row"><label>Trophy</label><label><input type="checkbox" name="trophy_enabled" ${trophyOn ? "checked" : ""}> award a trophy item</label></div>
-        <div class="form-row"><label>Custom trophy</label><input name="trophy_title" value="${esc(editing.trophy_title || "")}" placeholder="Optional name, like Sparkle Brush"></div>
+        <div class="form-row"><label>Trophy item</label><select name="trophy_item">${trophyOptions(editing.trophy_item || "")}</select></div>
+        <p class="muted small-text" style="margin:-.25rem 0 .5rem">It starts as leather and upgrades to iron, golden, crystal and flame as the weeks add up. Upload your own in the Item library.</p>
         ${partySelect("party_id", editing.party_id, true)}
         <fieldset><legend>For (none ticked = everyone)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
         <div class="actions"><button class="primary" type="submit">Save habit</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="habit" data-id="">Cancel</button>` : ""}</div>
@@ -778,11 +779,85 @@
       ${habits.length ? `<div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>Habit</th><th>Stat</th><th>Aim</th><th>For</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`);
   }
 
+  // Trophy menu: the stat's default, the built-in pictures, then uploads.
+  function trophyOptions(current) {
+    const built = (state.payload.trophy_choices || []).map((t) => `<option value="${esc(t.key)}" ${t.key === current ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+    const mine = (state.payload.custom_items || []).map((c) => `<option value="${esc(c.key)}" ${c.key === current ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+    return `<option value="" ${!current ? "selected" : ""}>Default for the habit's stat</option>
+      <optgroup label="Built-in">${built}</optgroup>${mine ? `<optgroup label="Your uploads">${mine}</optgroup>` : ""}`;
+  }
+
+  // Wearable gear: uploads first, then the built-in catalog.
+  function gearOptions(current) {
+    const mine = (state.payload.custom_items || []).filter((c) => c.slot !== "shelf");
+    const catalog = (state.payload.catalog || []).filter((c) => c.slot !== "pet" && !c.trophy);
+    const opt = (c) => `<option value="${esc(c.key)}" ${c.key === current ? "selected" : ""}>${esc(c.name)} (${esc(c.rarity)})</option>`;
+    return (mine.length ? `<optgroup label="Your uploads">${mine.map(opt).join("")}</optgroup>` : "") + `<optgroup label="Built-in">${catalog.map(opt).join("")}</optgroup>`;
+  }
+
+  const ITEM_SLOTS = [["shelf", "Shelf only (a trophy to show off)"], ["head", "Head"], ["body", "Body"], ["weapon", "Weapon"], ["offhand", "Off-hand"], ["back", "Back"], ["feet", "Feet"], ["gloves", "Gloves"]];
+  const RARITIES = ["common", "uncommon", "rare", "epic", "legendary"];
+
+  function gmItems() {
+    const items = state.payload.custom_items || [];
+    const editing = items.find((i) => i.id === state.edit.item) || {};
+    const everyItem = (state.payload.custom_items || []).map((c) => [c.key, `${c.name} (yours)`])
+      .concat((state.payload.catalog || []).filter((c) => c.slot !== "pet").map((c) => [c.key, c.name]));
+    const list = items.length ? `<div class="item-grid">${items.map((i) => `
+      <div class="item-tile rarity-${esc(i.rarity)}">
+        <div class="icon">${HH.itemSvg ? HH.itemSvg(i) : ""}</div>
+        <div class="nm">${esc(i.name)}</div>
+        <div class="rar">${esc(i.rarity)} · ${esc((ITEM_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1].split(" (")[0])}</div>
+        <div class="actions"><button class="small" data-act="edit" data-kind="item" data-id="${i.id}">Edit</button><button class="small danger" data-act="item-delete" data-id="${i.id}">Delete</button></div>
+      </div>`).join("")}</div>` : `<p class="empty">No uploads yet.</p>`;
+    return panel("Item library", PILLS[7], "~/gm/items.txt", `
+      <form class="form" data-form="item">
+        <h4>${editing.id ? "Edit item" : "Upload an item"}</h4>
+        <input type="hidden" name="id" value="${editing.id || ""}">
+        <div class="form-row"><label>Picture</label><input type="file" name="picture" accept="image/png,image/jpeg,image/gif,image/webp" ${editing.id ? "" : "required"}></div>
+        <div class="form-row"><label>Name</label><input name="name" required maxlength="40" value="${esc(editing.name || "")}" placeholder="Dumbbell"></div>
+        <div class="form-row"><label>Slot</label><select name="slot">${options(ITEM_SLOTS, editing.slot || "shelf")}</select></div>
+        <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, editing.rarity || "common")}</select></div>
+        <p class="muted small-text" style="margin:-.25rem 0 .5rem">Square pictures work best. Big ones are shrunk to 128 pixels. Uploads show in the bag and gear slots; the pixel hero keeps its own look.</p>
+        <div class="actions"><button class="primary" type="submit">${editing.id ? "Save item" : "Upload"}</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="item" data-id="">Cancel</button>` : ""}</div>
+      </form>
+      ${list}
+      <h4 style="margin-top:1.25rem">Give an item</h4>
+      <form class="form" data-form="give">
+        <div class="form-row"><label>Item</label><select name="item_key">${options(everyItem)}</select></div>
+        <div class="form-row"><label>To</label><select name="player_id">${options((state.payload.players || []).map((p) => [p.id, p.name]))}</select></div>
+        <div class="actions"><button class="primary" type="submit">Give it</button></div>
+      </form>`);
+  }
+
+  // Shrink a picked picture to at most 128px and return it as a PNG data URL.
+  function pictureToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return resolve(null);
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return reject(new Error("Pick a PNG, JPG, GIF or WebP picture"));
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 128 / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const g = canvas.getContext("2d");
+        g.imageSmoothingEnabled = scale < 1;
+        g.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL("image/png"));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That picture could not be read")); };
+      img.src = url;
+    });
+  }
+
   function gmRewards() {
     const rewards = state.payload.rewards || [];
     const armory = state.payload.armory || [];
     const catalog = state.payload.catalog || [];
-    const itemName = (key) => (catalog.find((c) => c.key === key) || {}).name || key;
+    const itemName = (key) => (catalog.concat(state.payload.custom_items || []).find((c) => c.key === key) || {}).name || key;
     return panel("Rewards and armory", PILLS[6], "~/gm/shop.txt", `
       <h4>Reward shop (real-life treats)</h4>
       <form class="form" data-form="reward">
@@ -794,7 +869,7 @@
       ${rewards.length ? `<div class="table-wrap"><table><tbody>${rewards.map((r) => `<tr><td>${esc(r.title)}</td><td class="num">${r.price} g</td><td><button class="small danger" data-act="reward-delete" data-id="${r.id}">Delete</button></td></tr>`).join("")}</tbody></table></div>` : ""}
       <h4 style="margin-top:1.25rem">Armory (cosmetic gear for gold)</h4>
       ${catalog.length ? `<form class="form" data-form="armory">
-        <div class="form-row"><label>Item</label><select name="item_key">${options(catalog.filter((c) => c.slot !== "pet" && !c.trophy).map((c) => [c.key, `${c.name} (${c.rarity})`]))}</select></div>
+        <div class="form-row"><label>Item</label><select name="item_key">${gearOptions()}</select></div>
         <div class="form-row"><label>Price</label><input type="number" name="price" placeholder="leave blank for the suggested price" min="0"> <span>gold</span></div>
         ${partySelect("party_id", null, true)}
         <div class="actions"><button class="primary" type="submit">Stock it</button></div>
@@ -893,6 +968,7 @@
     "goal-no": (el) => act(() => api("POST", "/goal/notyet", { goal_id: +el.dataset.id }), "Goal set aside."),
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
     "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
+    "item-delete": (el) => confirm("Delete this item from the library?") && act(() => api("POST", "/items/delete", { id: +el.dataset.id }), "Item deleted."),
     "quest-delete": (el) => confirm("Delete this quest?") && act(() => api("POST", "/quest/delete", { quest_id: +el.dataset.id }), "Quest deleted."),
     "habit-delete": (el) => confirm("Delete this habit?") && act(() => api("POST", "/habit/delete", { habit_id: +el.dataset.id }), "Habit deleted."),
     "reward-delete": (el) => confirm("Delete this reward?") && act(() => api("POST", "/reward/delete", { id: +el.dataset.id }), "Reward deleted."),
@@ -935,6 +1011,13 @@
       }
       return act(async () => results, `Logged ${plural(ok, "entry", "entries")}${skipped ? `, skipped ${skipped} already done` : ""}.`);
     },
+    item: (f, d) => act(async () => {
+      const image = await pictureToDataUrl(f.querySelector('input[type="file"]').files[0]);
+      const r = await api("POST", "/items", { id: intOrNull(d.id), name: d.name, slot: d.slot, rarity: d.rarity, image });
+      state.edit.item = null;
+      return r;
+    }, d.id ? "Item saved." : "Uploaded. Pick it as a trophy, stock it in the armory or give it away."),
+    give: (f, d) => act(() => api("POST", "/items/give", { item_key: d.item_key, player_id: +d.player_id }), `Given to ${nameOf(+d.player_id)}.`),
     bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, reason: d.reason }), "Bonus given."),
     quest: (f, d) => act(() => api("POST", "/quest", {
       id: intOrNull(d.id), title: d.title, diff: d.diff, stat: d.stat, stats: [d.stat], repeats: parseInt(d.repeats, 10) || 1,
@@ -942,7 +1025,7 @@
     }).then((r) => { state.edit.quest = null; return r; }), d.bounty === "1" ? "Bounty posted." : "Quest saved."),
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
-      trophy_title: d.trophy_title || "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),
+      trophy_item: d.trophy_item || "", trophy_title: "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),
     }).then((r) => { state.edit.habit = null; return r; }), "Habit saved."),
     reward: (f, d) => act(() => api("POST", "/reward", { title: d.title, price: parseInt(d.price, 10) || 0, party_id: intOrNull(d.party_id) }), "Reward added."),
     armory: (f, d) => act(() => api("POST", "/armory", { item_key: d.item_key, price: d.price === "" ? null : parseInt(d.price, 10), party_id: intOrNull(d.party_id) }), "Stocked."),

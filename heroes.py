@@ -7,6 +7,7 @@ management, backlog, GM actions, dashboard compatibility layer.
 Run: python heroes.py
 """
 
+import base64
 import hashlib
 import hmac
 import json
@@ -20,7 +21,7 @@ import time
 import traceback
 from datetime import date, datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import loot
 import pets as petrules
@@ -343,6 +344,17 @@ def _schema_sql() -> str:
             updated TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS custom_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            slot TEXT NOT NULL,
+            rarity TEXT NOT NULL DEFAULT 'common',
+            image_ext TEXT NOT NULL,
+            party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS level_chests (
             player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
             level INTEGER NOT NULL,
@@ -404,6 +416,7 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "quests", "hidden", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "quests", "bounty", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "habits", "trophy_title", "TEXT")
+    _ensure_column(conn, "habits", "trophy_item", "TEXT")
     _ensure_column(conn, "armory", "item_key", "TEXT")
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
 
@@ -880,6 +893,9 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
         "goals": goals,
         "rewards": rewards,
         "armory": armory,
+        "custom_items": [custom_item_dict(r) for r in conn.execute("SELECT * FROM custom_items ORDER BY name")
+                         if in_visible(r["party_id"])],
+        "trophy_choices": [{"key": shape, "name": name, "slot": loot.TROPHY_SLOTS[shape]} for shape, name in TROPHY_CHOICES.items()],
         "ledger": ledger,
         "pending": pending,
         "inventory": [inventory_dict(r) for r in conn.execute("SELECT * FROM inventory ORDER BY id DESC") if r["player_id"] in visible_ids],
@@ -1045,10 +1061,16 @@ def owned_keys(conn: sqlite3.Connection, player_id: int) -> set[str]:
 
 def inventory_dict(row: sqlite3.Row) -> dict:
     d = row_to_dict(row)
-    d["shape"] = d["item_key"].split(":")[0]
-    if d["item_key"].startswith("trophy:"):
-        d["shape"] = loot.TROPHY_SHAPES.get(d["item_key"].split(":")[1], ("cape",))[0]
+    key = d["item_key"]
+    d["shape"] = key.split(":")[0]
+    if key.startswith("trophy:"):
+        key = key[len("trophy:"):]
         d["trophy"] = True
+        # trophy:STR (by stat), trophy:gloves (a chosen shape) or trophy:custom:5 (an upload)
+        d["shape"] = loot.TROPHY_SHAPES[key][0] if key in loot.TROPHY_SHAPES else key.split(":")[0]
+    if key.startswith("custom:"):
+        d["shape"] = "custom"
+        d["image"] = custom_image_url(key)
     d["color"] = loot.MATERIALS.get(d.get("material") or "", (None, "#e9e3d6"))[1]
     return d
 
@@ -1179,7 +1201,7 @@ def _sync_trophy_item(conn, player_id: int, habit, announce: bool = False):
     current = conn.execute(
         "SELECT * FROM inventory WHERE player_id=? AND source='trophy' AND source_ref=?", (player_id, habit["id"])
     ).fetchone()
-    item = loot.trophy_item(habit["stat"], weeks, habit["trophy_title"]) if habit["trophy_enabled"] else None
+    item = habit_trophy_item(conn, habit, weeks) if habit["trophy_enabled"] else None
     event = {"type": "trophy", "habit": habit["title"], "weeks": weeks}
     if announce and not habit["trophy_enabled"]:
         emit({"type": "bonus", "player_id": player_id,
@@ -1244,11 +1266,183 @@ def equip_item(conn, data: dict, by_player) -> dict:
     return {"inventory_id": inv["id"], "equipped": equip}
 
 
+# ---------------------------------------------------------------------------
+# Item library: pictures a game master uploads for gear and trophies
+# ---------------------------------------------------------------------------
+
+CUSTOM_SLOTS = ("head", "body", "weapon", "offhand", "back", "feet", "gloves", "shelf")
+IMAGE_TYPES = {"png": b"\x89PNG\r\n\x1a\n", "jpg": b"\xff\xd8\xff", "gif": b"GIF8", "webp": b"RIFF"}
+MAX_IMAGE_BYTES = 400_000
+
+
+def items_dir() -> str:
+    return os.path.join(DATA_DIR, "items")
+
+
+def custom_image_url(key: str) -> str | None:
+    try:
+        item_id = int(key.split(":")[1])
+    except (IndexError, ValueError):
+        return None
+    with _conn() as conn:
+        row = conn.execute("SELECT updated FROM custom_items WHERE id=?", (item_id,)).fetchone()
+    return f"/item-img/{item_id}?v={quote(row['updated'])}" if row else None
+
+
+def custom_item_dict(row) -> dict:
+    d = row_to_dict(row)
+    d["key"] = f"custom:{row['id']}"
+    d["image"] = f"/item-img/{row['id']}?v={quote(row['updated'])}"
+    d["shape"] = "custom"
+    return d
+
+
+def _decode_image(data_url: str) -> tuple[str, bytes]:
+    m = re.match(r"^data:image/(png|jpeg|jpg|gif|webp);base64,(.+)$", data_url or "", re.S)
+    if not m:
+        raise ValueError("Pick a PNG, JPG, GIF or WebP picture")
+    ext = "jpg" if m.group(1) in ("jpeg", "jpg") else m.group(1)
+    try:
+        raw = base64.b64decode(m.group(2), validate=True)
+    except Exception:
+        raise ValueError("That picture could not be read")
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise ValueError("That picture is too big. Keep it under 400 KB")
+    if not raw.startswith(IMAGE_TYPES[ext]) or (ext == "webp" and raw[8:12] != b"WEBP"):
+        raise ValueError("That file is not the picture type it claims to be")
+    return ext, raw
+
+
+def save_custom_item(conn, data: dict, by_player) -> dict:
+    """Create or edit a library item. A new item needs a picture; an edit may keep the old one."""
+    name = (data.get("name") or "").strip()[:40]
+    if not name:
+        raise ValueError("Give the item a name")
+    slot = data.get("slot") or "shelf"
+    if slot not in CUSTOM_SLOTS:
+        raise ValueError("Unknown slot")
+    rarity = data.get("rarity") or "common"
+    if rarity not in loot.RARITIES:
+        raise ValueError("Unknown rarity")
+    party_id = data.get("party_id")
+    party_id = int(party_id) if party_id not in (None, "") else None
+    assert_gm_scope(conn, by_player, party_id)
+    item_id = data.get("id")
+    image = _decode_image(data["image"]) if data.get("image") else None
+    n = now_iso()
+    if item_id:
+        item_id = int(item_id)
+        old = conn.execute("SELECT * FROM custom_items WHERE id=?", (item_id,)).fetchone()
+        if not old:
+            raise ValueError("Item not found")
+        assert_gm_scope(conn, by_player, old["party_id"])
+        ext = image[0] if image else old["image_ext"]
+        conn.execute("UPDATE custom_items SET name=?, slot=?, rarity=?, image_ext=?, party_id=?, updated=? WHERE id=?",
+                     (name, slot, rarity, ext, party_id, n, item_id))
+        # Heroes who already own it see the new name and slot.
+        conn.execute("UPDATE inventory SET name=?, slot=?, rarity=?, updated=? WHERE item_key=?",
+                     (name, slot, rarity, n, f"custom:{item_id}"))
+    else:
+        if not image:
+            raise ValueError("Pick a picture for the item")
+        ext = image[0]
+        item_id = conn.execute(
+            "INSERT INTO custom_items (name, slot, rarity, image_ext, party_id, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (name, slot, rarity, ext, party_id, n, n),
+        ).lastrowid
+    if image:
+        os.makedirs(items_dir(), exist_ok=True)
+        for old_ext in IMAGE_TYPES:
+            path = os.path.join(items_dir(), f"{item_id}.{old_ext}")
+            if old_ext != ext and os.path.exists(path):
+                os.remove(path)
+        with open(os.path.join(items_dir(), f"{item_id}.{ext}"), "wb") as fh:
+            fh.write(image[1])
+    # Trophies that use this picture follow its slot.
+    for h in conn.execute("SELECT * FROM habits WHERE trophy_item=?", (f"custom:{item_id}",)).fetchall():
+        for r in conn.execute("SELECT DISTINCT player_id FROM trophy_weeks WHERE habit_id=?", (h["id"],)).fetchall():
+            _sync_trophy_item(conn, r["player_id"], h)
+    return custom_item_dict(conn.execute("SELECT * FROM custom_items WHERE id=?", (item_id,)).fetchone())
+
+
+def delete_custom_item(conn, data: dict, by_player) -> dict:
+    item_id = int(data["id"])
+    row = conn.execute("SELECT * FROM custom_items WHERE id=?", (item_id,)).fetchone()
+    if not row:
+        raise ValueError("Item not found")
+    assert_gm_scope(conn, by_player, row["party_id"])
+    key = f"custom:{item_id}"
+    owned = conn.execute("SELECT COUNT(*) AS c FROM inventory WHERE item_key IN (?, ?)", (key, f"trophy:{key}")).fetchone()["c"]
+    used = conn.execute("SELECT COUNT(*) AS c FROM habits WHERE trophy_item=?", (key,)).fetchone()["c"]
+    if owned or used:
+        raise ValueError("Heroes own this item or a habit uses it as a trophy, so it can't be deleted")
+    conn.execute("DELETE FROM armory WHERE item_key=?", (key,))
+    conn.execute("DELETE FROM custom_items WHERE id=?", (item_id,))
+    path = os.path.join(items_dir(), f"{item_id}.{row['image_ext']}")
+    if os.path.exists(path):
+        os.remove(path)
+    return {"deleted": item_id}
+
+
+def item_for_key(conn, key: str | None) -> dict | None:
+    """A catalog item, or a library upload as an item dict."""
+    if not key:
+        return None
+    if key.startswith("custom:"):
+        row = conn.execute("SELECT * FROM custom_items WHERE id=?", (int(key.split(":")[1]),)).fetchone()
+        if not row:
+            return None
+        return {"key": key, "name": row["name"], "slot": row["slot"], "rarity": row["rarity"],
+                "material": None, "price": loot.ARMORY_PRICES.get(row["rarity"], 25)}
+    return loot.catalog_item(key)
+
+
+def give_item(conn, data: dict, by_player) -> dict:
+    """A game master hands a hero an item from the catalog or the library."""
+    player_id = int(data["player_id"])
+    target = conn.execute("SELECT party_id FROM players WHERE id=?", (player_id,)).fetchone()
+    if not target:
+        raise ValueError("Player not found")
+    assert_gm_scope(conn, by_player, target["party_id"])
+    item = item_for_key(conn, data.get("item_key"))
+    if not item:
+        raise ValueError("Unknown item")
+    inv_id = grant_item(conn, player_id, item, "gift", source_ref=by_player["id"])
+    return {"inventory_id": inv_id}
+
+
+TROPHY_CHOICES = {shape: name for shape, name in loot.TROPHY_SHAPES.values()}
+
+
+def habit_trophy_item(conn, habit, weeks: int) -> dict | None:
+    """The trophy for a habit: its chosen picture (built-in shape or upload),
+    named after it, in the material its total weeks have reached."""
+    choice = habit["trophy_item"] if "trophy_item" in habit.keys() else None
+    if not choice or choice in loot.TROPHY_SHAPES:
+        return loot.trophy_item(habit["stat"], weeks, habit["trophy_title"])
+    material = loot.trophy_material(weeks)
+    if not material:
+        return None
+    prefix, color, _ = loot.MATERIALS[material]
+    if choice.startswith("custom:"):
+        row = conn.execute("SELECT * FROM custom_items WHERE id=?", (int(choice.split(":")[1]),)).fetchone()
+        if not row:
+            return loot.trophy_item(habit["stat"], weeks, habit["trophy_title"])
+        base, slot = row["name"], row["slot"]
+    elif choice in TROPHY_CHOICES:
+        base, slot = TROPHY_CHOICES[choice], loot.TROPHY_SLOTS[choice]
+    else:
+        return loot.trophy_item(habit["stat"], weeks, habit["trophy_title"])
+    title = (habit["trophy_title"] or "").strip() or base
+    return {"key": f"trophy:{choice}", "material": material, "name": f"{prefix} {title}", "slot": slot,
+            "rarity": loot.TROPHY_RARITY[material], "color": color, "trophy": True}
+
+
 def save_armory(conn, data: dict, by_player) -> dict:
     """Armory items are catalog gear sold for gold. Title and price default
     from the catalog."""
     key = data.get("item_key")
-    item = loot.catalog_item(key) if key else None
+    item = item_for_key(conn, key)
     if key and not item:
         raise ValueError("Unknown armory item")
     body = dict(data)
@@ -1270,7 +1464,7 @@ def buy_armory(conn, data: dict, by_player) -> dict:
         raise ValueError("Armory item not found")
     player_id = int(data.get("player_id") or by_player["id"])
     _assert_owner_or_gm(conn, by_player, player_id)
-    item = loot.catalog_item(a["item_key"]) if a["item_key"] else None
+    item = item_for_key(conn, a["item_key"])
     if not item:
         raise ValueError("This armory item has no gear attached")
     p = conn.execute("SELECT gold FROM players WHERE id=?", (player_id,)).fetchone()
@@ -1737,6 +1931,11 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     assigned = data.get("assigned_to") or []
     trophy_enabled = 1 if data.get("trophy_enabled", True) else 0
     trophy_title = (data.get("trophy_title") or "").strip()[:40] or None
+    trophy_item = data.get("trophy_item") or None
+    if trophy_item and not (trophy_item in loot.TROPHY_SHAPES or trophy_item in TROPHY_CHOICES or (
+            trophy_item.startswith("custom:") and conn.execute(
+                "SELECT 1 FROM custom_items WHERE id=?", (int(trophy_item.split(":")[1]),)).fetchone())):
+        raise ValueError("Unknown trophy")
     habit_id = data.get("id")
     n = now_iso()
     if habit_id:
@@ -1748,8 +1947,8 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             assert_gm_scope(conn, by_player, existing["party_id"])
         conn.execute(
             """UPDATE habits SET title=?, stat=?, week_aim=?, party_id=?,
-               assigned_to=?, trophy_enabled=?, trophy_title=?, updated=? WHERE id=?""",
-            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, n, habit_id),
+               assigned_to=?, trophy_enabled=?, trophy_title=?, trophy_item=?, updated=? WHERE id=?""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item, n, habit_id),
         )
         # Renamed or switched-off trophies update the items heroes already hold.
         habit_row = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
@@ -1757,9 +1956,9 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             _sync_trophy_item(conn, r["player_id"], habit_row)
     else:
         cur = conn.execute(
-            """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, n, n),
+            """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title, trophy_item, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item, n, n),
         )
         habit_id = cur.lastrowid
     return row_to_dict(conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone())
@@ -2330,6 +2529,8 @@ def read_body(handler: SimpleHTTPRequestHandler) -> dict:
     length = int(handler.headers.get("Content-Length", 0))
     if length == 0:
         return {}
+    if length > 1_000_000:
+        raise ValueError("Request too large")
     raw = handler.rfile.read(length)
     try:
         return json.loads(raw.decode("utf-8"))
@@ -2366,6 +2567,29 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_item_image(self, path: str):
+        """Uploaded item pictures live in the data folder, not in static/."""
+        try:
+            item_id = int(path.rsplit("/", 1)[1])
+        except ValueError:
+            self.send_error(404)
+            return
+        with _conn() as conn:
+            row = conn.execute("SELECT image_ext FROM custom_items WHERE id=?", (item_id,)).fetchone()
+        file_path = os.path.join(items_dir(), f"{item_id}.{row['image_ext']}") if row else None
+        if not file_path or not os.path.exists(file_path):
+            self.send_error(404)
+            return
+        with open(file_path, "rb") as fh:
+            data = fh.read()
+        ctype = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}[row["image_ext"]]
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
 
@@ -2422,6 +2646,9 @@ class Handler(SimpleHTTPRequestHandler):
                     else:
                         p = self._require_player()
                         self._ok(rpg_payload(conn, p))
+                return
+            if path.startswith("/item-img/"):
+                self._send_item_image(path)
                 return
             if path == "/api/setup":
                 with _db_lock, _conn() as conn:
@@ -2757,6 +2984,14 @@ class Handler(SimpleHTTPRequestHandler):
             return delete_quest(conn, body, p)
         if path == "/api/quest/hide":
             return hide_quest(conn, body, p)
+
+        # Item library
+        if path == "/api/items":
+            return save_custom_item(conn, body, p)
+        if path == "/api/items/delete":
+            return delete_custom_item(conn, body, p)
+        if path == "/api/items/give":
+            return give_item(conn, body, p)
 
         # Habits
         if path == "/api/habit":

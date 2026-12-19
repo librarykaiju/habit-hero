@@ -123,3 +123,12 @@ Gear is cosmetic. It never changes XP, gold or stats.
 the dashboard can proxy to Habit Hero. They accept a player token or the shared
 key (`HABIT_HERO_SHARED_KEY`) with `X-Dashboard-Parent` and
 `X-Dashboard-Actor` headers. See `docs/dashboard-proxy.md`.
+
+## Item library (uploaded gear and trophies)
+
+- `POST /api/items` `{id?, name, slot, rarity, image?, party_id?}` (game master). `image` is a data URL (PNG, JPG, GIF or WebP, under 400 KB) and is required for a new item. `slot` is one of head, body, weapon, offhand, back, feet, gloves, or `shelf` for a trophy that is shown but not worn. Returns the item with `key` (`custom:<id>`) and `image` (its URL).
+- `POST /api/items/delete` `{id}` (game master). Refused while a hero owns the item or a habit uses it as a trophy.
+- `POST /api/items/give` `{item_key, player_id}` (game master). Gives a catalog or library item.
+- `GET /item-img/<id>` serves the uploaded picture. Pictures are stored in `data/items/`.
+- Habits take `trophy_item`: empty for the stat's default, a built-in shape (`gloves`, `boots`, `broom`, `tome`, `circlet`, `cape`) or `custom:<id>`. The material prefix (Leather, Iron, Golden, Crystal, Flame) still follows total weeks.
+- The armory accepts `custom:<id>` keys. The payload carries `custom_items` and `trophy_choices`.
