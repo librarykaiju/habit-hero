@@ -17,10 +17,20 @@
   const DIFFS = ["easy", "medium", "hard", "epic"];
   const GOAL_SIZES = ["small", "big", "huge", "legendary"];
   const STAT_OPTIONS = ["STR", "CON", "DEX", "INT", "WIS", "CHA"];
+  const CLASSES = [
+    "Adventurer", "Ranger", "Bard", "Paladin", "Wizard", "Rogue",
+    "Cleric", "Druid", "Monk", "Barbarian", "Artificer",
+  ];
   const PILL_COLORS = [
     "#f976e4", "#f9769b", "#f99176", "#f9c076",
     "#76f9af", "#76e9f9", "#76d4f9", "#7692f9",
   ];
+  const LOOK_DEFAULTS = {
+    hair: "#6b4226",
+    eyes: "#3b82f6",
+    beard: "#6b4226",
+    skin: "#f5d0a9",
+  };
 
   let state = {
     me: null,
@@ -207,10 +217,14 @@
       const errEl = document.getElementById("login-error");
       errEl.textContent = "";
       try {
+        let res;
         if (isFirstRun) {
-          await api("POST", "/players", { name, password: secret, is_kid: false, color: PILL_COLORS[0] });
+          // First-run endpoint creates the GM and returns a session token.
+          res = await api("POST", "/players", { name, pin: secret, is_kid: false, color: PILL_COLORS[0], device: "web" });
+        } else {
+          // Login accepts either a PIN or a password.
+          res = await api("POST", "/login", { name, pin: secret, device: "web" });
         }
-        const res = await api("POST", "/login", { name, password: secret, device: "web" });
         state.token = res.token;
         localStorage.setItem(TOKEN_KEY, res.token);
         await loadPayload();
@@ -294,6 +308,28 @@
     `;
   }
 
+  function getLook(p) {
+    if (p && p.look && typeof p.look === "object") return { ...LOOK_DEFAULTS, ...p.look };
+    return { ...LOOK_DEFAULTS };
+  }
+
+  function classOptions(current) {
+    const known = new Set(CLASSES);
+    if (current && !known.has(current)) {
+      return `<option value="${esc(current)}" selected>${esc(current)} (custom)</option>` + CLASSES.map((c) => `<option value="${esc(c)}" ${c === current ? "selected" : ""}>${esc(c)}</option>`).join("");
+    }
+    return CLASSES.map((c) => `<option value="${esc(c)}" ${c === current ? "selected" : ""}>${esc(c)}</option>`).join("");
+  }
+
+  function colorSwatchesHtml(name, current) {
+    return PILL_COLORS.map((c) => `
+      <label style="display:inline-block;cursor:pointer;margin:2px;">
+        <input type="radio" name="${name}" value="${esc(c)}" ${c === current ? "checked" : ""} style="display:none;">
+        <span style="display:inline-block;width:28px;height:28px;background:${esc(c)};border:3px solid var(--ink);box-shadow:2px 2px 0 0 var(--ink);"></span>
+      </label>
+    `).join("");
+  }
+
   function renderCharacter() {
     const p = state.me;
     const level = levelOf(p.xp || 0);
@@ -301,6 +337,8 @@
     const prevXp = xpForLevel(level);
     const pct = Math.max(0, Math.min(100, Math.round(((p.xp || 0) - prevXp) / (nextXp - prevXp) * 100)));
     const color = playerColor(p);
+    const cls = p.cls || "Adventurer";
+    const look = getLook(p);
 
     const stats = STATS.map((s) => {
       const xp = (p.stats && p.stats[s]) || 0;
@@ -322,8 +360,9 @@
         <div class="col" style="flex:0 0 auto;">
           ${panel("Hero", color, "~/heroes/" + p.name.toLowerCase() + ".sheet", `
             <div class="avatar-placeholder" style="background:${color};">
-              <span>${esc(p.name)}<br>chibi</span>
+              <span>${esc(p.name)}<br>${esc(cls)}</span>
             </div>
+            <p class="muted" style="text-align:center;margin:0.5rem 0 0;">${esc(cls)} — Lv ${level}</p>
           `)}
         </div>
         <div class="col">
@@ -333,6 +372,17 @@
           `)}
         </div>
       </div>
+      ${panel("Character", color, "~/heroes/edit.sheet", `
+        <form id="char-form">
+          <div class="form-row"><label>Class</label><select name="cls">${classOptions(cls)}</select></div>
+          <div class="form-row"><label>Hero color</label><div>${colorSwatchesHtml("color", color)}</div></div>
+          <div class="form-row"><label>Hair</label><input type="color" name="hair" value="${esc(look.hair)}"></div>
+          <div class="form-row"><label>Eyes</label><input type="color" name="eyes" value="${esc(look.eyes)}"></div>
+          <div class="form-row"><label>Beard</label><input type="color" name="beard" value="${esc(look.beard)}"></div>
+          <div class="form-row"><label>Skin</label><input type="color" name="skin" value="${esc(look.skin)}"></div>
+          <div class="form-row"><button type="submit" class="primary">Save hero</button></div>
+        </form>
+      `)}
       ${panel("Progress", color, "~/heroes/xp.txt", `
         <p><strong>Level ${level}</strong></p>
         <div class="xp-bar" style="width:100%;max-width:320px;"><div class="fill" style="width:${pct}%;background:${color};"></div></div>
@@ -340,6 +390,31 @@
         <p><strong>${p.gold || 0} gold</strong></p>
       `)}
     `;
+  }
+
+  async function saveCharacter(ev) {
+    ev.preventDefault();
+    const form = ev.target;
+    const fd = new FormData(form);
+    const cls = fd.get("cls");
+    const color = fd.get("color");
+    const look = {
+      hair: fd.get("hair"),
+      eyes: fd.get("eyes"),
+      beard: fd.get("beard"),
+      skin: fd.get("skin"),
+    };
+    try {
+      const updated = await api("POST", "/character", { cls, color, look });
+      state.me = { ...state.me, ...updated, cls, look };
+      state.payload.players = (state.payload.players || []).map((pl) =>
+        pl.id === updated.id ? { ...pl, ...updated, cls, look } : pl
+      );
+      setMessage("Hero saved", false);
+      renderTabs();
+    } catch (err) {
+      setMessage(err.message, true);
+    }
   }
 
   function renderBounty() {
@@ -514,21 +589,24 @@
         <td>${esc(pl.name)}</td>
         <td>${pl.is_kid ? "kid" : "adult"} ${pl.is_gm ? "• GM" : ""}</td>
         <td>${esc((parties.find((p) => p.id === pl.party_id) || {}).name || "—")}</td>
-        <td><button class="small danger delete-player" data-id="${pl.id}">Delete</button></td>
+        <td>
+          <button class="small edit-player" data-id="${pl.id}">Edit</button>
+          <button class="small danger delete-player" data-id="${pl.id}">Delete</button>
+        </td>
       </tr>
     `).join("");
     const partyOpts = parties.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
     return panel("Players", "#76f9af", "~/gm/players.txt", `
       <form id="player-form" class="inline-form">
-        <h4>New player</h4>
+        <h4 id="player-form-title">New player</h4>
+        <input type="hidden" name="id" value="">
         <div class="form-row"><label>Name</label><input name="name" required></div>
         <div class="form-row"><label>Party</label><select name="party_id">${partyOpts}</select></div>
         <div class="form-row"><label>Kid</label><input type="checkbox" name="is_kid" checked></div>
         <div class="form-row"><label>GM</label><input type="checkbox" name="is_gm"></div>
-        <div class="form-row"><label>PIN</label><input name="pin" type="password" placeholder="4 digits for kids"></div>
-        <div class="form-row"><label>Password</label><input name="password" type="password" placeholder="for adults"></div>
+        <div class="form-row"><label>PIN</label><input name="pin" type="password" placeholder="4+ digits; required to log in" required></div>
         <div class="form-row"><label>Color</label><input type="color" name="color" value="${PILL_COLORS[0]}"></div>
-        <div class="form-row"><button type="submit" class="primary">Create player</button></div>
+        <div class="form-row"><button type="submit" class="primary">Save player</button> <button type="button" id="player-cancel" class="small">Cancel</button></div>
       </form>
       ${players.length ? `<table><thead><tr><th>Name</th><th>Type</th><th>Party</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ""}
     `);
@@ -699,8 +777,14 @@
   }
 
   function attachTabListeners() {
-    if (state.tab === "bounty") attachBountyListeners();
+    if (state.tab === "character") attachCharacterListeners();
+    else if (state.tab === "bounty") attachBountyListeners();
     else if (state.tab === "gm") attachGMListeners();
+  }
+
+  function attachCharacterListeners() {
+    const form = document.getElementById("char-form");
+    if (form) form.addEventListener("submit", saveCharacter);
   }
 
   function attachBountyListeners() {
@@ -798,20 +882,45 @@
           is_gm: !!fd.get("is_gm"),
           color: fd.get("color"),
         };
+        const id = fd.get("id");
+        if (id) body.id = parseInt(id);
         const pin = fd.get("pin");
-        const password = fd.get("password");
         if (pin) body.pin = pin;
-        if (password) body.password = password;
         try {
           await api("POST", "/players", body);
           await loadPayload();
-          setMessage("Player created.");
+          setMessage(id ? "Player updated." : "Player created.");
+          playerForm.reset();
+          playerForm.querySelector('input[name="id"]').value = "";
+          document.getElementById("player-form-title").textContent = "New / edit player";
           renderTabs();
         } catch (err) {
           setMessage(err.message, true);
         }
       });
     }
+
+    document.getElementById("player-cancel")?.addEventListener("click", () => {
+      playerForm.reset();
+      playerForm.querySelector('input[name="id"]').value = "";
+      document.getElementById("player-form-title").textContent = "New / edit player";
+    });
+
+    app.querySelectorAll(".edit-player").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pl = state.payload.players.find((x) => x.id === parseInt(btn.dataset.id));
+        if (!pl) return;
+        const form = document.getElementById("player-form");
+        form.querySelector('input[name="id"]').value = pl.id;
+        form.querySelector('input[name="name"]').value = pl.name;
+        form.querySelector('select[name="party_id"]').value = pl.party_id || "";
+        form.querySelector('input[name="is_kid"]').checked = !!pl.is_kid;
+        form.querySelector('input[name="is_gm"]').checked = !!pl.is_gm;
+        form.querySelector('input[name="color"]').value = pl.color || PILL_COLORS[0];
+        document.getElementById("player-form-title").textContent = `Edit ${esc(pl.name)}`;
+        form.scrollIntoView({ behavior: "smooth" });
+      });
+    });
 
     const questForm = document.getElementById("quest-form");
     if (questForm) {

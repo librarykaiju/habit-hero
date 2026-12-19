@@ -322,6 +322,51 @@ def init_db():
     os.makedirs(DATA_DIR, exist_ok=True)
     with _db_lock, _conn() as conn:
         _init_schema(conn)
+        _repair_imported_players(conn)
+
+
+DEFAULT_IMPORT_PIN = "0000"
+
+
+def _repair_imported_players(conn: sqlite3.Connection):
+    """One-time repair for dashboards imported before the gm_parties fix.
+
+    Some early imports set is_gm=1 but left party_id NULL and did not add a
+    gm_parties row. That breaks party visibility. Fix: pick the first party,
+    assign every GM to it, and add missing gm_parties rows. Also assign a
+    default PIN to any player that has no credentials, so the GM can log in
+    and change PINs via the Players screen.
+    """
+    party = conn.execute("SELECT id FROM parties ORDER BY id LIMIT 1").fetchone()
+    if not party:
+        return
+    party_id = party["id"]
+
+    # Assign GMs with no party to the first party.
+    for gm in conn.execute("SELECT id FROM players WHERE is_gm=1 AND party_id IS NULL"):
+        conn.execute("UPDATE players SET party_id=?, updated=? WHERE id=?", (party_id, now_iso(), gm["id"]))
+
+    # Ensure every GM has a gm_parties row for their party.
+    for gm in conn.execute("SELECT id, party_id FROM players WHERE is_gm=1"):
+        if not gm["party_id"]:
+            continue
+        exists = conn.execute(
+            "SELECT 1 FROM gm_parties WHERE player_id=? AND party_id=?", (gm["id"], gm["party_id"])
+        ).fetchone()
+        if not exists:
+            conn.execute(
+                "INSERT OR IGNORE INTO gm_parties (player_id, party_id, created) VALUES (?, ?, ?)",
+                (gm["id"], gm["party_id"], now_iso()),
+            )
+
+    # Assign a default PIN to any player that has no credentials so they can log in.
+    default_hash = _hash_secret(DEFAULT_IMPORT_PIN)
+    for p in conn.execute("SELECT id, pin_hash, password_hash FROM players"):
+        if not p["pin_hash"] and not p["password_hash"]:
+            conn.execute(
+                "UPDATE players SET pin_hash=?, updated=? WHERE id=?",
+                (default_hash, now_iso(), p["id"]),
+            )
 
 
 def now_iso() -> str:
@@ -500,6 +545,56 @@ def row_to_dict(row: sqlite3.Row) -> dict:
     return dict(row)
 
 
+# ---------------------------------------------------------------------------
+# Avatar / class helpers
+# ---------------------------------------------------------------------------
+
+CLASSES = (
+    "Adventurer",
+    "Ranger",
+    "Bard",
+    "Paladin",
+    "Wizard",
+    "Rogue",
+    "Cleric",
+    "Druid",
+    "Monk",
+    "Barbarian",
+    "Artificer",
+)
+
+
+def player_class(player: sqlite3.Row | dict, default: str = "Adventurer") -> str:
+    """Return a player's class, preferring the avatar JSON blob."""
+    raw = player.get("avatar") if isinstance(player, dict) else player["avatar"]
+    if raw:
+        try:
+            av = json.loads(raw)
+            if isinstance(av, dict) and av.get("cls"):
+                return av["cls"]
+        except Exception:
+            pass
+    return default
+
+
+def player_look(player: sqlite3.Row | dict) -> dict:
+    """Return the appearance/look dict from the avatar JSON blob."""
+    raw = player.get("avatar") if isinstance(player, dict) else player["avatar"]
+    if raw:
+        try:
+            av = json.loads(raw)
+            if isinstance(av, dict):
+                return av.get("look", {})
+        except Exception:
+            pass
+    return {}
+
+
+# ---------------------------------------------------------------------------
+# RPG payload
+# ---------------------------------------------------------------------------
+
+
 def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
     """Everything the dashboard and front-end need."""
     visible = visible_party_ids(conn, player)
@@ -510,6 +605,8 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
             d = row_to_dict(p)
             d["level"] = level_of(d.get("xp", 0))
             d["stats"] = {s: 0 for s in STATS}
+            d["cls"] = player_class(p)
+            d["look"] = player_look(p)
             players.append(d)
 
     parties = [row_to_dict(r) for r in conn.execute("SELECT * FROM parties ORDER BY name")]
@@ -545,6 +642,12 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
 
     settings = {r["key"]: r["value"] for r in conn.execute("SELECT * FROM settings")}
 
+    me = row_to_dict(player)
+    me["level"] = level_of(me.get("xp", 0))
+    me["stats"] = {s: 0 for s in STATS}
+    me["cls"] = player_class(player)
+    me["look"] = player_look(player)
+
     return {
         "players": players,
         "parties": parties,
@@ -559,7 +662,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
         "pets": [],
         "trophies": [],
         "settings": settings,
-        "me": row_to_dict(player),
+        "me": me,
     }
 
 
@@ -1301,36 +1404,87 @@ def save_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
     name = (data.get("name") or "").strip()
     if not name:
         raise ValueError("Player name required")
-    party_id = data.get("party_id")
-    if party_id is not None:
-        party_id = int(party_id)
-        assert_gm_scope(conn, by_player, party_id)
-    is_kid = 1 if data.get("is_kid", True) else 0
     color = data.get("color")
     pin = data.get("pin")
-    password = data.get("password")
     pin_hash = _hash_secret(pin) if pin else None
-    password_hash = _hash_secret(password) if password else None
+    if not pin:
+        raise ValueError("PIN is required to log in")
     n = now_iso()
 
-    if total == 0:
-        is_gm = 1  # first player is auto GM
-    else:
-        is_gm = 1 if data.get("is_gm") else 0
-
-    cur = conn.execute(
-        """INSERT INTO players
-           (name, party_id, color, is_gm, is_kid, xp, gold, pin_hash, password_hash, created, updated)
-           VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)""",
-        (name, party_id, color, is_gm, is_kid, pin_hash, password_hash, n, n),
-    )
-    player_id = cur.lastrowid
-    if is_gm and party_id:
+    player_id = data.get("id")
+    if player_id:
+        player_id = int(player_id)
+        existing = conn.execute("SELECT * FROM players WHERE id=?", (player_id,)).fetchone()
+        if not existing:
+            raise ValueError("Player not found")
+        # Preserve party, flags and other fields when not explicitly supplied, so a PIN-only edit does not move the player out of their party.
+        party_id = data.get("party_id")
+        if party_id is not None:
+            party_id = int(party_id)
+            assert_gm_scope(conn, by_player, party_id)
+        else:
+            party_id = existing["party_id"]
+        is_gm = 1 if data.get("is_gm", existing["is_gm"]) else 0
+        is_kid = 1 if data.get("is_kid", existing["is_kid"]) else 0
+        if total > 1 and existing["id"] == by_player["id"] and not is_gm:
+            gms = conn.execute("SELECT COUNT(*) AS c FROM players WHERE is_gm=1").fetchone()["c"]
+            if gms <= 1:
+                raise ValueError("At least one GM must remain")
         conn.execute(
-            "INSERT OR IGNORE INTO gm_parties (player_id, party_id, created) VALUES (?, ?, ?)",
-            (player_id, party_id, n),
+            """UPDATE players
+               SET name=?, party_id=?, color=?, is_gm=?, is_kid=?, pin_hash=?, updated=?
+               WHERE id=?""",
+            (name, party_id, color, is_gm, is_kid, pin_hash, n, player_id),
         )
+        # Keep gm_parties in sync when a GM has a party.
+        if is_gm and party_id:
+            conn.execute(
+                "INSERT OR IGNORE INTO gm_parties (player_id, party_id, created) VALUES (?, ?, ?)",
+                (player_id, party_id, n),
+            )
+    else:
+        party_id = data.get("party_id")
+        if party_id is not None:
+            party_id = int(party_id)
+            assert_gm_scope(conn, by_player, party_id)
+        if total == 0:
+            is_gm = 1  # first player is auto GM
+        else:
+            is_gm = 1 if data.get("is_gm") else 0
+        is_kid = 1 if data.get("is_kid", True) else 0
+        cur = conn.execute(
+            """INSERT INTO players
+               (name, party_id, color, is_gm, is_kid, xp, gold, pin_hash, password_hash, created, updated)
+               VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)""",
+            (name, party_id, color, is_gm, is_kid, pin_hash, None, n, n),
+        )
+        player_id = cur.lastrowid
+        if is_gm and party_id:
+            conn.execute(
+                "INSERT OR IGNORE INTO gm_parties (player_id, party_id, created) VALUES (?, ?, ?)",
+                (player_id, party_id, n),
+            )
+
     return row_to_dict(conn.execute("SELECT * FROM players WHERE id=?", (player_id,)).fetchone())
+
+
+def delete_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    player_id = int(data.get("id") or data.get("player_id"))
+    existing = conn.execute("SELECT * FROM players WHERE id=?", (player_id,)).fetchone()
+    if not existing:
+        raise ValueError("Player not found")
+    # Scope the delete to parties this GM can manage.
+    assert_gm_scope(conn, by_player, existing["party_id"])
+    # Prevent deleting the last GM.
+    if existing["is_gm"]:
+        gms = conn.execute("SELECT COUNT(*) AS c FROM players WHERE is_gm=1").fetchone()["c"]
+        if gms <= 1:
+            raise ValueError("At least one GM must remain")
+    # Prevent self-deletion (the GM performing the delete).
+    if existing["id"] == by_player["id"]:
+        raise ValueError("You cannot delete yourself")
+    conn.execute("DELETE FROM players WHERE id=?", (player_id,))
+    return {"deleted": player_id}
 
 
 def list_players(conn: sqlite3.Connection, player: sqlite3.Row) -> list[dict]:
@@ -1460,7 +1614,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/me":
                 p = self._require_player()
-                self._ok(row_to_dict(p))
+                with _db_lock, _conn() as conn:
+                    me = row_to_dict(p)
+                    me["level"] = level_of(me.get("xp", 0))
+                    me["stats"] = {s: 0 for s in STATS}
+                    me["cls"] = player_class(p)
+                    me["look"] = player_look(p)
+                    self._ok(me)
                 return
             if path == "/api/players":
                 p = self._require_player()
@@ -1694,11 +1854,37 @@ class Handler(SimpleHTTPRequestHandler):
             raise PermissionError("Not allowed to edit this character")
         color = data.get("color")
         avatar = data.get("avatar")
+        cls = data.get("cls")
+        look = data.get("look")
         updates = []
         vals = []
+
         if color is not None:
             updates.append("color=?")
             vals.append(color)
+
+        # Class and appearance live inside the `avatar` JSON blob so we don't
+        # need to change the schema the dashboard import already populated.
+        need_avatar_merge = cls is not None or look is not None
+        if need_avatar_merge:
+            current = conn.execute("SELECT avatar FROM players WHERE id=?", (target_id,)).fetchone()
+            current_avatar = {}
+            if current and current["avatar"]:
+                try:
+                    parsed = json.loads(current["avatar"])
+                    if isinstance(parsed, dict):
+                        current_avatar = parsed
+                    else:
+                        current_avatar = {"look": parsed}
+                except Exception:
+                    current_avatar = {}
+            if cls is not None:
+                current_avatar["cls"] = (cls or "Adventurer")[:24]
+            if look is not None and isinstance(look, dict):
+                current_avatar["look"] = {**(current_avatar.get("look") or {}), **look}
+            updates.append("avatar=?")
+            vals.append(json.dumps(current_avatar))
+
         if avatar is not None:
             updates.append("avatar=?")
             vals.append(json.dumps(avatar) if not isinstance(avatar, str) else avatar)
@@ -1713,6 +1899,8 @@ class Handler(SimpleHTTPRequestHandler):
         # Players & parties
         if path == "/api/players":
             return save_player(conn, body, p)
+        if path == "/api/player/delete":
+            return delete_player(conn, body, p)
         if path == "/api/parties":
             return save_party(conn, body, p)
         if path == "/api/character":

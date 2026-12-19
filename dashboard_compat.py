@@ -270,10 +270,17 @@ def dashboard_rpg_payload(conn, actor) -> dict:
         e = earned.get(p["name"].lower(), {"xp": 0, "gold": 0, "stats": {}})
         lvl, floor, nxt = _level_info(e["xp"])
         mine = todo.get(p["name"], [])
+        cls = classes.get(p["name"].lower(), "Adventurer")
+        try:
+            av = json.loads(p["avatar"] or "{}")
+            if isinstance(av, dict) and av.get("cls"):
+                cls = av["cls"]
+        except Exception:
+            pass
         chars.append({
             "name": p["name"],
             "color": p["color"] or "#76f9af",
-            "cls": classes.get(p["name"].lower(), "Adventurer"),
+            "cls": cls,
             "xp": e["xp"],
             "level": lvl,
             "lvl_floor": floor,
@@ -492,6 +499,8 @@ def translate_dashboard_op(conn, op: str, body: dict, parent: bool):
         return "/api/character", {
             "player_id": pid(target),
             "color": body.get("color"),
+            "cls": body.get("cls"),
+            "look": body.get("look"),
         }, actor, target_name, gm
 
     if op == "party_for_kiosk":

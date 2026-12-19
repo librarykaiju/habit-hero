@@ -204,6 +204,29 @@ header.app-header h1 {
   height: 1.1rem;
 }
 
+.form-row input[type="color"] {
+  padding: 0;
+  width: 3rem;
+  height: 2.2rem;
+  cursor: pointer;
+  background: none;
+  border: var(--border);
+}
+
+.form-row input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.form-row input[type="color"]::-webkit-color-swatch {
+  border: none;
+}
+
+/* Hero color swatch selection indicator */
+.form-row input[type="radio"]:checked + span {
+  outline: 3px solid var(--heading);
+  outline-offset: 3px;
+}
+
 .inline-form {
   border: var(--border);
   box-shadow: var(--shadow);

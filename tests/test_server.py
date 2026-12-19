@@ -78,15 +78,15 @@ class TestServer(unittest.TestCase):
             except Exception:
                 return e.code, {"raw": body}
 
-    def bootstrap(self, name="Mom", password="secret"):
+    def bootstrap(self, name="Mom", pin="secret"):
         status, body = self.request("POST", "/api/players", {
-            "name": name, "is_kid": False, "password": password, "party_id": None,
+            "name": name, "is_kid": False, "pin": pin, "party_id": None,
         })
         self.assertEqual(status, 200, body)
         self.assertEqual(body["is_gm"], 1)
-        status, login = self.request("POST", "/api/login", {"name": name, "password": password})
-        self.assertEqual(status, 200, login)
-        return login["token"]
+        self.assertIn("token", body)
+        # The bootstrap endpoint now returns a token directly.
+        return body["token"]
 
     def test_static_index(self):
         status, body = self.request("GET", "/", expect_json=False)
@@ -100,12 +100,23 @@ class TestServer(unittest.TestCase):
         self.assertEqual(me["name"], "Mom")
         self.assertTrue(me["is_gm"])
 
+    def test_bootstrap_returns_token_no_lockout(self):
+        # First-run endpoint must create the GM and immediately return a usable token,
+        # even if prior failed login attempts left rows in login_fails for that name.
+        for i in range(5):
+            status, _ = self.request("POST", "/api/login", {"name": "Mom", "pin": "wrong"})
+            self.assertEqual(status, 401, f"attempt {i}")
+        token = self.bootstrap("Mom", "secret")
+        status, me = self.request("GET", "/api/me", token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(me["name"], "Mom")
+
     def test_login_failure_lockout(self):
         self.bootstrap()
         for i in range(5):
-            status, _ = self.request("POST", "/api/login", {"name": "Mom", "password": "wrong"})
+            status, _ = self.request("POST", "/api/login", {"name": "Mom", "pin": "wrong"})
             self.assertEqual(status, 401, f"attempt {i}")
-        status, body = self.request("POST", "/api/login", {"name": "Mom", "password": "secret"})
+        status, body = self.request("POST", "/api/login", {"name": "Mom", "pin": "secret"})
         self.assertEqual(status, 429, body)
 
     def make_family(self):
@@ -211,6 +222,26 @@ class TestServer(unittest.TestCase):
         self.assertEqual(status, 200, body)
         self.assertEqual(body["credited_minutes"], 0)
 
+    def test_payload_enriches_me_with_cls_and_look(self):
+        gm_token = self.bootstrap()
+        status, me = self.request("GET", "/api/me", token=gm_token)
+        self.assertEqual(status, 200)
+        self.assertEqual(me["cls"], "Adventurer")
+        self.assertEqual(me["look"], {})
+
+        status, saved = self.request("POST", "/api/character", {
+            "cls": "Wizard",
+            "color": "#f9c076",
+            "look": {"hair": "#ff0000", "eyes": "#00ff00", "beard": "#0000ff", "skin": "#ffffff"},
+        }, token=gm_token)
+        self.assertEqual(status, 200, saved)
+
+        status, payload = self.request("GET", "/api/payload", token=gm_token)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["me"]["cls"], "Wizard")
+        self.assertEqual(payload["me"]["look"]["hair"], "#ff0000")
+        self.assertEqual(payload["me"]["color"], "#f9c076")
+
     def test_gm_scoping(self):
         a_token = self.bootstrap("GM_A", "a")
         _, pa = self.request("POST", "/api/parties", {"name": "A"}, token=a_token)
@@ -220,10 +251,10 @@ class TestServer(unittest.TestCase):
 
         # GM_A creates GM_B and assigns to a new party B
         status, gm_b = self.request("POST", "/api/players", {
-            "name": "GM_B", "is_kid": False, "is_gm": True, "password": "b", "party_id": None,
+            "name": "GM_B", "is_kid": False, "is_gm": True, "pin": "b", "party_id": None,
         }, token=a_token)
         self.assertEqual(status, 200, gm_b)
-        status, login = self.request("POST", "/api/login", {"name": "GM_B", "password": "b"})
+        status, login = self.request("POST", "/api/login", {"name": "GM_B", "pin": "b"})
         self.assertEqual(status, 200, login)
         b_token = login["token"]
         _, pb = self.request("POST", "/api/parties", {"name": "B"}, token=b_token)

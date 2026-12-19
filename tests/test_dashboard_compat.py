@@ -82,9 +82,9 @@ class TestDashboardCompat(unittest.TestCase):
             except Exception:
                 return e.code, {"raw": body}
 
-    def bootstrap(self, name="Mom", password="secret"):
+    def bootstrap(self, name="Mom", pin="secret"):
         status, body = self.request("POST", "/api/players", {
-            "name": name, "is_kid": False, "password": password, "party_id": None,
+            "name": name, "is_kid": False, "pin": pin, "party_id": None,
         })
         self.assertEqual(status, 200, body)
         return body["token"]
