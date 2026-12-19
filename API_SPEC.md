@@ -50,7 +50,7 @@ Game masters see every party they run. Other players see their own party.
 
 `look` keys (all optional; unknown keys are dropped, bad values are a 400):
 `race` human, elf, halfling or catfolk; `body` m or f; `hairStyle` short, long,
-ponytail, bun, curly or spiky; `beardStyle` none, short or full; `outfit` tunic,
+ponytail, bun, curly, spiky or mohawk; `beardStyle` none, short or full; `outfit` tunic,
 robe or plate; colors `hair, eyes, beard, skin, c1, c2` as `#rrggbb`. An empty
 `c1` means the outfit follows the hero color.
 

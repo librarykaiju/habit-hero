@@ -328,9 +328,9 @@ class TestServer(unittest.TestCase):
         self.assertEqual(me["look"]["skin"], "#f2a65a")
         self.assertNotIn("junk", me["look"])
         # Saving part of a look keeps the rest.
-        self.request("POST", "/api/character", {"look": {"hairStyle": "spiky"}}, token=gm_token)
+        self.request("POST", "/api/character", {"look": {"hairStyle": "mohawk"}}, token=gm_token)
         _, me = self.request("GET", "/api/me", token=gm_token)
-        self.assertEqual((me["look"]["race"], me["look"]["hairStyle"]), ("catfolk", "spiky"))
+        self.assertEqual((me["look"]["race"], me["look"]["hairStyle"]), ("catfolk", "mohawk"))
         for bad in ({"race": "dragon"}, {"body": "x"}, {"skin": "red"}, {"hair": "#12345"}):
             status, err = self.request("POST", "/api/character", {"look": bad}, token=gm_token)
             self.assertEqual(status, 400, (bad, err))

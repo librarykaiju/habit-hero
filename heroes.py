@@ -680,7 +680,7 @@ def player_class(player: sqlite3.Row | dict, default: str = "Adventurer") -> str
 LOOK_CHOICES = {
     "race": {"human", "elf", "halfling", "catfolk"},
     "body": {"m", "f"},
-    "hairStyle": {"short", "long", "ponytail", "bun", "curly", "spiky"},
+    "hairStyle": {"short", "long", "ponytail", "bun", "curly", "spiky", "mohawk"},
     "beardStyle": {"none", "short", "full"},
     "outfit": {"tunic", "robe", "plate"},
 }

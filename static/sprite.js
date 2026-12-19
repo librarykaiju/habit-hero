@@ -21,7 +21,7 @@
     catfolk: { label: "Cat-folk", skins: ["#f2a65a", "#efe3cf", "#9e9e9e", "#b5835a", "#3a3638"] },
   };
   const BODIES = { m: "Male", f: "Female" };
-  const HAIR_STYLES = { short: "Short", long: "Long", ponytail: "Ponytail", bun: "Bun", curly: "Curly", spiky: "Spiky" };
+  const HAIR_STYLES = { short: "Short", long: "Long", ponytail: "Ponytail", bun: "Bun", curly: "Curly", spiky: "Spiky", mohawk: "Mohawk" };
   const BEARDS = { none: "None", short: "Short", full: "Full" };
   const OUTFITS = { tunic: "Tunic", robe: "Robe", plate: "Plate" };
   const DEFAULT_LOOK = {
@@ -31,7 +31,7 @@
   HH.AVATAR = { RACES, BODIES, HAIR_STYLES, BEARDS, OUTFITS, DEFAULT_LOOK };
 
   // Layers that keep their flat color (face details, muzzle, small trims).
-  const FLAT = new Set(["face", "muzzlex", "trimx"]);
+  const FLAT = new Set(["face", "muzzlex", "trimx", "stubblex"]);
 
   function hex(c) {
     const m = /^#?([0-9a-f]{6})$/i.exec(c || "");
@@ -243,7 +243,15 @@
     // ---- hair
     const style = look.hairStyle;
     const helm = gear.head && gear.head.shape === "helm";
-    if (!helm) {
+    if (!helm && style === "mohawk") {
+      // Shaved sides with a hint of stubble, and a tall crest down the middle.
+      const stubble = mix(skin, hair, 0.35);
+      g.rect(hx0 + 2, t, hx1 - 2, t + 3, stubble, "stubblex");
+      g.both(hx0, t + 2, hx0 + 1, t + 6, stubble, "stubblex");
+      g.rect(16, t - 6, 17, t - 6, hair, "hair");
+      g.rect(15, t - 5, 18, t + 4, hair, "hair");
+      g.rect(14, t - 3, 19, t + 1, hair, "hair");
+    } else if (!helm) {
       g.rect(hx0 + 3, t - 1, hx1 - 3, t - 1, hair, "hair");
       g.rect(hx0 + 1, t, hx1 - 1, t, hair, "hair");
       g.rect(hx0, t + 1, hx1, t + 4, hair, "hair");
