@@ -124,11 +124,10 @@ the dashboard can proxy to Habit Hero. They accept a player token or the shared
 key (`HABIT_HERO_SHARED_KEY`) with `X-Dashboard-Parent` and
 `X-Dashboard-Actor` headers. See `docs/dashboard-proxy.md`.
 
-## Item library (uploaded gear and trophies)
+## Gear forge (pixel gear drawn by a game master)
 
-- `POST /api/items` `{id?, name, slot, rarity, image?, party_id?}` (game master). `image` is a data URL (PNG, JPG, GIF or WebP, under 400 KB) and is required for a new item. `slot` is one of head, body, weapon, offhand, back, feet, gloves, or `shelf` for a trophy that is shown but not worn. Returns the item with `key` (`custom:<id>`) and `image` (its URL).
+- `POST /api/items` `{id?, name, slot, rarity, color, accent, pixels, party_id?}` (game master). `slot` is head, body, weapon, offhand, back, feet or gloves. `pixels` is a list of `[x, y, paint]` cells on the 34x42 avatar grid, drawn on a human hero (head top at row 7). Paint is `m` main, `l` light, `d` dark, `a` accent, `k` ink or `w` white. The avatar shifts the drawing to fit other races. Returns the item with `key` (`custom:<id>`).
 - `POST /api/items/delete` `{id}` (game master). Refused while a hero owns the item or a habit uses it as a trophy.
-- `POST /api/items/give` `{item_key, player_id}` (game master). Gives a catalog or library item.
-- `GET /item-img/<id>` serves the uploaded picture. Pictures are stored in `data/items/`.
-- Habits take `trophy_item`: empty for the stat's default, a built-in shape (`gloves`, `boots`, `broom`, `tome`, `circlet`, `cape`) or `custom:<id>`. The material prefix (Leather, Iron, Golden, Crystal, Flame) still follows total weeks.
-- The armory accepts `custom:<id>` keys. The payload carries `custom_items` and `trophy_choices`.
+- `POST /api/items/give` `{item_key, player_id}` (game master). Gives a catalog or forged item.
+- Habits take `trophy_item`: empty for the stat's default, a built-in shape (`gloves`, `boots`, `broom`, `tome`, `circlet`, `cape`) or `custom:<id>`. A forged trophy keeps its drawing and takes its main color from the material (leather, iron, gold, crystal, flame).
+- The armory accepts `custom:<id>` keys. Inventory rows for forged items carry `pixels`, `color` and `accent`. The payload carries `custom_items` and `trophy_choices`.

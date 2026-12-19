@@ -213,31 +213,28 @@ class TestServer(unittest.TestCase):
     def test_party_and_player_crud(self):
         self.make_family()
 
-    def test_item_library_upload_trophy_armory_and_gift(self):
-        import base64 as b64
+    def test_gear_forge_trophy_armory_and_gift(self):
         self.make_family()
         status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
         kid_token = login["token"]
-        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-        pic = "data:image/png;base64," + b64.b64encode(png).decode()
+        bell = [[x, 30, "m"] for x in range(5, 12)] + [[5, 29, "d"], [11, 29, "a"]]
 
-        # Only a game master can upload, and only real pictures are accepted.
-        status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "shelf", "image": pic}, token=kid_token)
+        # Only a game master can forge, and pixels must stay on the grid.
+        status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "weapon", "pixels": bell}, token=kid_token)
         self.assertEqual(status, 403, body)
-        fake = "data:image/png;base64," + b64.b64encode(b"<svg onload=alert(1)>").decode()
-        status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "shelf", "image": fake}, token=self.gm_token)
+        for bad in ([[40, 1, "m"]], [[1, 1, "z"]], [], "nope"):
+            status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "weapon", "pixels": bad}, token=self.gm_token)
+            self.assertEqual(status, 400, (bad, body))
+        status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "shelf", "pixels": bell}, token=self.gm_token)
         self.assertEqual(status, 400, body)
-        status, item = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "shelf", "rarity": "rare", "image": pic}, token=self.gm_token)
+        status, item = self.request("POST", "/api/items", {
+            "name": "Dumbbell", "slot": "weapon", "rarity": "rare", "color": "#555566", "accent": "#e9b82f", "pixels": bell,
+        }, token=self.gm_token)
         self.assertEqual(status, 200, item)
         self.assertEqual(item["key"], f"custom:{item['id']}")
+        self.assertEqual(len(item["pixels"]), len(bell))
 
-        # The picture is served from the data folder.
-        req = urllib.request.Request(self.url(item["image"]))
-        with urllib.request.urlopen(req) as resp:
-            self.assertEqual(resp.headers["Content-Type"], "image/png")
-            self.assertEqual(resp.read(), png)
-
-        # A habit can use it as its trophy; the material still upgrades the name.
+        # A habit can use it as its trophy: the drawing carries over, the material sets the color.
         status, habit = self.request("POST", "/api/habit", {
             "title": "Lift", "stat": "STR", "week_aim": 1, "party_id": self.party_id,
             "assigned_to": [self.kid_id], "trophy_item": item["key"],
@@ -247,17 +244,18 @@ class TestServer(unittest.TestCase):
         self.assertEqual(status, 200, body)
         status, payload = self.request("GET", "/api/payload", token=kid_token)
         trophy = next(i for i in payload["inventory"] if i["source"] == "trophy")
-        self.assertEqual((trophy["name"], trophy["slot"]), ("Leather Dumbbell", "shelf"))
-        self.assertTrue(trophy["image"].startswith(f"/item-img/{item['id']}"))
+        self.assertEqual((trophy["name"], trophy["slot"], trophy["material"]), ("Leather Dumbbell", "weapon", "leather"))
+        self.assertEqual(len(trophy["pixels"]), len(bell))
+        self.assertNotEqual(trophy["color"], "#555566")
 
-        # Built-in pictures can be picked too.
+        # Built-in pictures can be picked too; unknown ones are refused.
         status, h2 = self.request("POST", "/api/habit", {"title": "Read", "stat": "INT", "trophy_item": "cape"}, token=self.gm_token)
         self.assertEqual(status, 200, h2)
         status, bad = self.request("POST", "/api/habit", {"title": "Read", "stat": "INT", "trophy_item": "custom:999"}, token=self.gm_token)
         self.assertEqual(status, 400, bad)
 
-        # Wearable uploads can be stocked in the armory and given directly.
-        status, hat = self.request("POST", "/api/items", {"name": "Party Hat", "slot": "head", "image": pic}, token=self.gm_token)
+        # Forged gear can be stocked in the armory and given directly, and keeps its own colors.
+        status, hat = self.request("POST", "/api/items", {"name": "Party Hat", "slot": "head", "color": "#f976e4", "pixels": [[16, 3, "m"], [17, 3, "a"]]}, token=self.gm_token)
         status, stocked = self.request("POST", "/api/armory", {"item_key": hat["key"], "price": 0}, token=self.gm_token)
         self.assertEqual(status, 200, stocked)
         status, bought = self.request("POST", "/api/armory/buy", {"armory_id": stocked["id"]}, token=kid_token)
@@ -265,7 +263,9 @@ class TestServer(unittest.TestCase):
         status, gift = self.request("POST", "/api/items/give", {"item_key": hat["key"], "player_id": self.kid_id}, token=self.gm_token)
         self.assertEqual(status, 200, gift)
         status, payload = self.request("GET", "/api/payload", token=kid_token)
-        self.assertEqual(sum(1 for i in payload["inventory"] if i["item_key"] == hat["key"]), 2)
+        hats = [i for i in payload["inventory"] if i["item_key"] == hat["key"]]
+        self.assertEqual(len(hats), 2)
+        self.assertEqual(hats[0]["color"], "#f976e4")
 
         # Items in use can't be deleted.
         status, body = self.request("POST", "/api/items/delete", {"id": hat["id"]}, token=self.gm_token)

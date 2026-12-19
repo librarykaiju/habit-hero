@@ -85,7 +85,7 @@
 
   function itemSvg(item) {
     if (!item) return "";
-    if (item.image) return `<img class="item-img" src="${HH.esc ? HH.esc(item.image) : item.image}" alt="${HH.esc ? HH.esc(item.name || "") : ""}" loading="lazy">`;
+    if (item.pixels && HH.forgedIconSvg) return HH.forgedIconSvg(item, item.name);
     if (item.slot === "pet" && HH.creatureSvg) return HH.creatureSvg({ line: item.line || item.material, stage: "baby" }, { mood: "happy" });
     const rows = ICONS[item.shape] || ICONS[(item.item_key || item.key || "").split(":")[0]] || ICONS.cap;
     const m = item.color || "#a7b1bb";
@@ -104,7 +104,7 @@
     return `<div class="item-tile rarity-${c.esc(i.rarity)} ${i.equipped ? "equipped" : ""}">
       <div class="icon">${itemSvg(i)}</div>
       <div class="nm">${c.esc(i.name)}</div>
-      <div class="rar">${c.esc(i.rarity)} · ${c.esc(SLOT_LABELS[i.slot] || (i.slot === "shelf" ? "Shelf" : i.slot))}</div>
+      <div class="rar">${c.esc(i.rarity)} · ${c.esc(SLOT_LABELS[i.slot] || i.slot)}</div>
       ${opts && opts.actions ? opts.actions : ""}
     </div>`;
   }
@@ -127,8 +127,7 @@
     const bag = mine.length ? groups.filter(([, list]) => list.length).map(([label, list]) => `
       <div class="section-head"><h4>${label}</h4><span class="muted small-text">${c.plural(list.length, "item")}</span></div>
       <div class="item-grid">${list.map((i) => tile(c, i, {
-        actions: i.slot === "shelf" ? `<span class="muted small-text">On your shelf</span>`
-          : `<button class="small ${i.equipped ? "ghost" : "primary"}" data-act="equip" data-id="${i.id}" data-equip="${i.equipped ? 0 : 1}">${i.equipped ? "Take off" : "Wear"}</button>`,
+        actions: `<button class="small ${i.equipped ? "ghost" : "primary"}" data-act="equip" data-id="${i.id}" data-equip="${i.equipped ? 0 : 1}">${i.equipped ? "Take off" : "Wear"}</button>`,
       })).join("")}</div>`).join("")
       : `<p class="empty">No items yet. Quests can drop loot (harder quests drop more), every level opens a chest, and habit weeks earn trophies.</p>`;
 

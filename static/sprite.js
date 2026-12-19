@@ -31,7 +31,17 @@
   HH.AVATAR = { RACES, BODIES, HAIR_STYLES, BEARDS, OUTFITS, DEFAULT_LOOK };
 
   // Layers that keep their flat color (face details, muzzle, small trims).
-  const FLAT = new Set(["face", "muzzlex", "trimx", "stubblex"]);
+  const FLAT = new Set(["face", "muzzlex", "trimx", "stubblex", "forged"]);
+
+  // Forged gear: [x, y, paint] cells drawn on a human hero (head top at row 7).
+  // Paint letters map to colors; trophies pass their material as the main color.
+  function forgePalette(color, accent) {
+    const m = color || "#a7b1bb";
+    return { m, l: mix(m, "#ffffff", 0.4), d: mix(m, INK, 0.35), a: accent || "#f9c076", k: INK, w: PAPER };
+  }
+  HH.forgePalette = forgePalette;
+  // Rows to shift a forged item so it sits right on other races (halflings are shorter).
+  function forgeShift(slot, t) { return slot === "feet" ? 0 : t - 7; }
 
   function hex(c) {
     const m = /^#?([0-9a-f]{6})$/i.exec(c || "");
@@ -74,12 +84,23 @@
   // Equipped items keyed by slot, as {shape, color}.
   function gearBySlot(items) {
     const out = {};
-    (items || []).forEach((i) => { if (i && i.slot && i.slot !== "pet") out[i.slot] = { shape: i.shape, color: i.color || "#a7b1bb" }; });
+    (items || []).forEach((i) => {
+      if (!i || !i.slot || i.slot === "pet") return;
+      out[i.slot] = i.pixels ? { forged: true, pixels: i.pixels, color: i.color, accent: i.accent } : { shape: i.shape, color: i.color || "#a7b1bb" };
+    });
     return out;
   }
 
-  function paint(look, gear) {
+  function paintForged(g, slot, item, t) {
+    const pal = forgePalette(item.color, item.accent), dy = forgeShift(slot, t);
+    (item.pixels || []).forEach(([x, y, p]) => { if (pal[p]) g.set(x, y + dy, pal[p], "forged"); });
+  }
+
+  function paint(look, allGear) {
     const g = Grid();
+    // Built-in gear is drawn by shape below; forged gear is laid on from its pixels.
+    const gear = {}, forged = {};
+    Object.entries(allGear || {}).forEach(([slot, it]) => { (it.forged ? forged : gear)[slot] = it; });
     const fem = look.body === "f";
     const half = look.race === "halfling", elf = look.race === "elf", cat = look.race === "catfolk";
     const skin = look.skin, hair = look.hair;
@@ -91,9 +112,11 @@
     const armX = fem ? 9 : 8;             // left arm column
     const handY = T0 + 7;
     const c1 = gear.body ? gear.body.color : look.c1;
+    const t0 = t;
     const c2 = look.c2;
 
     // ---- back: cape, long hair, ponytail, tail
+    if (forged.back) paintForged(g, "back", forged.back, t);
     if (gear.back) {
       for (let y = T0; y <= 37; y++) {
         const k = Math.floor((y - T0) / 3);
@@ -303,8 +326,31 @@
       g.both(11, t - 2, 11, t - 1, inner, "ear");
       g.both(12, t - 1, 12, t - 1, inner, "ear");
     }
+    // Forged gear goes on top of everything except the back piece.
+    ["feet", "body", "gloves", "offhand", "weapon", "head"].forEach((slot) => { if (forged[slot]) paintForged(g, slot, forged[slot], t0); });
     return g;
   }
+
+  // A forged item on its own, cropped, for bag tiles and slots.
+  HH.forgedIconSvg = function (item, label) {
+    const pal = forgePalette(item.color, item.accent);
+    const px = item.pixels || [];
+    if (!px.length) return "";
+    const xs = px.map((p) => p[0]), ys = px.map((p) => p[1]);
+    const x0 = Math.min(...xs) - 1, y0 = Math.min(...ys) - 1;
+    const w = Math.max(...xs) - x0 + 2, h = Math.max(...ys) - y0 + 2, size = Math.max(w, h);
+    const ox = x0 - Math.floor((size - w) / 2), oy = y0 - Math.floor((size - h) / 2);
+    const has = new Set(px.map(([x, y]) => `${x},${y}`));
+    let rects = "";
+    px.forEach(([x, y, p]) => { if (pal[p]) rects += `<rect x="${x - ox}" y="${y - oy}" width="1" height="1" fill="${pal[p]}"/>`; });
+    // ink outline around the drawing
+    px.forEach(([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+      const k = `${x + dx},${y + dy}`;
+      if (!has.has(k)) { has.add(k); rects += `<rect x="${x + dx - ox}" y="${y + dy - oy}" width="1" height="1" fill="${INK}"/>`; }
+    }));
+    const esc = HH.esc || ((s) => String(s));
+    return `<svg viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" role="img" aria-label="${esc(label || "")}" xmlns="http://www.w3.org/2000/svg">${rects}</svg>`;
+  };
 
   function shade(g) {
     const out = [];

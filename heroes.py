@@ -7,7 +7,6 @@ management, backlog, GM actions, dashboard compatibility layer.
 Run: python heroes.py
 """
 
-import base64
 import hashlib
 import hmac
 import json
@@ -21,7 +20,7 @@ import time
 import traceback
 from datetime import date, datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, urlparse
 
 import loot
 import pets as petrules
@@ -349,7 +348,9 @@ def _schema_sql() -> str:
             name TEXT NOT NULL,
             slot TEXT NOT NULL,
             rarity TEXT NOT NULL DEFAULT 'common',
-            image_ext TEXT NOT NULL,
+            color TEXT NOT NULL DEFAULT '#a7b1bb',
+            accent TEXT NOT NULL DEFAULT '#f9c076',
+            pixels TEXT NOT NULL DEFAULT '[]',
             party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
@@ -1070,7 +1071,12 @@ def inventory_dict(row: sqlite3.Row) -> dict:
         d["shape"] = loot.TROPHY_SHAPES[key][0] if key in loot.TROPHY_SHAPES else key.split(":")[0]
     if key.startswith("custom:"):
         d["shape"] = "custom"
-        d["image"] = custom_image_url(key)
+        art = custom_art(key)
+        if art:
+            d["pixels"], d["accent"] = art["pixels"], art["accent"]
+            if not d.get("material"):
+                d["color"] = art["color"]
+                return d
     d["color"] = loot.MATERIALS.get(d.get("material") or "", (None, "#e9e3d6"))[1]
     return d
 
@@ -1267,68 +1273,75 @@ def equip_item(conn, data: dict, by_player) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Item library: pictures a game master uploads for gear and trophies
+# Gear forge: pixel gear a game master draws for the avatar
 # ---------------------------------------------------------------------------
+# A forged item is a list of [x, y, paint] cells on the 34x42 avatar grid,
+# drawn on a human hero. sprite.js shifts it to fit other races. Paint letters:
+# m main color, l light, d dark, a accent, k ink, w white. Trophies swap the
+# main color for their material, so one drawing upgrades from leather to flame.
 
-CUSTOM_SLOTS = ("head", "body", "weapon", "offhand", "back", "feet", "gloves", "shelf")
-IMAGE_TYPES = {"png": b"\x89PNG\r\n\x1a\n", "jpg": b"\xff\xd8\xff", "gif": b"GIF8", "webp": b"RIFF"}
-MAX_IMAGE_BYTES = 400_000
+FORGE_SLOTS = ("head", "body", "weapon", "offhand", "back", "feet", "gloves")
+FORGE_W, FORGE_H = 34, 42
+FORGE_PAINTS = set("mldakw")
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
-def items_dir() -> str:
-    return os.path.join(DATA_DIR, "items")
-
-
-def custom_image_url(key: str) -> str | None:
+def custom_art(key: str) -> dict | None:
     try:
         item_id = int(key.split(":")[1])
     except (IndexError, ValueError):
         return None
     with _conn() as conn:
-        row = conn.execute("SELECT updated FROM custom_items WHERE id=?", (item_id,)).fetchone()
-    return f"/item-img/{item_id}?v={quote(row['updated'])}" if row else None
+        row = conn.execute("SELECT color, accent, pixels FROM custom_items WHERE id=?", (item_id,)).fetchone()
+    if not row:
+        return None
+    return {"color": row["color"], "accent": row["accent"], "pixels": json.loads(row["pixels"])}
 
 
 def custom_item_dict(row) -> dict:
     d = row_to_dict(row)
     d["key"] = f"custom:{row['id']}"
-    d["image"] = f"/item-img/{row['id']}?v={quote(row['updated'])}"
     d["shape"] = "custom"
+    d["pixels"] = json.loads(row["pixels"])
     return d
 
 
-def _decode_image(data_url: str) -> tuple[str, bytes]:
-    m = re.match(r"^data:image/(png|jpeg|jpg|gif|webp);base64,(.+)$", data_url or "", re.S)
-    if not m:
-        raise ValueError("Pick a PNG, JPG, GIF or WebP picture")
-    ext = "jpg" if m.group(1) in ("jpeg", "jpg") else m.group(1)
-    try:
-        raw = base64.b64decode(m.group(2), validate=True)
-    except Exception:
-        raise ValueError("That picture could not be read")
-    if len(raw) > MAX_IMAGE_BYTES:
-        raise ValueError("That picture is too big. Keep it under 400 KB")
-    if not raw.startswith(IMAGE_TYPES[ext]) or (ext == "webp" and raw[8:12] != b"WEBP"):
-        raise ValueError("That file is not the picture type it claims to be")
-    return ext, raw
+def _clean_pixels(raw) -> str:
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("Draw the item first")
+    if len(raw) > FORGE_W * FORGE_H:
+        raise ValueError("Too many pixels")
+    seen = {}
+    for cell in raw:
+        if not (isinstance(cell, list) and len(cell) == 3):
+            raise ValueError("Bad pixel")
+        x, y, paint = cell
+        if not (isinstance(x, int) and isinstance(y, int) and 0 <= x < FORGE_W and 0 <= y < FORGE_H and paint in FORGE_PAINTS):
+            raise ValueError("Bad pixel")
+        seen[(x, y)] = paint
+    return json.dumps([[x, y, c] for (x, y), c in sorted(seen.items(), key=lambda kv: (kv[0][1], kv[0][0]))])
 
 
 def save_custom_item(conn, data: dict, by_player) -> dict:
-    """Create or edit a library item. A new item needs a picture; an edit may keep the old one."""
+    """Create or edit a forged item."""
     name = (data.get("name") or "").strip()[:40]
     if not name:
         raise ValueError("Give the item a name")
-    slot = data.get("slot") or "shelf"
-    if slot not in CUSTOM_SLOTS:
-        raise ValueError("Unknown slot")
+    slot = data.get("slot")
+    if slot not in FORGE_SLOTS:
+        raise ValueError("Pick where the item is worn")
     rarity = data.get("rarity") or "common"
     if rarity not in loot.RARITIES:
         raise ValueError("Unknown rarity")
+    color = data.get("color") or "#a7b1bb"
+    accent = data.get("accent") or "#f9c076"
+    if not (HEX_COLOR.match(color) and HEX_COLOR.match(accent)):
+        raise ValueError("Colors must look like #a1b2c3")
+    pixels = _clean_pixels(data.get("pixels"))
     party_id = data.get("party_id")
     party_id = int(party_id) if party_id not in (None, "") else None
     assert_gm_scope(conn, by_player, party_id)
     item_id = data.get("id")
-    image = _decode_image(data["image"]) if data.get("image") else None
     n = now_iso()
     if item_id:
         item_id = int(item_id)
@@ -1336,29 +1349,18 @@ def save_custom_item(conn, data: dict, by_player) -> dict:
         if not old:
             raise ValueError("Item not found")
         assert_gm_scope(conn, by_player, old["party_id"])
-        ext = image[0] if image else old["image_ext"]
-        conn.execute("UPDATE custom_items SET name=?, slot=?, rarity=?, image_ext=?, party_id=?, updated=? WHERE id=?",
-                     (name, slot, rarity, ext, party_id, n, item_id))
-        # Heroes who already own it see the new name and slot.
+        conn.execute("""UPDATE custom_items SET name=?, slot=?, rarity=?, color=?, accent=?, pixels=?, party_id=?, updated=?
+                        WHERE id=?""", (name, slot, rarity, color, accent, pixels, party_id, n, item_id))
+        # Heroes who already own it see the new version.
         conn.execute("UPDATE inventory SET name=?, slot=?, rarity=?, updated=? WHERE item_key=?",
                      (name, slot, rarity, n, f"custom:{item_id}"))
     else:
-        if not image:
-            raise ValueError("Pick a picture for the item")
-        ext = image[0]
         item_id = conn.execute(
-            "INSERT INTO custom_items (name, slot, rarity, image_ext, party_id, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (name, slot, rarity, ext, party_id, n, n),
+            """INSERT INTO custom_items (name, slot, rarity, color, accent, pixels, party_id, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (name, slot, rarity, color, accent, pixels, party_id, n, n),
         ).lastrowid
-    if image:
-        os.makedirs(items_dir(), exist_ok=True)
-        for old_ext in IMAGE_TYPES:
-            path = os.path.join(items_dir(), f"{item_id}.{old_ext}")
-            if old_ext != ext and os.path.exists(path):
-                os.remove(path)
-        with open(os.path.join(items_dir(), f"{item_id}.{ext}"), "wb") as fh:
-            fh.write(image[1])
-    # Trophies that use this picture follow its slot.
+    # Trophies drawn from this item follow its name and slot.
     for h in conn.execute("SELECT * FROM habits WHERE trophy_item=?", (f"custom:{item_id}",)).fetchall():
         for r in conn.execute("SELECT DISTINCT player_id FROM trophy_weeks WHERE habit_id=?", (h["id"],)).fetchall():
             _sync_trophy_item(conn, r["player_id"], h)
@@ -1378,9 +1380,6 @@ def delete_custom_item(conn, data: dict, by_player) -> dict:
         raise ValueError("Heroes own this item or a habit uses it as a trophy, so it can't be deleted")
     conn.execute("DELETE FROM armory WHERE item_key=?", (key,))
     conn.execute("DELETE FROM custom_items WHERE id=?", (item_id,))
-    path = os.path.join(items_dir(), f"{item_id}.{row['image_ext']}")
-    if os.path.exists(path):
-        os.remove(path)
     return {"deleted": item_id}
 
 
@@ -2570,29 +2569,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _send_item_image(self, path: str):
-        """Uploaded item pictures live in the data folder, not in static/."""
-        try:
-            item_id = int(path.rsplit("/", 1)[1])
-        except ValueError:
-            self.send_error(404)
-            return
-        with _conn() as conn:
-            row = conn.execute("SELECT image_ext FROM custom_items WHERE id=?", (item_id,)).fetchone()
-        file_path = os.path.join(items_dir(), f"{item_id}.{row['image_ext']}") if row else None
-        if not file_path or not os.path.exists(file_path):
-            self.send_error(404)
-            return
-        with open(file_path, "rb") as fh:
-            data = fh.read()
-        ctype = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}[row["image_ext"]]
-        self.send_response(200)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(data)
-
     def _ok(self, body: dict | None = None):
         self._send(200, body if body is not None else {})
 
@@ -2646,9 +2622,6 @@ class Handler(SimpleHTTPRequestHandler):
                     else:
                         p = self._require_player()
                         self._ok(rpg_payload(conn, p))
-                return
-            if path.startswith("/item-img/"):
-                self._send_item_image(path)
                 return
             if path == "/api/setup":
                 with _db_lock, _conn() as conn:

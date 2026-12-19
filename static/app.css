@@ -451,7 +451,6 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   place-items: center;
 }
 .item-tile .icon svg { width: 80%; height: 80%; }
-.item-tile .icon .item-img { width: 80%; height: 80%; }
 .item-tile .nm { font-weight: 700; line-height: 1.15; }
 .item-tile .rar { font-family: var(--display); font-size: .68rem; text-transform: uppercase; }
 .item-tile.equipped::after {
@@ -667,6 +666,14 @@ tr.put-away td:last-child { opacity: 1; }
   .header-links { display: contents; }
 }
 
-/* uploaded item pictures */
-.item-img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; display: block; }
-.slot .item-img { width: 2.2rem; height: 2.2rem; }
+/* ---------- gear forge ---------- */
+.forge { display: grid; grid-template-columns: minmax(0, 1fr) 7rem; gap: 1rem; align-items: start; margin: .5rem 0; }
+#forge-canvas { width: 100%; max-width: 22rem; aspect-ratio: 34 / 42; border: var(--border); background: var(--panel); touch-action: none; cursor: crosshair; display: block; }
+.forge-grid line { stroke: var(--ink); stroke-width: .03; opacity: .25; }
+.forge-previews { display: grid; gap: .5rem; }
+.forge-previews figure { margin: 0; border: 2px solid var(--ink); background: color-mix(in srgb, var(--hero) 25%, var(--panel)); padding: .2rem; text-align: center; }
+.forge-previews svg { width: 100%; height: auto; display: block; }
+.forge-previews figcaption { font-size: .7rem; font-family: var(--display); }
+.forge-tools { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.forge-tools .chip { display: inline-block; width: .8rem; height: .8rem; border: 2px solid var(--ink); margin-right: .3rem; vertical-align: -2px; }
+@media (max-width: 700px) { .forge { grid-template-columns: 1fr; } .forge-previews { grid-template-columns: repeat(3, 1fr); } }

@@ -398,6 +398,7 @@
         </div>
       </div>
       <div id="tab-content" role="tabpanel">${renderTab(state.tab)}</div>`;
+    bindForge();
   }
 
   function renderTab(id) {
@@ -419,7 +420,7 @@
 
   function heroAvatar(p, lookOverride) {
     if (!HH.avatarSvg) return `<span class="initial">${esc((p.name || "?").slice(0, 1).toUpperCase())}</span>`;
-    const gear = ((state.payload && state.payload.inventory) || []).filter((i) => i.player_id === p.id && i.equipped && !i.image);
+    const gear = ((state.payload && state.payload.inventory) || []).filter((i) => i.player_id === p.id && i.equipped);
     return HH.avatarSvg(lookOverride || p.look, { gear, color: heroColor(p), label: p.name });
   }
   HH.heroAvatar = heroAvatar;
@@ -789,19 +790,69 @@
 
   // Wearable gear: uploads first, then the built-in catalog.
   function gearOptions(current) {
-    const mine = (state.payload.custom_items || []).filter((c) => c.slot !== "shelf");
+    const mine = state.payload.custom_items || [];
     const catalog = (state.payload.catalog || []).filter((c) => c.slot !== "pet" && !c.trophy);
     const opt = (c) => `<option value="${esc(c.key)}" ${c.key === current ? "selected" : ""}>${esc(c.name)} (${esc(c.rarity)})</option>`;
     return (mine.length ? `<optgroup label="Your uploads">${mine.map(opt).join("")}</optgroup>` : "") + `<optgroup label="Built-in">${catalog.map(opt).join("")}</optgroup>`;
   }
 
-  const ITEM_SLOTS = [["shelf", "Shelf only (a trophy to show off)"], ["head", "Head"], ["body", "Body"], ["weapon", "Weapon"], ["offhand", "Off-hand"], ["back", "Back"], ["feet", "Feet"], ["gloves", "Gloves"]];
+  const ITEM_SLOTS = [["head", "Head"], ["body", "Body"], ["weapon", "Weapon (right hand)"], ["offhand", "Off-hand (left hand)"], ["back", "Back"], ["feet", "Feet"], ["gloves", "Gloves"]];
   const RARITIES = ["common", "uncommon", "rare", "epic", "legendary"];
+
+  // ------------------------------------------------------------------ gear forge
+
+  const FORGE_PAINTS = [["m", "Main"], ["l", "Light"], ["d", "Dark"], ["a", "Accent"], ["k", "Ink"], ["w", "White"], ["", "Eraser"]];
+
+  function forgeState() {
+    const items = state.payload.custom_items || [];
+    const editing = items.find((i) => i.id === state.edit.item);
+    const f = state.forge;
+    if (!f || (editing && f.id !== editing.id) || (!editing && f.id)) {
+      state.forge = {
+        id: editing ? editing.id : null,
+        name: editing ? editing.name : "", slot: editing ? editing.slot : "head", rarity: editing ? editing.rarity : "common",
+        color: editing ? editing.color : "#a7b1bb", accent: editing ? editing.accent : "#f9c076",
+        px: new Map(((editing && editing.pixels) || []).map(([x, y, p]) => [`${x},${y}`, p])),
+        paint: "m", mirror: true,
+      };
+    }
+    return state.forge;
+  }
+  function forgePixels(f) { return [...f.px].map(([k, p]) => { const [x, y] = k.split(",").map(Number); return [x, y, p]; }); }
+  function forgeItem(f) { return { slot: f.slot, pixels: forgePixels(f), color: f.color, accent: f.accent, shape: "custom", equipped: 1 }; }
+
+  // The ghost hero is always a plain human, because forged gear is drawn on one.
+  function forgeGhost() {
+    const look = { ...(state.me.look || {}), race: "human" };
+    return HH.avatarSvg ? HH.avatarSvg(look, { color: heroColor(state.me) }) : "";
+  }
+  function forgeLayer(f) {
+    const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
+    return forgePixels(f).map(([x, y, p]) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${pal[p]}"/>`).join("");
+  }
+  function forgePreviews(f) {
+    if (!HH.avatarSvg) return "";
+    const item = forgeItem(f);
+    const looks = [
+      [state.me.look, "Your hero"],
+      [{ ...(state.me.look || {}), race: "halfling" }, "Halfling"],
+      [{ ...(state.me.look || {}), race: "catfolk", body: state.me.look && state.me.look.body === "f" ? "m" : "f" }, "Cat-folk"],
+    ];
+    return looks.map(([look, label]) => `<figure>${HH.avatarSvg(look, { gear: [item], color: heroColor(state.me), label })}<figcaption>${esc(label)}</figcaption></figure>`).join("");
+  }
+  function refreshForge() {
+    const f = state.forge, layer = document.getElementById("forge-px"), prev = document.getElementById("forge-previews");
+    if (layer) layer.innerHTML = forgeLayer(f);
+    if (prev) prev.innerHTML = forgePreviews(f);
+  }
 
   function gmItems() {
     const items = state.payload.custom_items || [];
-    const editing = items.find((i) => i.id === state.edit.item) || {};
-    const everyItem = (state.payload.custom_items || []).map((c) => [c.key, `${c.name} (yours)`])
+    const f = forgeState();
+    let grid = "";
+    for (let x = 1; x < 34; x++) grid += `<line x1="${x}" y1="0" x2="${x}" y2="42"/>`;
+    for (let y = 1; y < 42; y++) grid += `<line x1="0" y1="${y}" x2="34" y2="${y}"/>`;
+    const everyItem = items.map((c) => [c.key, `${c.name} (forged)`])
       .concat((state.payload.catalog || []).filter((c) => c.slot !== "pet").map((c) => [c.key, c.name]));
     const list = items.length ? `<div class="item-grid">${items.map((i) => `
       <div class="item-tile rarity-${esc(i.rarity)}">
@@ -809,17 +860,29 @@
         <div class="nm">${esc(i.name)}</div>
         <div class="rar">${esc(i.rarity)} · ${esc((ITEM_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1].split(" (")[0])}</div>
         <div class="actions"><button class="small" data-act="edit" data-kind="item" data-id="${i.id}">Edit</button><button class="small danger" data-act="item-delete" data-id="${i.id}">Delete</button></div>
-      </div>`).join("")}</div>` : `<p class="empty">No uploads yet.</p>`;
-    return panel("Item library", PILLS[7], "~/gm/items.txt", `
+      </div>`).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
+    return panel("Gear forge", PILLS[7], "~/gm/forge.txt", `
       <form class="form" data-form="item">
-        <h4>${editing.id ? "Edit item" : "Upload an item"}</h4>
-        <input type="hidden" name="id" value="${editing.id || ""}">
-        <div class="form-row"><label>Picture</label><input type="file" name="picture" accept="image/png,image/jpeg,image/gif,image/webp" ${editing.id ? "" : "required"}></div>
-        <div class="form-row"><label>Name</label><input name="name" required maxlength="40" value="${esc(editing.name || "")}" placeholder="Dumbbell"></div>
-        <div class="form-row"><label>Slot</label><select name="slot">${options(ITEM_SLOTS, editing.slot || "shelf")}</select></div>
-        <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, editing.rarity || "common")}</select></div>
-        <p class="muted small-text" style="margin:-.25rem 0 .5rem">Square pictures work best. Big ones are shrunk to 128 pixels. Uploads show in the bag and gear slots; the pixel hero keeps its own look.</p>
-        <div class="actions"><button class="primary" type="submit">${editing.id ? "Save item" : "Upload"}</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="item" data-id="">Cancel</button>` : ""}</div>
+        <h4>${f.id ? "Edit gear" : "Draw new gear"}</h4>
+        <div class="form-row"><label>Name</label><input name="name" required maxlength="40" value="${esc(f.name)}" placeholder="Dumbbell"></div>
+        <div class="form-row"><label>Worn on</label><select name="slot">${options(ITEM_SLOTS, f.slot)}</select></div>
+        <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, f.rarity)}</select></div>
+        <div class="form-row"><label>Main</label><input type="color" name="color" value="${esc(f.color)}"><label style="min-width:auto">Accent</label><input type="color" name="accent" value="${esc(f.accent)}"></div>
+        <div class="forge-tools">
+          ${FORGE_PAINTS.map(([p, label]) => `<button type="button" class="small ${f.paint === p ? "primary" : ""}" data-act="forge-paint" data-paint="${p}">${label === "Eraser" ? "Eraser" : `<i class="chip" style="background:${(HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {})[p]}"></i>${label}`}</button>`).join("")}
+          <label class="small-text"><input type="checkbox" data-forge="mirror" ${f.mirror ? "checked" : ""}> Mirror left and right</label>
+          <button type="button" class="small ghost" data-act="forge-clear">Clear</button>
+        </div>
+        <div class="forge">
+          <svg id="forge-canvas" viewBox="0 0 34 42" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
+            <g opacity=".35">${forgeGhost()}</g>
+            <g id="forge-px">${forgeLayer(f)}</g>
+            <g class="forge-grid">${grid}</g>
+          </svg>
+          <div id="forge-previews" class="forge-previews">${forgePreviews(f)}</div>
+        </div>
+        <p class="muted small-text">Draw on the faded hero. It gets an ink outline when worn, and fits halflings and cat-folk too. As a trophy, the Main color turns into leather, iron, gold, crystal or flame as the weeks add up.</p>
+        <div class="actions"><button class="primary" type="submit">${f.id ? "Save gear" : "Forge it"}</button>${f.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="item" data-id="">Cancel</button>` : ""}</div>
       </form>
       ${list}
       <h4 style="margin-top:1.25rem">Give an item</h4>
@@ -830,27 +893,29 @@
       </form>`);
   }
 
-  // Shrink a picked picture to at most 128px and return it as a PNG data URL.
-  function pictureToDataUrl(file) {
-    return new Promise((resolve, reject) => {
-      if (!file) return resolve(null);
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return reject(new Error("Pick a PNG, JPG, GIF or WebP picture"));
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, 128 / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w; canvas.height = h;
-        const g = canvas.getContext("2d");
-        g.imageSmoothingEnabled = scale < 1;
-        g.drawImage(img, 0, 0, w, h);
-        URL.revokeObjectURL(url);
-        resolve(canvas.toDataURL("image/png"));
-      };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That picture could not be read")); };
-      img.src = url;
-    });
+  // Draw on the forge canvas with a mouse, pen or finger.
+  function bindForge() {
+    const svg = document.getElementById("forge-canvas");
+    if (!svg || svg.dataset.bound) return;
+    svg.dataset.bound = "1";
+    let drawing = false;
+    const cellAt = (e) => {
+      const r = svg.getBoundingClientRect();
+      const x = Math.floor((e.clientX - r.left) / r.width * 34), y = Math.floor((e.clientY - r.top) / r.height * 42);
+      return x >= 0 && y >= 0 && x < 34 && y < 42 ? [x, y] : null;
+    };
+    const put = (e) => {
+      const c = cellAt(e), f = state.forge;
+      if (!c) return;
+      const cells = f.mirror ? [c, [33 - c[0], c[1]]] : [c];
+      cells.forEach(([x, y]) => { if (f.paint) f.px.set(`${x},${y}`, f.paint); else f.px.delete(`${x},${y}`); });
+      refreshForge();
+    };
+    svg.addEventListener("pointerdown", (e) => { drawing = true; svg.setPointerCapture(e.pointerId); put(e); e.preventDefault(); });
+    svg.addEventListener("pointermove", (e) => { if (drawing) put(e); });
+    const stop = () => { drawing = false; };
+    svg.addEventListener("pointerup", stop);
+    svg.addEventListener("pointercancel", stop);
   }
 
   function gmRewards() {
@@ -968,6 +1033,8 @@
     "goal-no": (el) => act(() => api("POST", "/goal/notyet", { goal_id: +el.dataset.id }), "Goal set aside."),
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
     "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
+    "forge-paint": (el) => { state.forge.paint = el.dataset.paint; el.parentElement.querySelectorAll("[data-act=forge-paint]").forEach((b) => b.classList.toggle("primary", b === el)); },
+    "forge-clear": () => { if (confirm("Clear the drawing?")) { state.forge.px.clear(); refreshForge(); } },
     "item-delete": (el) => confirm("Delete this item from the library?") && act(() => api("POST", "/items/delete", { id: +el.dataset.id }), "Item deleted."),
     "quest-delete": (el) => confirm("Delete this quest?") && act(() => api("POST", "/quest/delete", { quest_id: +el.dataset.id }), "Quest deleted."),
     "habit-delete": (el) => confirm("Delete this habit?") && act(() => api("POST", "/habit/delete", { habit_id: +el.dataset.id }), "Habit deleted."),
@@ -1011,12 +1078,9 @@
       }
       return act(async () => results, `Logged ${plural(ok, "entry", "entries")}${skipped ? `, skipped ${skipped} already done` : ""}.`);
     },
-    item: (f, d) => act(async () => {
-      const image = await pictureToDataUrl(f.querySelector('input[type="file"]').files[0]);
-      const r = await api("POST", "/items", { id: intOrNull(d.id), name: d.name, slot: d.slot, rarity: d.rarity, image });
-      state.edit.item = null;
-      return r;
-    }, d.id ? "Item saved." : "Uploaded. Pick it as a trophy, stock it in the armory or give it away."),
+    item: (f, d) => act(() => api("POST", "/items", {
+      id: state.forge.id, name: d.name, slot: d.slot, rarity: d.rarity, color: d.color, accent: d.accent, pixels: forgePixels(state.forge),
+    }).then((r) => { state.edit.item = null; state.forge = null; return r; }), (r) => `${r ? r.name : "Gear"} forged. Pick it as a trophy, stock it in the armory or give it away.`),
     give: (f, d) => act(() => api("POST", "/items/give", { item_key: d.item_key, player_id: +d.player_id }), `Given to ${nameOf(+d.player_id)}.`),
     bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, reason: d.reason }), "Bonus given."),
     quest: (f, d) => act(() => api("POST", "/quest", {
@@ -1091,6 +1155,18 @@
     box.innerHTML = heroAvatar({ ...state.me, color: chosen ? chosen.value : state.me.color }, look);
   }
   root.addEventListener("input", (e) => {
+    const ff = e.target.closest('[data-form="item"]');
+    if (ff && state.forge) {
+      const n = e.target.name, fs = state.forge;
+      if (e.target.dataset.forge === "mirror") fs.mirror = e.target.checked;
+      if (["name", "slot", "rarity", "color", "accent"].includes(n)) fs[n] = e.target.value;
+      if (n === "color" || n === "accent") {
+        const pal = HH.forgePalette(fs.color, fs.accent);
+        ff.querySelectorAll("[data-act=forge-paint]").forEach((b) => { const i = b.querySelector(".chip"); if (i) i.style.background = pal[b.dataset.paint]; });
+      }
+      refreshForge();
+      return;
+    }
     const f = e.target.closest('[data-form="character"]');
     if (!f) return;
     if (e.target.name === "race" && HH.AVATAR) {
