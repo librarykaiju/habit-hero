@@ -17,6 +17,7 @@ build step.
 - **Habits** ticked by day, with a weekly aim. Missed days never cost anything.
 - **Goals** a player proposes and the game master signs off.
 - **Fitness** minutes with a weekly target.
+- **Pixel avatars.** Pick a race (human, elf, halfling or cat-folk), a male or female body, hair, beard, outfit and colors. Equipped gear shows on the hero. Looks are cosmetic only.
 - **Six stats** (STR, CON, DEX, INT, WIS, CHA) that grow from what each player actually does.
 - **Loot.** Quests, habit days, workouts and goals can drop gear, from common to legendary. Level-ups open a chest.
 - **Habit trophies** for every week a habit's aim is met. They upgrade from leather to iron, gold, crystal and ember.
@@ -29,6 +30,8 @@ build step.
 | Bounty board | Inventory | Pet |
 |---|---|---|
 | ![Bounty board](docs/screenshots/bounty-board.png) | ![Inventory](docs/screenshots/inventory.png) | ![Pet](docs/screenshots/pet.png) |
+
+![Avatar gallery](docs/screenshots/avatars.png)
 
 | Game master | Party view | New item |
 |---|---|---|

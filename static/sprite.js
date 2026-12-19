@@ -1,1 +1,355 @@
-// Habit Hero sprite engine (Phase 3 placeholder)
+// Habit Hero avatars: chibi pixel heroes built from a look and equipped gear.
+//
+// The avatar is painted on a 34x42 grid in named layers (back, legs, body,
+// head, face, hair, gear and so on). After painting, every pixel is shaded:
+// lighter when the pixel above belongs to another layer, darker when the
+// pixel below or to the right does. Layers in FLAT are left alone. An ink
+// outline is then drawn on every empty pixel next to a filled one, and the
+// grid is written out as SVG runs.
+//
+// Everything here is cosmetic. Race, body and outfit never change stats.
+(function () {
+  const HH = (window.HH = window.HH || {});
+  const W = 34, H = 42;
+  const INK = "#232136", PAPER = "#fffcf6", SHOE = "#5a3a22", BELT = "#5a3a22";
+  const MIRROR = (x) => 33 - x;
+
+  const RACES = {
+    human: { label: "Human", skins: ["#f5d0a9", "#e8b48a", "#c68642", "#8d5524", "#5c3a21"] },
+    elf: { label: "Elf", skins: ["#f7dcc4", "#ecc8a6", "#d9a77a", "#a77c5a", "#6f4e37"] },
+    halfling: { label: "Halfling", skins: ["#f5c9a0", "#e2ad84", "#c68a5c", "#8d5a3a"] },
+    catfolk: { label: "Cat-folk", skins: ["#f2a65a", "#efe3cf", "#9e9e9e", "#b5835a", "#3a3638"] },
+  };
+  const BODIES = { m: "Male", f: "Female" };
+  const HAIR_STYLES = { short: "Short", long: "Long", ponytail: "Ponytail", bun: "Bun", curly: "Curly", spiky: "Spiky" };
+  const BEARDS = { none: "None", short: "Short", full: "Full" };
+  const OUTFITS = { tunic: "Tunic", robe: "Robe", plate: "Plate" };
+  const DEFAULT_LOOK = {
+    race: "human", body: "m", hairStyle: "short", beardStyle: "none", outfit: "tunic",
+    hair: "#6b4226", eyes: "#3b82f6", beard: "#6b4226", skin: "#f5d0a9", c1: "", c2: "#5d5878",
+  };
+  HH.AVATAR = { RACES, BODIES, HAIR_STYLES, BEARDS, OUTFITS, DEFAULT_LOOK };
+
+  // Layers that keep their flat color (face details, muzzle, small trims).
+  const FLAT = new Set(["face", "muzzlex", "trimx"]);
+
+  function hex(c) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(c || "");
+    const n = parseInt(m ? m[1] : "888888", 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mix(a, b, t) {
+    const x = hex(a), y = hex(b);
+    return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
+  }
+
+  function Grid() {
+    const cells = new Array(W * H).fill(null);
+    const g = {
+      get: (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? null : cells[y * W + x]),
+      set(x, y, c, l) { if (x >= 0 && y >= 0 && x < W && y < H) cells[y * W + x] = { c, l }; },
+      clear(x, y) { if (x >= 0 && y >= 0 && x < W && y < H) cells[y * W + x] = null; },
+      rect(x0, y0, x1, y1, c, l) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g.set(x, y, c, l); },
+      // Same rect on both sides of the center line.
+      both(x0, y0, x1, y1, c, l) { g.rect(x0, y0, x1, y1, c, l); g.rect(MIRROR(x1), y0, MIRROR(x0), y1, c, l); },
+      dot(x, y, c, l) { g.set(x, y, c, l); },
+      dots(list, c, l) { list.forEach(([x, y]) => g.set(x, y, c, l)); },
+      cells,
+    };
+    return g;
+  }
+
+  function normalizeLook(look, heroColor) {
+    const l = { ...DEFAULT_LOOK, ...(look || {}) };
+    if (!RACES[l.race]) l.race = "human";
+    if (!BODIES[l.body]) l.body = "m";
+    if (!HAIR_STYLES[l.hairStyle]) l.hairStyle = "short";
+    if (!BEARDS[l.beardStyle]) l.beardStyle = "none";
+    if (!OUTFITS[l.outfit]) l.outfit = "tunic";
+    if (!l.c1) l.c1 = heroColor || "#76f9af";
+    return l;
+  }
+  HH.normalizeLook = normalizeLook;
+
+  // Equipped items keyed by slot, as {shape, color}.
+  function gearBySlot(items) {
+    const out = {};
+    (items || []).forEach((i) => { if (i && i.slot && i.slot !== "pet") out[i.slot] = { shape: i.shape, color: i.color || "#a7b1bb" }; });
+    return out;
+  }
+
+  function paint(look, gear) {
+    const g = Grid();
+    const fem = look.body === "f";
+    const half = look.race === "halfling", elf = look.race === "elf", cat = look.race === "catfolk";
+    const skin = look.skin, hair = look.hair;
+    const t = half ? 10 : 7;              // head top
+    const hx0 = elf ? 10 : 9, hx1 = MIRROR(hx0); // head left and right
+    const T0 = t + 15;                    // torso top
+    const legTop = T0 + 9, feetY = 38;
+    const sh0 = fem ? 11 : 10;            // shoulder left edge
+    const armX = fem ? 9 : 8;             // left arm column
+    const handY = T0 + 7;
+    const c1 = gear.body ? gear.body.color : look.c1;
+    const c2 = look.c2;
+
+    // ---- back: cape, long hair, ponytail, tail
+    if (gear.back) {
+      for (let y = T0; y <= 37; y++) {
+        const k = Math.floor((y - T0) / 3);
+        g.rect(9 - k, y, MIRROR(9 - k), y, gear.back.color, "back");
+      }
+    }
+    if (look.hairStyle === "long") {
+      g.rect(hx0 - 1, t + 1, hx1 + 1, t + 19, hair, "backhair");
+    }
+    if (look.hairStyle === "ponytail") {
+      g.rect(hx1, t + 2, hx1 + 2, t + 4, hair, "backhair");
+      g.rect(hx1 + 1, t + 5, hx1 + 3, t + 15, hair, "backhair");
+      g.rect(hx1 + 2, t + 16, hx1 + 3, t + 17, hair, "backhair");
+    }
+    if (cat) {
+      const tail = [[23, T0 + 8], [24, T0 + 8], [25, T0 + 7], [26, T0 + 6], [27, T0 + 5], [27, T0 + 4], [28, T0 + 3], [28, T0 + 2], [28, T0 + 1], [27, T0]];
+      tail.forEach(([x, y], i) => g.rect(x, y, x + 1, y, i > 7 ? mix(skin, "#ffffff", 0.45) : skin, "tail"));
+    }
+
+    // ---- legs and feet
+    const pants = look.outfit === "plate" ? "#a7b1bb" : c2;
+    if (look.outfit !== "robe") g.both(12, legTop, 15, feetY - 1, pants, "legs");
+    else g.both(12, 34, 15, feetY - 1, pants, "legs");
+    if (gear.feet) {
+      g.both(11, feetY - 3, 15, feetY, gear.feet.color, "feet");
+      g.both(11, feetY - 3, 15, feetY - 3, mix(gear.feet.color, "#ffffff", 0.35), "feet");
+    } else if (half) {
+      g.both(10, feetY - 1, 15, feetY, skin, "feet");
+      g.dots([[11, feetY - 2], [13, feetY - 2], [MIRROR(11), feetY - 2], [MIRROR(13), feetY - 2]], hair, "feet");
+    } else {
+      g.both(11, feetY - 1, 15, feetY, SHOE, "feet");
+    }
+
+    // ---- torso and outfit
+    const torso = look.outfit === "plate" ? "#a7b1bb" : c1;
+    g.rect(sh0, T0, MIRROR(sh0), T0 + 8, torso, "body");
+    if (fem) { for (let y = T0 + 4; y <= T0 + 6; y++) { g.clear(11, y); g.clear(MIRROR(11), y); } }
+    if (look.outfit === "tunic") {
+      g.rect(sh0, T0 + 6, MIRROR(sh0), T0 + 6, BELT, "trimx");
+      g.rect(16, T0 + 6, 17, T0 + 6, "#e9b82f", "trimx");
+      g.rect(15, T0, 18, T0, mix(torso, INK, 0.25), "trimx");
+    } else if (look.outfit === "robe") {
+      for (let y = T0 + 7; y <= 37; y++) {
+        const k = Math.floor((y - T0 - 7) / 3);
+        g.rect(11 - k, y, MIRROR(11 - k), y, c1, "body");
+      }
+      g.rect(10 - Math.floor((37 - T0 - 7) / 3), 37, MIRROR(10 - Math.floor((37 - T0 - 7) / 3)), 37, c2, "trimx");
+      g.rect(sh0, T0 + 5, MIRROR(sh0), T0 + 5, c2, "trimx");
+      g.rect(16, T0, 17, T0 + 4, mix(c1, INK, 0.2), "trimx");
+    } else {
+      g.rect(14, T0 + 1, 19, T0 + 8, c1, "tabard");
+      g.both(sh0 - 1, T0, sh0 + 2, T0 + 1, "#c3cbd3", "pauldron");
+    }
+
+    // ---- arms and hands
+    const sleeve = look.outfit === "plate" ? "#a7b1bb" : c1;
+    g.both(armX, T0 + 1, armX + 1, T0 + 6, sleeve, "arms");
+    const hand = gear.gloves ? gear.gloves.color : skin;
+
+    // ---- weapon (right of the picture), drawn under the hand so the hand grips it
+    const wx = MIRROR(armX) - 1;
+    if (gear.weapon) {
+      const m = gear.weapon.color, shape = gear.weapon.shape;
+      if (shape === "sword") {
+        g.rect(wx, handY - 12, wx + 1, handY - 2, m, "weapon");
+        g.dot(wx, handY - 13, m, "weapon");
+        g.rect(wx - 2, handY - 1, wx + 3, handY - 1, mix(m, INK, 0.35), "guard");
+        g.rect(wx, handY, wx + 1, handY + 2, SHOE, "grip");
+      } else if (shape === "broom") {
+        g.rect(wx + 1, handY - 10, wx + 1, handY + 6, "#a8743e", "weapon");
+        g.rect(wx - 1, handY + 7, wx + 3, handY + 10, m, "bristle");
+        g.rect(wx - 1, handY + 7, wx + 3, handY + 7, BELT, "trimx");
+      } else {
+        const shaft = shape === "staff" && (m === "#a8743e" || m === "#e8dcc0") ? m : "#a8743e";
+        g.rect(wx + 1, handY - 13, wx + 1, 37, shaft, "weapon");
+        g.rect(wx, handY - 16, wx + 2, handY - 14, m, "orb");
+        g.dot(wx + 1, handY - 17, m, "orb");
+      }
+    }
+
+    // ---- off-hand (left of the picture)
+    if (gear.offhand) {
+      const m = gear.offhand.color;
+      if (gear.offhand.shape === "shield") {
+        g.rect(3, handY - 5, 9, handY + 1, m, "shield");
+        g.rect(4, handY + 2, 8, handY + 2, m, "shield");
+        g.rect(5, handY + 3, 7, handY + 3, m, "shield");
+        g.rect(6, handY - 3, 6, handY - 1, mix(m, "#ffffff", 0.5), "trimx");
+      }
+    }
+    g.both(armX, handY, armX + 1, handY + 1, hand, "hands");
+    if (gear.offhand && gear.offhand.shape !== "shield") {
+      const m = gear.offhand.color;
+      g.rect(4, handY - 1, 9, handY + 4, m, "tome");
+      g.rect(9, handY, 9, handY + 3, PAPER, "trimx");
+      g.rect(5, handY + 1, 7, handY + 1, mix(m, "#ffffff", 0.5), "trimx");
+    }
+
+    // ---- head
+    g.rect(hx0, t, hx1, t + 14, skin, "head");
+    [[0, 0], [1, 0], [0, 1], [0, 14], [1, 14], [0, 13]].forEach(([dx, dy]) => { g.clear(hx0 + dx, t + dy); g.clear(hx1 - dx, t + dy); });
+    if (elf) { g.clear(hx0 + 2, t + 14); g.clear(hx1 - 2, t + 14); g.clear(hx0 + 1, t + 13); g.clear(hx1 - 1, t + 13); }
+
+    // ---- ears
+    if (elf) {
+      const ey = t + 8;
+      g.both(hx0 - 2, ey, hx0 - 1, ey + 2, skin, "ear");
+      g.both(hx0 - 3, ey - 1, hx0 - 2, ey, skin, "ear");
+      g.both(hx0 - 4, ey - 2, hx0 - 4, ey - 1, skin, "ear");
+    } else if (!cat) {
+      g.both(hx0 - 1, t + 8, hx0 - 1, t + 10, skin, "ear");
+    }
+
+    // ---- face
+    const ey = t + 7;
+    g.both(12, ey, 13, ey + 1, look.eyes, "face");
+    if (cat) {
+      g.both(13, ey, 13, ey + 1, INK, "face");
+    } else {
+      g.dot(12, ey, "#ffffff", "face"); g.dot(MIRROR(13), ey, "#ffffff", "face");
+    }
+    if (fem) g.dots([[11, ey - 1], [MIRROR(11), ey - 1], [11, ey], [MIRROR(11), ey]], INK, "face");
+    if (fem || half) g.dots([[11, ey + 3], [MIRROR(11), ey + 3]], mix(skin, "#f9769b", 0.55), "face");
+    if (cat) {
+      g.rect(13, t + 9, 20, t + 12, mix(skin, "#ffffff", 0.5), "muzzlex");
+      g.rect(14, t + 13, 19, t + 13, mix(skin, "#ffffff", 0.5), "muzzlex");
+      g.rect(16, t + 9, 17, t + 9, "#f9769b", "face");
+      g.dots([[15, t + 11], [18, t + 11], [16, t + 10], [17, t + 10]], INK, "face");
+      g.dots([[10, t + 10], [11, t + 10], [10, t + 12], [MIRROR(10), t + 10], [MIRROR(11), t + 10], [MIRROR(10), t + 12]], mix(skin, INK, 0.6), "face");
+    }
+
+    // ---- beard (before the mouth so the mouth shows through)
+    const beard = look.beard || hair;
+    if (look.beardStyle === "short") {
+      g.both(hx0, t + 8, hx0 + 1, t + 12, beard, "beard");
+      g.rect(hx0 + 1, t + 12, hx1 - 1, t + 14, beard, "beard");
+      g.rect(hx0 + 3, t + 15, hx1 - 3, t + 15, beard, "beard");
+    } else if (look.beardStyle === "full") {
+      g.both(hx0, t + 7, hx0 + 2, t + 13, beard, "beard");
+      g.rect(hx0, t + 11, hx1, t + 15, beard, "beard");
+      g.rect(hx0 + 2, t + 16, hx1 - 2, t + 16, beard, "beard");
+      g.rect(hx0 + 5, t + 17, hx1 - 5, t + 17, beard, "beard");
+      g.rect(14, t + 10, 19, t + 10, beard, "beard");
+    }
+    if (!cat) g.rect(16, t + 12, 17, t + 12, mix(skin, INK, 0.5), "face");
+
+    // ---- hair
+    const style = look.hairStyle;
+    const helm = gear.head && gear.head.shape === "helm";
+    if (!helm) {
+      g.rect(hx0 + 3, t - 1, hx1 - 3, t - 1, hair, "hair");
+      g.rect(hx0 + 1, t, hx1 - 1, t, hair, "hair");
+      g.rect(hx0, t + 1, hx1, t + 4, hair, "hair");
+      // fringe
+      g.rect(hx0, t + 5, hx0 + 4, t + 5, hair, "hair");
+      g.rect(14, t + 5, 19, t + 5, hair, "hair");
+      g.rect(hx1 - 4, t + 5, hx1, t + 5, hair, "hair");
+      g.rect(hx0 + 1, t + 6, hx0 + 2, t + 6, hair, "hair");
+      g.rect(hx1 - 2, t + 6, hx1 - 1, t + 6, hair, "hair");
+      // sides
+      g.both(hx0, t + 5, hx0, t + 8, hair, "hair");
+      if (style === "long" || (fem && style !== "spiky")) g.both(hx0, t + 5, hx0, t + 12, hair, "hair");
+      if (style === "spiky") {
+        [hx0 + 2, 15, hx1 - 3].forEach((x) => { g.rect(x, t - 2, x + 1, t - 2, hair, "hair"); g.dot(x + (x < 16 ? 0 : 1), t - 3, hair, "hair"); });
+      } else if (style === "curly") {
+        [[hx0 + 2, t - 2], [hx0 + 3, t - 2], [15, t - 2], [16, t - 2], [17, t - 2], [18, t - 2], [hx1 - 3, t - 2], [hx1 - 2, t - 2]].forEach(([x, y]) => g.dot(x, y, hair, "hair"));
+        g.both(hx0 - 1, t + 2, hx0 - 1, t + 3, hair, "hair");
+        g.both(hx0 - 1, t + 6, hx0 - 1, t + 7, hair, "hair");
+      } else if (style === "bun") {
+        g.rect(14, t - 4, 19, t - 2, hair, "bun");
+        g.rect(15, t - 5, 18, t - 5, hair, "bun");
+      }
+    }
+
+    // ---- head gear
+    if (gear.head) {
+      const m = gear.head.color, shape = gear.head.shape;
+      if (shape === "helm") {
+        g.rect(hx0 + 2, t - 2, hx1 - 2, t - 2, m, "gear");
+        g.rect(hx0, t - 1, hx1, t + 9, m, "gear");
+        for (let y = t + 5; y <= t + 9; y++) for (let x = hx0 + 2; x <= hx1 - 2; x++) g.set(x, y, skin, "head");
+        g.both(12, ey, 13, ey + 1, look.eyes, "face");
+        g.dot(12, ey, "#ffffff", "face"); g.dot(MIRROR(13), ey, "#ffffff", "face");
+        g.rect(16, t - 4, 17, t - 3, look.c1, "crest");
+        g.rect(16, t + 1, 17, t + 4, mix(m, INK, 0.3), "trimx");
+      } else if (shape === "circlet") {
+        g.rect(hx0, t + 3, hx1, t + 3, m, "gear");
+        g.rect(16, t + 2, 17, t + 3, "#f976e4", "trimx");
+      } else {
+        g.rect(hx0 + 2, t - 3, hx1 - 2, t - 3, m, "gear");
+        g.rect(hx0, t - 2, hx1, t + 3, m, "gear");
+        g.rect(hx0 - 1, t + 4, hx1 + 1, t + 4, mix(m, INK, 0.25), "brim");
+      }
+    }
+    // Cat ears go on last so they poke through hair, caps and circlets.
+    if (cat && !helm) {
+      const inner = "#f9a9c0";
+      for (let i = 0; i < 4; i++) g.both(10, t - 4 + i, 11 + i, t - 4 + i, skin, "ear");
+      g.both(11, t - 2, 11, t - 1, inner, "ear");
+      g.both(12, t - 1, 12, t - 1, inner, "ear");
+    }
+    return g;
+  }
+
+  function shade(g) {
+    const out = [];
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const cell = g.get(x, y);
+        if (!cell || !cell.c) { out.push(null); continue; }
+        let c = cell.c;
+        if (!FLAT.has(cell.l)) {
+          const up = g.get(x, y - 1), dn = g.get(x, y + 1), rt = g.get(x + 1, y);
+          if (!up || up.l !== cell.l) c = mix(c, "#ffffff", 0.22);
+          else if (!dn || dn.l !== cell.l || !rt || rt.l !== cell.l) c = mix(c, INK, 0.2);
+        }
+        out.push(c);
+      }
+    }
+    // Ink outline on empty pixels touching a filled one.
+    const filled = (x, y) => x >= 0 && y >= 0 && x < W && y < H && out[y * W + x] && out[y * W + x] !== "outline";
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (out[y * W + x]) continue;
+        if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) out[y * W + x] = "outline";
+      }
+    }
+    return out.map((c) => (c === "outline" ? INK : c));
+  }
+
+  function toSvg(colors, label) {
+    let rects = "";
+    for (let y = 0; y < H; y++) {
+      let x = 0;
+      while (x < W) {
+        const c = colors[y * W + x];
+        let run = 1;
+        while (x + run < W && colors[y * W + x + run] === c) run++;
+        if (c) rects += `<rect x="${x}" y="${y}" width="${run}" height="1" fill="${c}"/>`;
+        x += run;
+      }
+    }
+    const esc = HH.esc || ((s) => String(s));
+    return `<svg class="avatar-svg" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges" role="img" aria-label="${esc(label || "Hero")}" xmlns="http://www.w3.org/2000/svg">${rects}</svg>`;
+  }
+
+  // look: a player's saved look; items: their equipped inventory rows.
+  HH.avatarSvg = function (look, opts) {
+    const o = opts || {};
+    const l = normalizeLook(look, o.color);
+    return toSvg(shade(paint(l, gearBySlot(o.gear))), o.label);
+  };
+
+  // Convenience for a player row plus the payload's inventory.
+  HH.playerAvatar = function (player, payload, color) {
+    const gear = ((payload && payload.inventory) || []).filter((i) => i.player_id === player.id && i.equipped);
+    return HH.avatarSvg(player.look, { gear, color, label: player.name });
+  };
+})();

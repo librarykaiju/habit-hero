@@ -209,7 +209,7 @@
     const level = levelOf(me.xp);
     if (seen && level > seen) {
       showMoment({
-        title: "Level up", color: heroColor(me), art: `<span>${level}</span>`,
+        title: "Level up", color: heroColor(me), art: HH.avatarSvg ? heroAvatar(me) : `<span>${level}</span>`,
         headline: `${me.name} reached level ${level}!`, sub: "Keep going, hero.", path: "~/heroes/new_item.txt",
       });
     }
@@ -384,11 +384,42 @@
 
   // ------------------------------------------------------------------ character sheet
 
+  function heroAvatar(p, lookOverride) {
+    if (!HH.avatarSvg) return `<span class="initial">${esc((p.name || "?").slice(0, 1).toUpperCase())}</span>`;
+    const gear = ((state.payload && state.payload.inventory) || []).filter((i) => i.player_id === p.id && i.equipped);
+    return HH.avatarSvg(lookOverride || p.look, { gear, color: heroColor(p), label: p.name });
+  }
+  HH.heroAvatar = heroAvatar;
+
+  function lookFields(look, heroCol) {
+    const A = HH.AVATAR;
+    if (!A) return "";
+    const opts = (map, cur) => Object.entries(map).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(typeof v === "string" ? v : v.label)}</option>`).join("");
+    const skins = (A.RACES[look.race] || A.RACES.human).skins;
+    return `
+      <div class="form-row"><label for="lk-race">Race</label><select id="lk-race" name="race">${opts(A.RACES, look.race)}</select></div>
+      <div class="form-row"><label for="lk-body">Body</label><select id="lk-body" name="body">${opts(A.BODIES, look.body)}</select></div>
+      <div class="form-row"><label for="lk-hair">Hair style</label><select id="lk-hair" name="hairStyle">${opts(A.HAIR_STYLES, look.hairStyle)}</select></div>
+      <div class="form-row"><label for="lk-beard">Beard</label><select id="lk-beard" name="beardStyle">${opts(A.BEARDS, look.beardStyle)}</select></div>
+      <div class="form-row"><label for="lk-outfit">Outfit</label><select id="lk-outfit" name="outfit">${opts(A.OUTFITS, look.outfit)}</select></div>
+      <div class="form-row"><span class="field-label">${look.race === "catfolk" ? "Fur" : "Skin"}</span><div class="swatches skin-swatches">${skins.map((c) => `<button type="button" class="swatch-btn" data-act="pick-skin" data-color="${c}" title="${c}" style="background:${c}"></button>`).join("")}<input type="color" name="skin" value="${esc(look.skin)}" aria-label="Skin color"></div></div>
+      <div class="form-row"><label>Hair</label><input type="color" name="hair" value="${esc(look.hair)}"><label style="min-width:auto">Eyes</label><input type="color" name="eyes" value="${esc(look.eyes)}"><label style="min-width:auto">Beard</label><input type="color" name="beard" value="${esc(look.beard)}"></div>
+      <div class="form-row"><label>Clothes</label><input type="color" name="c1" value="${esc(look.c1 || heroCol)}" aria-label="Outfit color"><label style="min-width:auto">Trim</label><input type="color" name="c2" value="${esc(look.c2)}" aria-label="Trim color"></div>
+      <p class="muted small-text">Looks are just for fun. They never change stats.</p>`;
+  }
+
+  function lookFromForm(f) {
+    const d = formData(f);
+    // Clothes that match the hero color follow it when the hero color changes.
+    if (d.c1 && d.color && d.c1.toLowerCase() === d.color.toLowerCase()) d.c1 = "";
+    return { race: d.race, body: d.body, hairStyle: d.hairStyle, beardStyle: d.beardStyle, outfit: d.outfit, hair: d.hair, eyes: d.eyes, beard: d.beard, skin: d.skin, c1: d.c1, c2: d.c2 };
+  }
+
   function renderCharacter() {
     const me = state.me;
     const color = heroColor(me);
     const lp = levelProgress(me.xp);
-    const look = { ...LOOK_DEFAULTS, ...(me.look || {}) };
+    const look = HH.normalizeLook ? HH.normalizeLook(me.look, color) : { ...LOOK_DEFAULTS, ...(me.look || {}) };
     const cls = me.cls || "Adventurer";
     const stats = STATS.map((s) => {
       const score = statScore((me.stats || {})[s]);
@@ -405,7 +436,7 @@
     return `
       <div class="grid two">
         ${panel(me.name, color, `~/heroes/${slug(me.name)}.sheet`, `
-          <div class="portrait"><span class="initial">${esc((me.name || "?").slice(0, 1).toUpperCase())}</span>${petArt}</div>
+          <div class="portrait"><div class="avatar" id="sheet-avatar">${heroAvatar(me)}</div>${petArt}</div>
           <div class="sheet-name"><h2 style="margin:0;color:var(--ink)">${esc(me.name)}</h2><div class="cls">${esc(cls)} · level ${lp.level}</div></div>
           <div style="margin-top:.75rem">${bar(lp.pct, color)}<div class="bar-label">${me.xp || 0} XP · ${lp.next - (me.xp || 0)} to level ${lp.level + 1}</div></div>
           ${equipped.length ? `<div class="section-head" style="margin-top:1rem"><h4>Wearing</h4></div><div class="meta">${equipped.map((i) => `<span class="pill tag" style="background:${rarityColor(i.rarity)}">${esc(i.name)}</span>`).join("")}</div>` : ""}
@@ -426,8 +457,7 @@
           <form class="form" data-form="character">
             <div class="form-row"><label>Class</label><select name="cls">${options(CLASSES.includes(cls) ? CLASSES : [cls].concat(CLASSES), cls)}</select></div>
             <div class="form-row"><span class="field-label">Hero color</span><div class="swatches">${PILLS.map((c) => `<label class="swatch" title="${c}"><input type="radio" name="color" value="${c}" ${c === color ? "checked" : ""}><span style="background:${c}"></span></label>`).join("")}</div></div>
-            <div class="form-row"><label>Hair</label><input type="color" name="hair" value="${esc(look.hair)}"><label style="min-width:auto">Eyes</label><input type="color" name="eyes" value="${esc(look.eyes)}"></div>
-            <div class="form-row"><label>Beard</label><input type="color" name="beard" value="${esc(look.beard)}"><label style="min-width:auto">Skin</label><input type="color" name="skin" value="${esc(look.skin)}"></div>
+            ${lookFields(look, color)}
             <div class="actions"><button type="submit" class="primary">Save hero</button></div>
           </form>`)}
         ${panel("Recent activity", PILLS[1], "~/heroes/log.txt", renderMyLog())}
@@ -780,7 +810,7 @@
   const forms = {
     login: (f) => onLogin(f, false),
     setup: (f) => onLogin(f, true),
-    character: (f, d) => act(() => api("POST", "/character", { cls: d.cls, color: d.color, look: { hair: d.hair, eyes: d.eyes, beard: d.beard, skin: d.skin } }), "Hero saved."),
+    character: (f, d) => act(() => api("POST", "/character", { cls: d.cls, color: d.color, look: lookFromForm(f) }), "Hero saved."),
     "quest-done": (f, d) => act(() => api("POST", "/quest/done", { quest_id: +f.dataset.id, player_id: state.me.id, date: d.date || today() }),
       (r) => (r && r.pending ? "Logged. Waiting for a game master." : "Quest done!")),
     "goal-new": (f, d) => act(() => api("POST", "/goal", { title: d.title, size: d.size, stat: d.stat, player_id: state.me.id }), state.me.is_gm ? "Goal added." : "Sent to your game master."),
@@ -841,6 +871,38 @@
     const fn = actions[el.dataset.act];
     if (fn) { e.preventDefault(); fn(el); }
   });
+  actions["pick-skin"] = (el) => {
+    const f = el.closest("form");
+    const input = f && f.querySelector('input[name="skin"]');
+    if (!input) return;
+    input.value = el.dataset.color;
+    previewLook(f);
+  };
+  function previewLook(f) {
+    const box = document.getElementById("sheet-avatar");
+    if (!box || !state.me) return;
+    const look = lookFromForm(f);
+    const chosen = f.querySelector('input[name="color"]:checked');
+    box.innerHTML = heroAvatar({ ...state.me, color: chosen ? chosen.value : state.me.color }, look);
+  }
+  root.addEventListener("input", (e) => {
+    const f = e.target.closest('[data-form="character"]');
+    if (!f) return;
+    if (e.target.name === "race" && HH.AVATAR) {
+      const race = HH.AVATAR.RACES[e.target.value];
+      const skin = f.querySelector('input[name="skin"]');
+      const all = Object.values(HH.AVATAR.RACES).flatMap((r) => r.skins);
+      if (race && skin && (all.includes(skin.value) || !skin.value)) skin.value = race.skins[0];
+      const wrap = f.querySelector(".skin-swatches");
+      if (race && wrap) {
+        wrap.querySelectorAll(".swatch-btn").forEach((b) => b.remove());
+        wrap.insertAdjacentHTML("afterbegin", race.skins.map((c) => `<button type="button" class="swatch-btn" data-act="pick-skin" data-color="${c}" title="${c}" style="background:${c}"></button>`).join(""));
+        const label = wrap.parentElement.querySelector(".field-label");
+        if (label) label.textContent = e.target.value === "catfolk" ? "Fur" : "Skin";
+      }
+    }
+    previewLook(f);
+  });
   root.addEventListener("submit", (e) => {
     const f = e.target.closest("[data-form]");
     if (!f) return;
@@ -876,7 +938,7 @@
           const doneToday = new Set(mine.filter((h) => ((week.habits || {})[h.id] || []).includes(today())).map((h) => h.id));
           return `<section class="panel party-card">${titleBar(p.name, color, `~/heroes/${slug(p.name)}.sheet`)}
             <div class="panel-body">
-              <div class="row"><div class="lvl">${lp.level}</div><div><div><strong>${esc(p.name)}</strong></div><div class="cls">${esc(p.cls || "Adventurer")}</div></div>
+              <div class="row"><div class="party-avatar">${heroAvatar(p)}</div><div><div><strong>${esc(p.name)}</strong></div><div class="cls">${esc(p.cls || "Adventurer")}</div><div class="cls">Level ${lp.level}</div></div>
                 ${pet && HH.creatureSvg ? `<div class="pet-mini" style="margin-left:auto" title="${esc(pet.name)}">${HH.creatureSvg(pet, { mood: pet.mood })}</div>` : ""}</div>
               ${bar(lp.pct, color)}
               <div class="meta"><span class="num">${p.xp || 0} XP</span>·<span class="num">${p.gold || 0} gold</span></div><div class="meta"><span>${plural(week.done_today || 0, "thing")} done today</span></div>

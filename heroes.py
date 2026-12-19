@@ -10,6 +10,7 @@ Run: python heroes.py
 import hashlib
 import hmac
 import json
+import re
 import os
 import random
 import secrets
@@ -673,6 +674,38 @@ def player_class(player: sqlite3.Row | dict, default: str = "Adventurer") -> str
         except Exception:
             pass
     return default
+
+
+# Avatar look choices. Purely cosmetic; must match static/sprite.js.
+LOOK_CHOICES = {
+    "race": {"human", "elf", "halfling", "catfolk"},
+    "body": {"m", "f"},
+    "hairStyle": {"short", "long", "ponytail", "bun", "curly", "spiky"},
+    "beardStyle": {"none", "short", "full"},
+    "outfit": {"tunic", "robe", "plate"},
+}
+LOOK_COLORS = {"hair", "eyes", "beard", "skin", "c1", "c2"}
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def sanitize_look(look: dict) -> dict:
+    """Keep only known look keys with valid values."""
+    if not isinstance(look, dict):
+        raise ValueError("look must be an object")
+    clean = {}
+    for key, value in look.items():
+        if key in LOOK_CHOICES:
+            if value not in LOOK_CHOICES[key]:
+                raise ValueError(f"Unknown {key}: {value}")
+            clean[key] = value
+        elif key in LOOK_COLORS:
+            if value in ("", None) and key == "c1":
+                clean[key] = ""
+            elif isinstance(value, str) and _HEX_COLOR.match(value):
+                clean[key] = value.lower()
+            else:
+                raise ValueError(f"{key} must be a color like #a1b2c3")
+    return clean
 
 
 def player_look(player: sqlite3.Row | dict) -> dict:
@@ -2635,8 +2668,8 @@ class Handler(SimpleHTTPRequestHandler):
                     current_avatar = {}
             if cls is not None:
                 current_avatar["cls"] = (cls or "Adventurer")[:24]
-            if look is not None and isinstance(look, dict):
-                current_avatar["look"] = {**(current_avatar.get("look") or {}), **look}
+            if look is not None:
+                current_avatar["look"] = {**(current_avatar.get("look") or {}), **sanitize_look(look)}
             updates.append("avatar=?")
             vals.append(json.dumps(current_avatar))
 

@@ -317,6 +317,24 @@ class TestServer(unittest.TestCase):
         self.assertEqual(payload["me"]["look"]["hair"], "#ff0000")
         self.assertEqual(payload["me"]["color"], "#f9c076")
 
+    def test_avatar_look_is_validated(self):
+        gm_token = self.bootstrap()
+        look = {"race": "catfolk", "body": "f", "hairStyle": "bun", "beardStyle": "none",
+                "outfit": "robe", "skin": "#F2A65A", "c1": "", "c2": "#5d5878", "junk": "x"}
+        status, _ = self.request("POST", "/api/character", {"look": look}, token=gm_token)
+        self.assertEqual(status, 200)
+        _, me = self.request("GET", "/api/me", token=gm_token)
+        self.assertEqual(me["look"]["race"], "catfolk")
+        self.assertEqual(me["look"]["skin"], "#f2a65a")
+        self.assertNotIn("junk", me["look"])
+        # Saving part of a look keeps the rest.
+        self.request("POST", "/api/character", {"look": {"hairStyle": "spiky"}}, token=gm_token)
+        _, me = self.request("GET", "/api/me", token=gm_token)
+        self.assertEqual((me["look"]["race"], me["look"]["hairStyle"]), ("catfolk", "spiky"))
+        for bad in ({"race": "dragon"}, {"body": "x"}, {"skin": "red"}, {"hair": "#12345"}):
+            status, err = self.request("POST", "/api/character", {"look": bad}, token=gm_token)
+            self.assertEqual(status, 400, (bad, err))
+
     def test_gm_scoping(self):
         a_token = self.bootstrap("GM_A", "a")
         _, pa = self.request("POST", "/api/parties", {"name": "A"}, token=a_token)
