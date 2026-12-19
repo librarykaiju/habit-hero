@@ -1,7 +1,7 @@
 FROM python:3-slim
 
 WORKDIR /app
-COPY heroes.py import_dashboard.py ./
+COPY *.py ./
 COPY static/ ./static/
 COPY tests/ ./tests/
 

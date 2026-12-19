@@ -1,0 +1,110 @@
+"""Habit Hero pet rules: a light, no-punishment Tamagotchi.
+
+Pure functions; heroes.py owns the database rows.
+
+- Two meters, Full and Happy, 0 to 100. Each drifts down 20 a day and
+  never goes below 20. Only the active pet's meters move.
+- Each habit day earns 1 treat (backlogged days count). Feeding a treat
+  adds 20 Full and 3 Bond.
+- One play a day adds 25 Happy and 5 Bond.
+- Bond only rises. Stages: egg, then baby, grown at 60 Bond, elder at 200.
+- The first egg hatches after 7 habit days, into the line of the stat
+  those days leaned toward. Ties go to the stat ticked most recently, then
+  to the usual STR, CON, DEX, INT, WIS, CHA order.
+"""
+
+from datetime import date, datetime
+
+METER_MAX = 100
+METER_FLOOR = 20
+DRIFT_PER_DAY = 20
+START_METER = 70
+TREAT_FULL = 20
+TREAT_BOND = 3
+PLAY_HAPPY = 25
+PLAY_BOND = 5
+GROWN_AT = 60
+ELDER_AT = 200
+HATCH_DAYS = 7
+
+LINES = {
+    # line key: (stat, display name, color)
+    "pebblepup": ("STR", "Pebblepup", "#f976e4"),
+    "sproutle": ("CON", "Sproutle", "#76f9af"),
+    "dustbunny": ("DEX", "Dust Bunny", "#f9c076"),
+    "bookwyrm": ("INT", "Bookwyrm", "#76d4f9"),
+    "moonmoth": ("WIS", "Moonmoth", "#7692f9"),
+    "emberkit": ("CHA", "Emberkit", "#f99176"),
+    # rare, loot only
+    "slime": (None, "Slime Buddy", "#76f9af"),
+    "kaiju": (None, "Kaiju Hatchling", "#7692f9"),
+}
+LINE_FOR_STAT = {stat: key for key, (stat, _, _) in LINES.items() if stat}
+STAT_ORDER = ("STR", "CON", "DEX", "INT", "WIS", "CHA")
+
+
+def line_color(line: str | None) -> str:
+    return LINES.get(line, (None, None, "#f9c076"))[2] if line else "#f9c076"
+
+
+def line_name(line: str | None) -> str:
+    return LINES.get(line, (None, "Egg", None))[1] if line else "Egg"
+
+
+def stage_for(bond: int) -> str:
+    if bond >= ELDER_AT:
+        return "elder"
+    if bond >= GROWN_AT:
+        return "grown"
+    return "baby"
+
+
+def _parse(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts)
+    except ValueError:
+        return None
+
+
+def drift(value: int, last_tick: str | None, now: datetime) -> int:
+    """Meter value after drifting down since last_tick. Never below the floor,
+    and a meter already under the floor is left alone."""
+    last = _parse(last_tick)
+    if last is None or value <= METER_FLOOR:
+        return value
+    days = max(0.0, (now - last).total_seconds() / 86400)
+    return max(METER_FLOOR, int(round(value - DRIFT_PER_DAY * days)))
+
+
+def mood(full: int, happy: int) -> str:
+    if full <= 30 and happy <= 30:
+        return "napping"
+    if full < 50:
+        return "hungry"
+    if happy < 40:
+        return "napping"
+    return "happy"
+
+
+def hatch_line(ticks: list[tuple[str, str]]) -> str:
+    """ticks: (log_date, stat) for the habit days that hatched the egg.
+    Returns the pet line for the stat they leaned toward."""
+    counts: dict[str, int] = {}
+    latest: dict[str, str] = {}
+    for day, stat in ticks:
+        if stat not in STAT_ORDER:
+            continue
+        counts[stat] = counts.get(stat, 0) + 1
+        latest[stat] = max(latest.get(stat, ""), day)
+    if not counts:
+        return LINE_FOR_STAT["CON"]
+    best = max(counts.values())
+    tied = [s for s in STAT_ORDER if counts.get(s) == best]
+    tied.sort(key=lambda s: (latest[s], -STAT_ORDER.index(s)), reverse=True)
+    return LINE_FOR_STAT[tied[0]]
+
+
+def played_today(last_play: str | None, today: date) -> bool:
+    return bool(last_play) and last_play[:10] == today.isoformat()

@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import random
 import secrets
 import sqlite3
 import threading
@@ -19,6 +20,9 @@ import traceback
 from datetime import date, datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+
+import loot
+import pets as petrules
 
 PORT = int(os.environ.get("HABIT_HERO_PORT", "8097"))
 DATA_DIR = os.environ.get("HABIT_HERO_DATA_DIR", os.path.join(os.path.dirname(__file__), "data"))
@@ -53,6 +57,8 @@ GOAL_SIZES = {
     "huge": (300, 60),
     "legendary": (600, 120),
 }
+TROPHY_BONUS_XP = 25
+TROPHY_BONUS_GOLD = 5
 HABIT_KID = (5, 0)
 HABIT_PARENT = (5, 1)
 
@@ -70,7 +76,11 @@ DEFAULT_BACKLOG_DAYS = 14
 DEFAULT_SETTINGS = {
     "backlog_days": str(DEFAULT_BACKLOG_DAYS),
     "kid_approval": "1",
+    "pet_drawings": "0",
 }
+
+# Dice for loot drops and chests. Tests swap this for a seeded or rigged one.
+LOOT_RNG = random.Random()
 
 
 def level_of(xp: int) -> int:
@@ -313,6 +323,59 @@ def _schema_sql() -> str:
             updated TEXT NOT NULL,
             UNIQUE(player_id, week)
         );
+
+        CREATE TABLE IF NOT EXISTS inventory (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            item_key TEXT NOT NULL,
+            name TEXT NOT NULL,
+            slot TEXT NOT NULL,
+            material TEXT,
+            rarity TEXT NOT NULL,
+            source TEXT NOT NULL,
+            source_ref INTEGER,
+            ledger_id INTEGER REFERENCES ledger(id) ON DELETE SET NULL,
+            equipped INTEGER NOT NULL DEFAULT 0,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS level_chests (
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            level INTEGER NOT NULL,
+            inventory_id INTEGER,
+            created TEXT NOT NULL,
+            PRIMARY KEY (player_id, level)
+        );
+
+        CREATE TABLE IF NOT EXISTS trophy_weeks (
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+            week TEXT NOT NULL,
+            trigger_ledger_id INTEGER,
+            bonus_ledger_id INTEGER,
+            created TEXT NOT NULL,
+            PRIMARY KEY (player_id, habit_id, week)
+        );
+
+        CREATE TABLE IF NOT EXISTS pets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            line TEXT,
+            name TEXT NOT NULL,
+            stage TEXT NOT NULL DEFAULT 'egg',
+            bond INTEGER NOT NULL DEFAULT 0,
+            full INTEGER NOT NULL DEFAULT 70,
+            happy INTEGER NOT NULL DEFAULT 70,
+            last_tick TEXT,
+            last_play TEXT,
+            active INTEGER NOT NULL DEFAULT 0,
+            rare INTEGER NOT NULL DEFAULT 0,
+            drawing TEXT,
+            ledger_id INTEGER REFERENCES ledger(id) ON DELETE SET NULL,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
     """
 
 
@@ -335,6 +398,9 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str)
 def _migrate(conn: sqlite3.Connection):
     """Additive schema changes for databases created by older versions."""
     _ensure_column(conn, "quests", "stat", "TEXT")
+    _ensure_column(conn, "habits", "trophy_title", "TEXT")
+    _ensure_column(conn, "armory", "item_key", "TEXT")
+    _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
 
 
 def init_db():
@@ -342,6 +408,7 @@ def init_db():
     with _db_lock, _conn() as conn:
         _init_schema(conn)
         _repair_imported_players(conn)
+        backfill_player_extras(conn)
 
 
 DEFAULT_IMPORT_PIN = "0000"
@@ -778,9 +845,18 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
         "armory": armory,
         "ledger": ledger,
         "pending": pending,
-        "inventory": [],
-        "pets": [],
-        "trophies": [],
+        "inventory": [inventory_dict(r) for r in conn.execute("SELECT * FROM inventory ORDER BY id DESC") if r["player_id"] in visible_ids],
+        "pets": [pet_dict(conn, r) for r in conn.execute("SELECT * FROM pets ORDER BY id") if r["player_id"] in visible_ids],
+        "trophies": [
+            {**row_to_dict(r), "material": loot.trophy_material(r["weeks"])}
+            for r in conn.execute(
+                """SELECT tw.player_id, tw.habit_id, COUNT(*) AS weeks, h.title AS habit
+                   FROM trophy_weeks tw JOIN habits h ON h.id=tw.habit_id
+                   GROUP BY tw.player_id, tw.habit_id"""
+            ) if r["player_id"] in visible_ids
+        ],
+        "catalog": loot.CATALOG,
+        "pet_lines": {k: {"stat": v[0], "name": v[1], "color": v[2]} for k, v in petrules.LINES.items()},
         "settings": settings,
         "me": me,
     }
@@ -833,14 +909,18 @@ def add_ledger(
         )
     else:
         _apply_xp_gold(conn, player_id, xp, gold)
+        on_entry_applied(conn, lid)
     return lid
 
 
 def _apply_xp_gold(conn: sqlite3.Connection, player_id: int, xp: int, gold: int):
+    before = conn.execute("SELECT xp FROM players WHERE id=?", (player_id,)).fetchone()
     conn.execute(
         "UPDATE players SET xp=COALESCE(xp,0)+?, gold=COALESCE(gold,0)+?, updated=? WHERE id=?",
         (xp, gold, now_iso(), player_id),
     )
+    if before is not None and xp > 0:
+        grant_level_chests(conn, player_id, level_of((before["xp"] or 0) + xp), announce=True)
 
 
 def _deduct_xp_gold(conn: sqlite3.Connection, player_id: int, xp: int, gold: int):
@@ -859,6 +939,7 @@ def approve_ledger(conn: sqlite3.Connection, ledger_id: int, by: str | None):
     conn.execute("UPDATE ledger SET pending=0, updated=? WHERE id=?", (now_iso(), ledger_id))
     conn.execute("UPDATE approvals SET status='approved', updated=? WHERE ledger_id=?", (now_iso(), ledger_id))
     _apply_xp_gold(conn, row["player_id"], row["xp"], row["gold"])
+    on_entry_applied(conn, ledger_id)
 
 
 def reject_ledger(conn: sqlite3.Connection, ledger_id: int):
@@ -875,6 +956,8 @@ def undo_ledger(conn: sqlite3.Connection, ledger_id: int, actor_is_gm: bool = Tr
     ).fetchone()
     if not row:
         raise ValueError("Entry not found or already undone")
+    if row["kind"] == "trophy":
+        raise ValueError("Trophy bonuses follow their habit days; undo a habit day instead")
     # Non-GM can only undo their own recent entries (same calendar day)
     if not actor_is_gm:
         if row["log_date"] != date.today().isoformat():
@@ -885,7 +968,476 @@ def undo_ledger(conn: sqlite3.Connection, ledger_id: int, actor_is_gm: bool = Tr
     # Update dependent tables
     if row["kind"] == "fit":
         conn.execute("DELETE FROM fitness_log WHERE ledger_id=?", (ledger_id,))
+    on_entry_reverted(conn, row)
     return row_to_dict(row)
+
+
+# ---------------------------------------------------------------------------
+# Events: loot, chests, trophies and pets announced back to the client
+# ---------------------------------------------------------------------------
+
+_events = threading.local()
+
+
+def start_events():
+    _events.items = []
+
+
+def emit(event: dict):
+    items = getattr(_events, "items", None)
+    if items is not None:
+        items.append(event)
+
+
+def drain_events() -> list[dict]:
+    items = getattr(_events, "items", None) or []
+    _events.items = None
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Inventory, loot, level chests
+# ---------------------------------------------------------------------------
+
+
+def owned_keys(conn: sqlite3.Connection, player_id: int) -> set[str]:
+    keys = {r["item_key"] for r in conn.execute("SELECT item_key FROM inventory WHERE player_id=?", (player_id,))}
+    keys |= {"pet:" + r["line"] for r in conn.execute("SELECT line FROM pets WHERE player_id=? AND rare=1", (player_id,))}
+    return keys
+
+
+def inventory_dict(row: sqlite3.Row) -> dict:
+    d = row_to_dict(row)
+    d["shape"] = d["item_key"].split(":")[0]
+    if d["item_key"].startswith("trophy:"):
+        d["shape"] = loot.TROPHY_SHAPES.get(d["item_key"].split(":")[1], ("cape",))[0]
+        d["trophy"] = True
+    d["color"] = loot.MATERIALS.get(d.get("material") or "", (None, "#e9e3d6"))[1]
+    return d
+
+
+def grant_item(conn, player_id: int, item: dict, source: str, ledger_id: int | None = None,
+               source_ref: int | None = None, event: dict | None = None) -> int | None:
+    """Give a hero an item. Pet items become a pet in their stable."""
+    n = now_iso()
+    if item["slot"] == "pet":
+        pet_id = add_pet(conn, player_id, item["line"], rare=True, ledger_id=ledger_id)
+        if event is not None:
+            emit({"type": "pet", "player_id": player_id, "pet": pet_dict(conn, pet_id),
+                  "message": f"A {item['rarity']} pet joined your stable."})
+        return None
+    cur = conn.execute(
+        """INSERT INTO inventory (player_id, item_key, name, slot, material, rarity, source, source_ref,
+               ledger_id, equipped, created, updated)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+        (player_id, item["key"], item["name"], item["slot"], item.get("material"), item["rarity"],
+         source, source_ref, ledger_id, n, n),
+    )
+    inv_id = cur.lastrowid
+    if event is not None:
+        row = conn.execute("SELECT * FROM inventory WHERE id=?", (inv_id,)).fetchone()
+        emit({**event, "player_id": player_id, "item": inventory_dict(row)})
+    return inv_id
+
+
+def grant_level_chests(conn, player_id: int, level: int, announce: bool = False):
+    """One chest per level reached (from level 2). Never granted twice, even
+    if an undo drops the hero back a level and they climb again."""
+    have = {r["level"] for r in conn.execute("SELECT level FROM level_chests WHERE player_id=?", (player_id,))}
+    for lvl in range(2, level + 1):
+        if lvl in have:
+            continue
+        item = loot.roll_chest(LOOT_RNG, lvl, owned_keys(conn, player_id))
+        inv_id = grant_item(conn, player_id, item, "chest", source_ref=lvl,
+                            event={"type": "chest", "level": lvl} if announce else None)
+        conn.execute(
+            "INSERT INTO level_chests (player_id, level, inventory_id, created) VALUES (?, ?, ?, ?)",
+            (player_id, lvl, inv_id, now_iso()),
+        )
+
+
+def backfill_player_extras(conn):
+    """Every hero gets an egg, and chests for levels already reached (for
+    imports and for databases from before loot existed)."""
+    for p in conn.execute("SELECT id, xp FROM players").fetchall():
+        ensure_egg(conn, p["id"])
+        grant_level_chests(conn, p["id"], level_of(p["xp"] or 0))
+
+
+def on_entry_applied(conn, ledger_id: int):
+    """Runs once an entry counts (logged by a GM, or approved): loot, treats,
+    egg hatching and habit trophies."""
+    row = conn.execute("SELECT * FROM ledger WHERE id=?", (ledger_id,)).fetchone()
+    if not row or row["kind"] not in ("quest", "habit", "fit", "goal"):
+        return
+    tier = None
+    if row["kind"] == "quest":
+        q = conn.execute("SELECT diff FROM quests WHERE id=?", (row["ref_id"],)).fetchone()
+        tier = q["diff"] if q else "easy"
+    elif row["kind"] == "goal":
+        g = conn.execute("SELECT size FROM goals WHERE id=?", (row["ref_id"],)).fetchone()
+        tier = g["size"] if g else "small"
+    if row["kind"] != "fit" or row["xp"] > 0:
+        item = loot.roll_drop(LOOT_RNG, row["kind"], tier, owned_keys(conn, row["player_id"]))
+        if item:
+            grant_item(conn, row["player_id"], item, "loot", ledger_id=ledger_id,
+                       event={"type": "loot", "from": row["note"] or row["kind"]})
+    if row["kind"] == "habit":
+        _habit_day_applied(conn, row)
+
+
+def _habit_days(conn, player_id: int, log_date: str, exclude_id: int | None = None) -> int:
+    return conn.execute(
+        """SELECT COUNT(*) AS c FROM ledger WHERE player_id=? AND kind='habit' AND log_date=?
+           AND pending=0 AND undone=0 AND id IS NOT ?""",
+        (player_id, log_date, exclude_id),
+    ).fetchone()["c"]
+
+
+def _habit_day_applied(conn, row):
+    pid = row["player_id"]
+    # 1 treat for each habit day, however many habits were ticked that day.
+    if _habit_days(conn, pid, row["log_date"], exclude_id=row["id"]) == 0:
+        conn.execute("UPDATE players SET treats=COALESCE(treats,0)+1 WHERE id=?", (pid,))
+    maybe_hatch(conn, pid)
+    _check_trophy(conn, row)
+
+
+def _week_count(conn, habit_id: int, player_id: int, week: date) -> int:
+    end = week + timedelta(days=6)
+    return conn.execute(
+        """SELECT COUNT(DISTINCT log_date) AS c FROM ledger WHERE kind='habit' AND ref_id=? AND player_id=?
+           AND pending=0 AND undone=0 AND log_date>=? AND log_date<=?""",
+        (habit_id, player_id, week.isoformat(), end.isoformat()),
+    ).fetchone()["c"]
+
+
+def _check_trophy(conn, row):
+    habit = conn.execute("SELECT * FROM habits WHERE id=?", (row["ref_id"],)).fetchone()
+    if not habit:
+        return
+    pid = row["player_id"]
+    week = week_start(parse_date(row["log_date"]))
+    if _week_count(conn, habit["id"], pid, week) < habit["week_aim"]:
+        return
+    if conn.execute(
+        "SELECT 1 FROM trophy_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week.isoformat())
+    ).fetchone():
+        return
+    bonus_id = add_ledger(conn, "trophy", habit["id"], pid, habit["party_id"], TROPHY_BONUS_XP, TROPHY_BONUS_GOLD,
+                          parse_date(row["log_date"]), row["by"], note=f"Weekly aim: {habit['title']}")
+    conn.execute(
+        """INSERT INTO trophy_weeks (player_id, habit_id, week, trigger_ledger_id, bonus_ledger_id, created)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (pid, habit["id"], week.isoformat(), row["id"], bonus_id, now_iso()),
+    )
+    _sync_trophy_item(conn, pid, habit, announce=True)
+
+
+def _sync_trophy_item(conn, player_id: int, habit, announce: bool = False):
+    """Make the hero's trophy item for this habit match its total weeks."""
+    weeks = conn.execute(
+        "SELECT COUNT(*) AS c FROM trophy_weeks WHERE player_id=? AND habit_id=?", (player_id, habit["id"])
+    ).fetchone()["c"]
+    current = conn.execute(
+        "SELECT * FROM inventory WHERE player_id=? AND source='trophy' AND source_ref=?", (player_id, habit["id"])
+    ).fetchone()
+    item = loot.trophy_item(habit["stat"], weeks, habit["trophy_title"]) if habit["trophy_enabled"] else None
+    event = {"type": "trophy", "habit": habit["title"], "weeks": weeks}
+    if announce and not habit["trophy_enabled"]:
+        emit({"type": "bonus", "player_id": player_id,
+              "message": f"Weekly aim reached for {habit['title']}: +25 XP, +5 gold"})
+    if item is None:
+        if current:
+            conn.execute("DELETE FROM inventory WHERE id=?", (current["id"],))
+        return
+    if current is None:
+        grant_item(conn, player_id, item, "trophy", source_ref=habit["id"], event=event if announce else None)
+        return
+    upgraded = current["material"] != item["material"]
+    conn.execute(
+        "UPDATE inventory SET item_key=?, name=?, slot=?, material=?, rarity=?, updated=? WHERE id=?",
+        (item["key"], item["name"], item["slot"], item["material"], item["rarity"], now_iso(), current["id"]),
+    )
+    if announce:
+        row = conn.execute("SELECT * FROM inventory WHERE id=?", (current["id"],)).fetchone()
+        emit({**event, "player_id": player_id, "upgraded": upgraded, "item": inventory_dict(row)})
+
+
+def on_entry_reverted(conn, row):
+    """An applied entry was undone: take back its loot, its treat and any
+    trophy week that no longer holds. Nothing else is ever taken away."""
+    conn.execute("DELETE FROM inventory WHERE ledger_id=?", (row["id"],))
+    for pet in conn.execute("SELECT id, player_id, active FROM pets WHERE ledger_id=?", (row["id"],)).fetchall():
+        conn.execute("DELETE FROM pets WHERE id=?", (pet["id"],))
+        if pet["active"]:
+            _activate_fallback(conn, pet["player_id"])
+    if row["kind"] != "habit":
+        return
+    pid = row["player_id"]
+    if _habit_days(conn, pid, row["log_date"]) == 0:
+        conn.execute("UPDATE players SET treats=MAX(0, COALESCE(treats,0)-1) WHERE id=?", (pid,))
+    habit = conn.execute("SELECT * FROM habits WHERE id=?", (row["ref_id"],)).fetchone()
+    if not habit:
+        return
+    week = week_start(parse_date(row["log_date"]))
+    tw = conn.execute(
+        "SELECT * FROM trophy_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week.isoformat())
+    ).fetchone()
+    if tw and _week_count(conn, habit["id"], pid, week) < habit["week_aim"]:
+        bonus = conn.execute("SELECT * FROM ledger WHERE id=? AND undone=0", (tw["bonus_ledger_id"],)).fetchone()
+        if bonus:
+            _deduct_xp_gold(conn, pid, bonus["xp"], bonus["gold"])
+            conn.execute("UPDATE ledger SET undone=1, updated=? WHERE id=?", (now_iso(), bonus["id"]))
+        conn.execute(
+            "DELETE FROM trophy_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week.isoformat())
+        )
+        _sync_trophy_item(conn, pid, habit)
+
+
+def equip_item(conn, data: dict, by_player) -> dict:
+    inv = conn.execute("SELECT * FROM inventory WHERE id=?", (int(data["inventory_id"]),)).fetchone()
+    if not inv:
+        raise ValueError("Item not found")
+    _assert_owner_or_gm(conn, by_player, inv["player_id"])
+    equip = bool(data.get("equip", True))
+    if equip:
+        conn.execute("UPDATE inventory SET equipped=0 WHERE player_id=? AND slot=?", (inv["player_id"], inv["slot"]))
+    conn.execute("UPDATE inventory SET equipped=?, updated=? WHERE id=?", (1 if equip else 0, now_iso(), inv["id"]))
+    return {"inventory_id": inv["id"], "equipped": equip}
+
+
+def save_armory(conn, data: dict, by_player) -> dict:
+    """Armory items are catalog gear sold for gold. Title and price default
+    from the catalog."""
+    key = data.get("item_key")
+    item = loot.catalog_item(key) if key else None
+    if key and not item:
+        raise ValueError("Unknown armory item")
+    body = dict(data)
+    if item:
+        if not body.get("title"):
+            body["title"] = item["name"]
+        if body.get("price") in (None, ""):
+            body["price"] = item["price"]
+    result = save_reward(conn, body, by_player, "armory")
+    if item:
+        conn.execute("UPDATE armory SET item_key=? WHERE id=?", (key, result["id"]))
+        result["item_key"] = key
+    return result
+
+
+def buy_armory(conn, data: dict, by_player) -> dict:
+    a = conn.execute("SELECT * FROM armory WHERE id=?", (int(data["armory_id"]),)).fetchone()
+    if not a:
+        raise ValueError("Armory item not found")
+    player_id = int(data.get("player_id") or by_player["id"])
+    _assert_owner_or_gm(conn, by_player, player_id)
+    item = loot.catalog_item(a["item_key"]) if a["item_key"] else None
+    if not item:
+        raise ValueError("This armory item has no gear attached")
+    p = conn.execute("SELECT gold FROM players WHERE id=?", (player_id,)).fetchone()
+    if (p["gold"] or 0) < a["price"]:
+        raise ValueError("Not enough gold")
+    # Cosmetic gear for in-game gold: no approval needed.
+    lid = add_ledger(conn, "armory", a["id"], player_id, a["party_id"], 0, -a["price"], date.today(),
+                     by_player["name"], note=f"Bought {item['name']}")
+    grant_item(conn, player_id, item, "armory", ledger_id=lid, source_ref=a["id"],
+               event={"type": "loot", "from": "the armory"})
+    return {"ledger_id": lid}
+
+
+def _assert_owner_or_gm(conn, by_player, player_id: int):
+    if by_player["id"] == player_id:
+        return
+    target = conn.execute("SELECT party_id FROM players WHERE id=?", (player_id,)).fetchone()
+    if not target:
+        raise ValueError("Player not found")
+    assert_gm_scope(conn, by_player, target["party_id"])
+
+
+# ---------------------------------------------------------------------------
+# Pets
+# ---------------------------------------------------------------------------
+
+
+def add_pet(conn, player_id: int, line: str | None, rare: bool = False, ledger_id: int | None = None,
+            name: str | None = None, drawing: str | None = None) -> int:
+    n = now_iso()
+    has_active = conn.execute("SELECT 1 FROM pets WHERE player_id=? AND active=1", (player_id,)).fetchone()
+    stage = "baby" if line else "egg"
+    cur = conn.execute(
+        """INSERT INTO pets (player_id, line, name, stage, bond, full, happy, last_tick, active, rare, drawing,
+               ledger_id, created, updated)
+           VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (player_id, line, (name or petrules.line_name(line))[:24], stage, petrules.START_METER,
+         petrules.START_METER, n, 0 if has_active else 1, 1 if rare else 0, drawing, ledger_id, n, n),
+    )
+    return cur.lastrowid
+
+
+def ensure_egg(conn, player_id: int):
+    if not conn.execute("SELECT 1 FROM pets WHERE player_id=?", (player_id,)).fetchone():
+        add_pet(conn, player_id, None)
+
+
+def _activate_fallback(conn, player_id: int):
+    other = conn.execute("SELECT id FROM pets WHERE player_id=? ORDER BY id LIMIT 1", (player_id,)).fetchone()
+    if other:
+        conn.execute("UPDATE pets SET active=1, last_tick=? WHERE id=?", (now_iso(), other["id"]))
+
+
+def maybe_hatch(conn, player_id: int):
+    egg = conn.execute("SELECT * FROM pets WHERE player_id=? AND stage='egg'", (player_id,)).fetchone()
+    if not egg:
+        return
+    days = [r["log_date"] for r in conn.execute(
+        """SELECT DISTINCT log_date FROM ledger WHERE player_id=? AND kind='habit' AND pending=0 AND undone=0
+           ORDER BY log_date LIMIT ?""",
+        (player_id, petrules.HATCH_DAYS),
+    )]
+    if len(days) < petrules.HATCH_DAYS:
+        return
+    ticks = [(r["log_date"], r["stat"]) for r in conn.execute(
+        """SELECT l.log_date, h.stat FROM ledger l JOIN habits h ON h.id=l.ref_id
+           WHERE l.player_id=? AND l.kind='habit' AND l.pending=0 AND l.undone=0 AND l.log_date<=?""",
+        (player_id, days[-1]),
+    )]
+    line = petrules.hatch_line(ticks)
+    n = now_iso()
+    conn.execute(
+        "UPDATE pets SET line=?, name=?, stage='baby', full=?, happy=?, last_tick=?, updated=? WHERE id=?",
+        (line, petrules.line_name(line), petrules.START_METER, petrules.START_METER, n, n, egg["id"]),
+    )
+    emit({"type": "pet", "hatched": True, "player_id": player_id, "pet": pet_dict(conn, egg["id"]),
+          "message": f"A week of habits hatched your egg into a {petrules.line_name(line)}."})
+
+
+def _pet_now(row) -> tuple[int, int]:
+    """Current meters: only the active pet drifts."""
+    if not row["active"] or row["stage"] == "egg":
+        return row["full"], row["happy"]
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    return petrules.drift(row["full"], row["last_tick"], now), petrules.drift(row["happy"], row["last_tick"], now)
+
+
+def pet_dict(conn, pet_id_or_row) -> dict:
+    row = pet_id_or_row
+    if not isinstance(row, sqlite3.Row):
+        row = conn.execute("SELECT * FROM pets WHERE id=?", (pet_id_or_row,)).fetchone()
+    d = row_to_dict(row)
+    full, happy = _pet_now(row)
+    d["full"], d["happy"] = full, happy
+    d["mood"] = "egg" if row["stage"] == "egg" else petrules.mood(full, happy)
+    d["color"] = petrules.line_color(row["line"])
+    d["line_name"] = petrules.line_name(row["line"])
+    d["played_today"] = petrules.played_today(row["last_play"], date.today())
+    d["next_stage_at"] = {"baby": petrules.GROWN_AT, "grown": petrules.ELDER_AT}.get(row["stage"])
+    if row["stage"] == "egg":
+        d["hatch_days"] = conn.execute(
+            """SELECT COUNT(DISTINCT log_date) AS c FROM ledger WHERE player_id=? AND kind='habit'
+               AND pending=0 AND undone=0""",
+            (row["player_id"],),
+        ).fetchone()["c"]
+        d["hatch_need"] = petrules.HATCH_DAYS
+    return d
+
+
+def _load_pet(conn, data, by_player):
+    pet = conn.execute("SELECT * FROM pets WHERE id=?", (int(data["pet_id"]),)).fetchone()
+    if not pet:
+        raise ValueError("Pet not found")
+    _assert_owner_or_gm(conn, by_player, pet["player_id"])
+    return pet
+
+
+def _care(conn, pet, full_add: int, happy_add: int, bond_add: int, played: bool = False):
+    full, happy = _pet_now(pet)
+    bond = pet["bond"] + bond_add
+    old_stage = pet["stage"]
+    stage = petrules.stage_for(bond)
+    n = now_iso()
+    conn.execute(
+        """UPDATE pets SET full=?, happy=?, bond=?, stage=?, last_tick=?, last_play=COALESCE(?, last_play), updated=?
+           WHERE id=?""",
+        (min(petrules.METER_MAX, full + full_add), min(petrules.METER_MAX, happy + happy_add), bond, stage,
+         n, n if played else None, n, pet["id"]),
+    )
+    if stage != old_stage:
+        emit({"type": "stage", "player_id": pet["player_id"], "pet": pet_dict(conn, pet["id"])})
+
+
+def feed_pet(conn, data, by_player) -> dict:
+    pet = _load_pet(conn, data, by_player)
+    if pet["stage"] == "egg":
+        raise ValueError("Eggs don't eat yet. Habit days will hatch it.")
+    if not pet["active"]:
+        raise ValueError("Bring this pet out of the stable first")
+    treats = conn.execute("SELECT treats FROM players WHERE id=?", (pet["player_id"],)).fetchone()["treats"] or 0
+    if treats < 1:
+        raise ValueError("No treats left. Each habit day earns one.")
+    conn.execute("UPDATE players SET treats=treats-1 WHERE id=?", (pet["player_id"],))
+    _care(conn, pet, petrules.TREAT_FULL, 0, petrules.TREAT_BOND)
+    return pet_dict(conn, pet["id"])
+
+
+def play_pet(conn, data, by_player) -> dict:
+    pet = _load_pet(conn, data, by_player)
+    if pet["stage"] == "egg":
+        raise ValueError("Eggs can't play yet")
+    if not pet["active"]:
+        raise ValueError("Bring this pet out of the stable first")
+    if petrules.played_today(pet["last_play"], date.today()):
+        raise ValueError("Already played today. Come back tomorrow!")
+    _care(conn, pet, 0, petrules.PLAY_HAPPY, petrules.PLAY_BOND, played=True)
+    return pet_dict(conn, pet["id"])
+
+
+def set_active_pet(conn, data, by_player) -> dict:
+    pet = _load_pet(conn, data, by_player)
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    for other in conn.execute("SELECT * FROM pets WHERE player_id=? AND active=1", (pet["player_id"],)).fetchall():
+        full, happy = _pet_now(other)
+        conn.execute("UPDATE pets SET active=0, full=?, happy=?, last_tick=? WHERE id=?",
+                     (full, happy, now, other["id"]))
+    conn.execute("UPDATE pets SET active=1, last_tick=?, updated=? WHERE id=?", (now, now, pet["id"]))
+    return pet_dict(conn, pet["id"])
+
+
+def rename_pet(conn, data, by_player) -> dict:
+    pet = _load_pet(conn, data, by_player)
+    name = (data.get("name") or "").strip()[:24]
+    if not name:
+        raise ValueError("Name required")
+    conn.execute("UPDATE pets SET name=?, updated=? WHERE id=?", (name, now_iso(), pet["id"]))
+    return pet_dict(conn, pet["id"])
+
+
+MAX_DRAWING_CHARS = 400_000
+
+
+def add_drawing_pet(conn, data, by_player) -> dict:
+    """GM-only, and only when the pet_drawings setting is on: a kid's
+    drawing becomes a pet in their stable, in the line the GM picks."""
+    if get_setting(conn, "pet_drawings", "0") not in ("1", "true", "on"):
+        raise PermissionError("Drawings as pets are turned off in settings")
+    player_id = int(data["player_id"])
+    target = conn.execute("SELECT party_id FROM players WHERE id=?", (player_id,)).fetchone()
+    if not target:
+        raise ValueError("Player not found")
+    assert_gm_scope(conn, by_player, target["party_id"])
+    line = data.get("line")
+    if line not in petrules.LINE_FOR_STAT.values():
+        raise ValueError("Pick one of the six pet lines")
+    image = data.get("image") or ""
+    if not image.startswith(("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")):
+        raise ValueError("The drawing must be a PNG, JPEG or WebP image")
+    if len(image) > MAX_DRAWING_CHARS:
+        raise ValueError("That picture is too big; try a smaller photo")
+    pet_id = add_pet(conn, player_id, line, name=data.get("name") or "Doodle", drawing=image)
+    pet = pet_dict(conn, pet_id)
+    emit({"type": "pet", "player_id": player_id, "pet": pet, "message": "A drawing came to life!"})
+    return pet
 
 
 # ---------------------------------------------------------------------------
@@ -1099,6 +1651,7 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         assert_gm_scope(conn, by_player, party_id)
     assigned = data.get("assigned_to") or []
     trophy_enabled = 1 if data.get("trophy_enabled", True) else 0
+    trophy_title = (data.get("trophy_title") or "").strip()[:40] or None
     habit_id = data.get("id")
     n = now_iso()
     if habit_id:
@@ -1110,14 +1663,18 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             assert_gm_scope(conn, by_player, existing["party_id"])
         conn.execute(
             """UPDATE habits SET title=?, stat=?, week_aim=?, party_id=?,
-               assigned_to=?, trophy_enabled=?, updated=? WHERE id=?""",
-            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, n, habit_id),
+               assigned_to=?, trophy_enabled=?, trophy_title=?, updated=? WHERE id=?""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, n, habit_id),
         )
+        # Renamed or switched-off trophies update the items heroes already hold.
+        habit_row = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
+        for r in conn.execute("SELECT DISTINCT player_id FROM trophy_weeks WHERE habit_id=?", (habit_id,)).fetchall():
+            _sync_trophy_item(conn, r["player_id"], habit_row)
     else:
         cur = conn.execute(
-            """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, n, n),
+            """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, n, n),
         )
         habit_id = cur.lastrowid
     return row_to_dict(conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone())
@@ -1620,6 +2177,7 @@ def save_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
         # Old failed logins under this name (for example typos before the
         # account existed) must not lock out a brand-new player.
         clear_fails(conn, name)
+        ensure_egg(conn, player_id)
         if is_gm and party_id:
             conn.execute(
                 "INSERT OR IGNORE INTO gm_parties (player_id, party_id, created) VALUES (?, ?, ?)",
@@ -1704,6 +2262,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=STATIC_DIR, **kwargs)
+
+    def end_headers(self):
+        # Always revalidate the app files, so a deploy shows up on the next load.
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
 
     def log_message(self, fmt, *args):
         # short request log line
@@ -1865,7 +2429,11 @@ class Handler(SimpleHTTPRequestHandler):
             p = self._require_player()
 
             with _db_lock, _conn() as conn:
+                start_events()
                 result = self._dispatch_api(conn, path, body, p)
+                events = drain_events()
+                if isinstance(result, dict):
+                    result["events"] = events
                 self._ok(result)
 
         except AuthRequired as e:
@@ -2136,7 +2704,21 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/reward/delete":
             return delete_reward(conn, body, p, "rewards")
         if path == "/api/armory":
-            return save_reward(conn, body, p, "armory")
+            return save_armory(conn, body, p)
+        if path == "/api/armory/buy":
+            return buy_armory(conn, body, p)
+        if path == "/api/equip":
+            return equip_item(conn, body, p)
+        if path == "/api/pet/feed":
+            return feed_pet(conn, body, p)
+        if path == "/api/pet/play":
+            return play_pet(conn, body, p)
+        if path == "/api/pet/active":
+            return set_active_pet(conn, body, p)
+        if path == "/api/pet/rename":
+            return rename_pet(conn, body, p)
+        if path == "/api/pet/drawing":
+            return add_drawing_pet(conn, body, p)
         if path == "/api/armory/delete":
             return delete_reward(conn, body, p, "armory")
         if path == "/api/settings":
