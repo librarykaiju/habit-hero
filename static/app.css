@@ -1,0 +1,32 @@
+/* Habit Hero — w3bz1n3 Garden theme (Phase 1 functional stub) */
+:root {
+  --paper: #fbf3e6;
+  --panel: #fffcf6;
+  --ink: #232136;
+  --muted: #5d5878;
+  --heading: #962c4a;
+  --subheading: #226c77;
+  --grid: rgba(35, 33, 54, .07);
+  --border: 3px solid var(--ink);
+  --shadow: 8px 8px 0 0 var(--ink);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background-color: var(--paper);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px),
+                    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+  color: var(--ink);
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+h1, h2 { color: var(--heading); }
+h3, h4 { color: var(--subheading); }

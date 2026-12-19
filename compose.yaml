@@ -1,0 +1,13 @@
+services:
+  habit-hero:
+    build: .
+    container_name: habit-hero
+    ports:
+      - "${HABIT_HERO_PORT:-8097}:8097"
+    volumes:
+      - ./data:/app/data
+    env_file:
+      - .env
+    environment:
+      - HABIT_HERO_DATA_DIR=/app/data
+    restart: unless-stopped
