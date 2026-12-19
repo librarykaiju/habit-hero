@@ -66,6 +66,12 @@ FIT_WEEKLY_BONUS_GOLD = 10
 # Default backlog window in days
 DEFAULT_BACKLOG_DAYS = 14
 
+# GM-editable settings and their defaults (all stored as text).
+DEFAULT_SETTINGS = {
+    "backlog_days": str(DEFAULT_BACKLOG_DAYS),
+    "kid_approval": "1",
+}
+
 
 def level_of(xp: int) -> int:
     """Return current level for xp; level L starts at 50*L*(L-1)."""
@@ -312,10 +318,23 @@ def _schema_sql() -> str:
 
 def _init_schema(conn: sqlite3.Connection):
     conn.executescript(_schema_sql())
-    conn.execute(
-        "INSERT OR IGNORE INTO settings (key, value, updated) VALUES (?, ?, ?)",
-        ("backlog_days", str(DEFAULT_BACKLOG_DAYS), now_iso()),
-    )
+    for key, value in DEFAULT_SETTINGS.items():
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value, updated) VALUES (?, ?, ?)",
+            (key, value, now_iso()),
+        )
+    _migrate(conn)
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str):
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
+def _migrate(conn: sqlite3.Connection):
+    """Additive schema changes for databases created by older versions."""
+    _ensure_column(conn, "quests", "stat", "TEXT")
 
 
 def init_db():
@@ -603,6 +622,102 @@ def player_look(player: sqlite3.Row | dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Derived numbers: stat XP, this week's progress
+# ---------------------------------------------------------------------------
+
+
+def _quest_stats(raw_stats, single: str | None) -> list[str]:
+    if single in STATS:
+        return [single]
+    try:
+        lst = json.loads(raw_stats or "[]")
+    except Exception:
+        lst = []
+    lst = [x for x in lst if x in STATS] if isinstance(lst, list) else []
+    return lst or ["DEX"]
+
+
+def player_stat_xp(conn: sqlite3.Connection, player_id: int) -> dict:
+    """XP earned toward each stat. A quest with several stats splits its XP."""
+    out = {st: 0 for st in STATS}
+    rows = conn.execute(
+        """SELECT l.kind, l.xp, l.ref_id, q.stats AS q_stats, q.stat AS q_stat,
+                  h.stat AS h_stat, g.stat AS g_stat
+           FROM ledger l
+           LEFT JOIN quests q ON l.kind='quest' AND q.id=l.ref_id
+           LEFT JOIN habits h ON l.kind IN ('habit','trophy') AND h.id=l.ref_id
+           LEFT JOIN goals g ON l.kind='goal' AND g.id=l.ref_id
+           WHERE l.player_id=? AND l.pending=0 AND l.undone=0 AND l.xp>0""",
+        (player_id,),
+    ).fetchall()
+    for r in rows:
+        kind = r["kind"]
+        if kind == "quest":
+            stats = _quest_stats(r["q_stats"], r["q_stat"])
+            share = r["xp"] // len(stats)
+            for st in stats:
+                out[st] += share
+        elif kind in ("habit", "trophy") and r["h_stat"] in STATS:
+            out[r["h_stat"]] += r["xp"]
+        elif kind == "goal" and r["g_stat"] in STATS:
+            out[r["g_stat"]] += r["xp"]
+        elif kind == "fit":
+            out["STR"] += r["xp"]
+    return out
+
+
+def week_summary(conn: sqlite3.Connection, player_id: int, today: date | None = None) -> dict:
+    """This week's progress for one hero (Monday start), counting pending entries separately."""
+    today = today or date.today()
+    start = week_start(today).isoformat()
+    quests: dict[str, int] = {}
+    habits: dict[str, list[str]] = {}
+    pending_habits: dict[str, list[str]] = {}
+    for r in conn.execute(
+        """SELECT kind, ref_id, log_date, pending FROM ledger
+           WHERE player_id=? AND undone=0 AND log_date>=? AND kind IN ('quest','habit')""",
+        (player_id, start),
+    ):
+        key = str(r["ref_id"])
+        if r["kind"] == "quest" and not r["pending"]:
+            quests[key] = quests.get(key, 0) + 1
+        elif r["kind"] == "habit":
+            bucket = pending_habits if r["pending"] else habits
+            bucket.setdefault(key, []).append(r["log_date"])
+    target_row = conn.execute(
+        "SELECT target FROM fitness_targets WHERE player_id=? AND week=?", (player_id, start)
+    ).fetchone()
+    done_today = conn.execute(
+        """SELECT COUNT(*) AS c FROM ledger WHERE player_id=? AND undone=0 AND pending=0
+           AND log_date=? AND kind IN ('quest','habit','fit','goal')""",
+        (player_id, today.isoformat()),
+    ).fetchone()["c"]
+    return {
+        "start": start,
+        "quests": quests,
+        "habits": habits,
+        "pending_habits": pending_habits,
+        "fit_minutes": fitness_week_minutes(conn, player_id, today),
+        "fit_target": target_row["target"] if target_row else FIT_DEFAULT_TARGET,
+        "done_today": done_today,
+    }
+
+
+def public_player(conn: sqlite3.Connection, p: sqlite3.Row) -> dict:
+    """A player row without secrets, plus level, stats, class and look."""
+    d = row_to_dict(p)
+    for secret in ("pin_hash", "password_hash", "token_hash"):
+        d.pop(secret, None)
+    d["has_password"] = bool(p["password_hash"])
+    d["level"] = level_of(d.get("xp", 0))
+    d["stats"] = player_stat_xp(conn, p["id"])
+    d["cls"] = player_class(p)
+    d["look"] = player_look(p)
+    d["week"] = week_summary(conn, p["id"])
+    return d
+
+
+# ---------------------------------------------------------------------------
 # RPG payload
 # ---------------------------------------------------------------------------
 
@@ -614,12 +729,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
     players = []
     for p in conn.execute("SELECT * FROM players ORDER BY name"):
         if p["id"] == player["id"] or p["party_id"] in visible:
-            d = row_to_dict(p)
-            d["level"] = level_of(d.get("xp", 0))
-            d["stats"] = {s: 0 for s in STATS}
-            d["cls"] = player_class(p)
-            d["look"] = player_look(p)
-            players.append(d)
+            players.append(public_player(conn, p))
 
     parties = [row_to_dict(r) for r in conn.execute("SELECT * FROM parties ORDER BY name")]
 
@@ -628,7 +738,8 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
 
     quests = [row_to_dict(r) for r in conn.execute("SELECT * FROM quests ORDER BY title") if in_visible(r["party_id"])]
     habits = [row_to_dict(r) for r in conn.execute("SELECT * FROM habits ORDER BY title") if in_visible(r["party_id"])]
-    goals = [row_to_dict(r) for r in conn.execute("SELECT * FROM goals ORDER BY title")]
+    visible_ids = {p["id"] for p in players}
+    goals = [row_to_dict(r) for r in conn.execute("SELECT * FROM goals ORDER BY title") if r["player_id"] in visible_ids]
     rewards = [row_to_dict(r) for r in conn.execute("SELECT * FROM rewards ORDER BY title") if in_visible(r["party_id"])]
     armory = [row_to_dict(r) for r in conn.execute("SELECT * FROM armory ORDER BY title") if in_visible(r["party_id"])]
 
@@ -654,11 +765,8 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
 
     settings = {r["key"]: r["value"] for r in conn.execute("SELECT * FROM settings")}
 
-    me = row_to_dict(player)
-    me["level"] = level_of(me.get("xp", 0))
-    me["stats"] = {s: 0 for s in STATS}
-    me["cls"] = player_class(player)
-    me["look"] = player_look(player)
+    fresh = conn.execute("SELECT * FROM players WHERE id=?", (player["id"],)).fetchone()
+    me = public_player(conn, fresh or player)
 
     return {
         "players": players,
@@ -808,6 +916,8 @@ def entry_needs_approval(
     """Kid entries go to approval queue if setting enabled."""
     if actor["is_gm"]:
         return False
+    if get_setting(conn, "kid_approval", "1") in ("0", "false", "off", ""):
+        return False
     target = conn.execute("SELECT is_kid FROM players WHERE id=?", (player_id,)).fetchone()
     if target and not target["is_kid"]:
         return False
@@ -882,6 +992,9 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     if "gold" in data:
         gold = int(data["gold"])
     stats = json.dumps(data.get("stats") or [])
+    stat = data.get("stat")
+    if stat is not None and stat not in STATS:
+        raise ValueError(f"Invalid stat: {stat}")
     repeats = int(data.get("repeats", 1))
     party_id = data.get("party_id")
     if party_id is not None:
@@ -899,16 +1012,16 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         if existing["party_id"] != party_id:
             assert_gm_scope(conn, by_player, existing["party_id"])
         conn.execute(
-            """UPDATE quests SET title=?, diff=?, xp=?, gold=?, stats=?,
+            """UPDATE quests SET title=?, diff=?, xp=?, gold=?, stats=?, stat=?,
                repeats=?, party_id=?, assigned_to=?, due=?, updated=?
                WHERE id=?""",
-            (title, diff, xp, gold, stats, repeats, party_id, json.dumps(assigned), due, n, quest_id),
+            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, n, quest_id),
         )
     else:
         cur = conn.execute(
-            """INSERT INTO quests (title, diff, xp, gold, stats, repeats, party_id, assigned_to, due, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (title, diff, xp, gold, stats, repeats, party_id, json.dumps(assigned), due, n, n),
+            """INSERT INTO quests (title, diff, xp, gold, stats, stat, repeats, party_id, assigned_to, due, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, n, n),
         )
         quest_id = cur.lastrowid
     return row_to_dict(conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
@@ -1377,9 +1490,38 @@ def give_bonus(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
 
 
 def gm_undo(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
-    done_id = int(data["done_id"])
+    """Undo a ledger entry. GMs can undo any entry in their parties; a player
+    can undo their own entries logged for today."""
+    done_id = int(data.get("done_id") or data.get("ledger_id"))
+    row = conn.execute("SELECT * FROM ledger WHERE id=?", (done_id,)).fetchone()
+    if not row:
+        raise ValueError("Entry not found")
+    if by_player["is_gm"]:
+        owner = conn.execute("SELECT party_id FROM players WHERE id=?", (row["player_id"],)).fetchone()
+        assert_gm_scope(conn, by_player, owner["party_id"] if owner else None)
+        return undo_ledger(conn, done_id, actor_is_gm=True)
+    if row["player_id"] != by_player["id"]:
+        raise PermissionError("You can only undo your own entries")
+    return undo_ledger(conn, done_id, actor_is_gm=False)
+
+
+def save_settings(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
     assert_gm_scope(conn, by_player)
-    return undo_ledger(conn, done_id, actor_is_gm=True)
+    for key, value in data.items():
+        if key not in DEFAULT_SETTINGS:
+            continue
+        if key == "backlog_days":
+            value = str(max(0, min(60, int(value))))
+        elif isinstance(value, bool):
+            value = "1" if value else "0"
+        else:
+            value = str(value)
+        conn.execute(
+            """INSERT INTO settings (key, value, updated) VALUES (?, ?, ?)
+               ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated=excluded.updated""",
+            (key, value, now_iso()),
+        )
+    return {r["key"]: r["value"] for r in conn.execute("SELECT * FROM settings")}
 
 
 # ---------------------------------------------------------------------------
@@ -1461,7 +1603,8 @@ def save_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
         party_id = data.get("party_id")
         if party_id is not None:
             party_id = int(party_id)
-            assert_gm_scope(conn, by_player, party_id)
+            if total > 0:
+                assert_gm_scope(conn, by_player, party_id)
         if total == 0:
             is_gm = 1  # first player is auto GM
         else:
@@ -1483,7 +1626,13 @@ def save_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
                 (player_id, party_id, n),
             )
 
-    return row_to_dict(conn.execute("SELECT * FROM players WHERE id=?", (player_id,)).fetchone())
+    return _strip_secrets(row_to_dict(conn.execute("SELECT * FROM players WHERE id=?", (player_id,)).fetchone()))
+
+
+def _strip_secrets(d: dict) -> dict:
+    d.pop("pin_hash", None)
+    d.pop("password_hash", None)
+    return d
 
 
 def delete_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
@@ -1510,7 +1659,7 @@ def list_players(conn: sqlite3.Connection, player: sqlite3.Row) -> list[dict]:
     out = []
     for p in conn.execute("SELECT * FROM players ORDER BY name"):
         if p["id"] == player["id"] or p["party_id"] in visible:
-            out.append(row_to_dict(p))
+            out.append(public_player(conn, p))
     return out
 
 
@@ -1638,12 +1787,8 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/me":
                 p = self._require_player()
                 with _db_lock, _conn() as conn:
-                    me = row_to_dict(p)
-                    me["level"] = level_of(me.get("xp", 0))
-                    me["stats"] = {s: 0 for s in STATS}
-                    me["cls"] = player_class(p)
-                    me["look"] = player_look(p)
-                    self._ok(me)
+                    fresh = conn.execute("SELECT * FROM players WHERE id=?", (p["id"],)).fetchone()
+                    self._ok(public_player(conn, fresh))
                 return
             if path == "/api/players":
                 p = self._require_player()
@@ -1694,6 +1839,13 @@ class Handler(SimpleHTTPRequestHandler):
                 first_player_count = conn.execute("SELECT COUNT(*) AS c FROM players").fetchone()["c"]
             if path == "/api/players" and first_player_count == 0:
                 with _db_lock, _conn() as conn:
+                    party_name = (body.get("party_name") or "").strip()
+                    if party_name and not body.get("party_id"):
+                        n = now_iso()
+                        cur = conn.execute(
+                            "INSERT INTO parties (name, created, updated) VALUES (?, ?, ?)", (party_name, n, n)
+                        )
+                        body = {**body, "party_id": cur.lastrowid}
                     result = save_player(conn, body, {"id": None, "is_gm": 1, "is_kid": 0, "name": "setup"})
                     clear_fails(conn, result["name"])
                     token = create_session(conn, result["id"], body.get("device"))
@@ -1980,6 +2132,15 @@ class Handler(SimpleHTTPRequestHandler):
             return resolve_redeem(conn, body, p, approved=True)
         if path == "/api/reward/deny":
             return resolve_redeem(conn, body, p, approved=False)
+
+        if path == "/api/reward/delete":
+            return delete_reward(conn, body, p, "rewards")
+        if path == "/api/armory":
+            return save_reward(conn, body, p, "armory")
+        if path == "/api/armory/delete":
+            return delete_reward(conn, body, p, "armory")
+        if path == "/api/settings":
+            return save_settings(conn, body, p)
 
         # GM actions
         if path == "/api/approve":

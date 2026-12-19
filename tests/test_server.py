@@ -129,6 +129,44 @@ class TestServer(unittest.TestCase):
         status, body = self.request("GET", "/api/setup")
         self.assertFalse(body["needs_setup"])
 
+    def test_first_run_creates_party(self):
+        status, body = self.request("POST", "/api/players", {
+            "name": "Dad", "pin": "pw", "is_kid": False, "party_name": "Family",
+        })
+        self.assertEqual(status, 200, body)
+        self.assertNotIn("pin_hash", body["player"])
+        status, payload = self.request("GET", "/api/payload", token=body["token"])
+        self.assertEqual([p["name"] for p in payload["parties"]], ["Family"])
+        self.assertEqual(payload["me"]["party_id"], payload["parties"][0]["id"])
+        self.assertNotIn("pin_hash", payload["me"])
+        self.assertIn("week", payload["me"])
+
+    def test_stats_follow_quest_stat(self):
+        self.make_family()
+        status, q = self.request("POST", "/api/quest", {
+            "title": "Read", "diff": "hard", "stat": "INT", "assigned_to": [self.kid_id],
+        }, token=self.gm_token)
+        self.assertEqual(status, 200, q)
+        status, _ = self.request("POST", "/api/quest/done", {"quest_id": q["id"], "player_id": self.kid_id}, token=self.gm_token)
+        self.assertEqual(status, 200)
+        status, payload = self.request("GET", "/api/payload", token=self.gm_token)
+        kid = [p for p in payload["players"] if p["id"] == self.kid_id][0]
+        self.assertEqual(kid["stats"]["INT"], 50)
+        self.assertEqual(kid["week"]["quests"][str(q["id"])], 1)
+
+    def test_kid_approval_setting(self):
+        self.make_family()
+        status, _ = self.request("POST", "/api/settings", {"kid_approval": False}, token=self.gm_token)
+        self.assertEqual(status, 200)
+        status, kid_login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        status, h = self.request("POST", "/api/habit", {"title": "Teeth", "stat": "CON", "assigned_to": [self.kid_id]}, token=self.gm_token)
+        status, res = self.request("POST", "/api/habit/tick", {"habit_id": h["id"], "player_id": self.kid_id}, token=kid_login["token"])
+        self.assertEqual(status, 200, res)
+        self.assertFalse(res["pending"])
+        # and kids can undo their own entry from today
+        status, res = self.request("POST", "/api/undo", {"ledger_id": res["ledger_id"]}, token=kid_login["token"])
+        self.assertEqual(status, 200, res)
+
     def test_new_player_not_locked_by_old_failures(self):
         # Someone mistyped "Linc" five times before the GM made the account.
         gm = self.bootstrap()

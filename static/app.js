@@ -1,10 +1,12 @@
-// Habit Hero front-end (Phase 1 functional UI)
+// Habit Hero front end. Plain JS, no build step.
+// One render function per tab; clicks and form submits are handled by
+// delegation through data-act / data-form attributes.
 (function () {
   "use strict";
 
-  const API = "/api";
   const TOKEN_KEY = "habit_hero_token";
   const TAB_KEY = "habit_hero_tab";
+  const SEEN_LEVEL_KEY = "habit_hero_seen_level_";
   const STATS = ["STR", "CON", "DEX", "INT", "WIS", "CHA"];
   const STAT_NAMES = {
     STR: "Fitness",
@@ -14,1295 +16,911 @@
     WIS: "Self-care",
     CHA: "Kindness and helping",
   };
-  const DIFFS = ["easy", "medium", "hard", "epic"];
-  const GOAL_SIZES = ["small", "big", "huge", "legendary"];
-  const STAT_OPTIONS = ["STR", "CON", "DEX", "INT", "WIS", "CHA"];
-  const CLASSES = [
-    "Adventurer", "Ranger", "Bard", "Paladin", "Wizard", "Rogue",
-    "Cleric", "Druid", "Monk", "Barbarian", "Artificer",
+  const DIFFS = { easy: [10, 2], medium: [25, 5], hard: [50, 10], epic: [100, 20] };
+  const GOAL_SIZES = { small: [50, 10], big: [150, 30], huge: [300, 60], legendary: [600, 120] };
+  const CLASSES = ["Adventurer", "Ranger", "Bard", "Paladin", "Wizard", "Rogue", "Cleric", "Druid", "Monk", "Barbarian", "Artificer"];
+  const PILLS = ["#f976e4", "#f9769b", "#f99176", "#f9c076", "#76f9af", "#76e9f9", "#76d4f9", "#7692f9"];
+  const LOOK_DEFAULTS = { hair: "#6b4226", eyes: "#3b82f6", beard: "#6b4226", skin: "#f5d0a9" };
+  const TABS = [
+    { id: "character", label: "Character sheet", color: PILLS[4] },
+    { id: "bounty", label: "Bounty board", color: PILLS[3] },
+    { id: "inventory", label: "Inventory", color: PILLS[6] },
+    { id: "pet", label: "Pet", color: PILLS[0] },
+    { id: "gm", label: "Game master", color: PILLS[2], gm: true },
   ];
-  const PILL_COLORS = [
-    "#f976e4", "#f9769b", "#f99176", "#f9c076",
-    "#76f9af", "#76e9f9", "#76d4f9", "#7692f9",
-  ];
-  const LOOK_DEFAULTS = {
-    hair: "#6b4226",
-    eyes: "#3b82f6",
-    beard: "#6b4226",
-    skin: "#f5d0a9",
-  };
 
-  let state = {
-    me: null,
-    payload: null,
+  const state = {
     token: localStorage.getItem(TOKEN_KEY),
-    view: document.body.dataset.view || "app",
     tab: localStorage.getItem(TAB_KEY) || "character",
-    message: null,
-    error: null,
+    view: document.body.dataset.view || "app",
+    payload: null,
+    me: null,
+    edit: {}, // which GM row is being edited, by kind
   };
+  const root = document.getElementById("app") || document.getElementById("party");
+  const HH = (window.HH = window.HH || {});
 
-  const app = document.getElementById("app");
-  const partyEl = document.getElementById("party");
+  // ------------------------------------------------------------------ utils
 
   function esc(s) {
     if (s == null) return "";
-    return String(s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-
-  function fmtDate(d) {
-    const date = new Date(d + "T00:00:00");
-    return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  function isoDate(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
-
-  function isoToday() {
-    return new Date().toISOString().slice(0, 10);
+  function today() { return isoDate(new Date()); }
+  function addDays(iso, n) {
+    const d = new Date(iso + "T12:00:00");
+    d.setDate(d.getDate() + n);
+    return isoDate(d);
   }
-
+  function fmtDay(iso) {
+    return new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  }
+  function levelFloor(l) { return 50 * l * (l - 1); }
   function levelOf(xp) {
-    if (xp <= 0) return 1;
-    let lo = 1, hi = 1;
-    while (50 * hi * (hi - 1) <= xp) hi *= 2;
-    while (lo < hi) {
-      const mid = Math.floor((lo + hi + 1) / 2);
-      if (50 * mid * (mid - 1) <= xp) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
+    let l = 1;
+    while (levelFloor(l + 1) <= (xp || 0)) l++;
+    return l;
   }
-
-  function xpForLevel(l) {
-    return 50 * l * (l - 1);
+  function levelProgress(xp) {
+    const l = levelOf(xp);
+    const lo = levelFloor(l), hi = levelFloor(l + 1);
+    return { level: l, next: hi, pct: Math.max(0, Math.min(100, Math.round(((xp || 0) - lo) / (hi - lo) * 100))) };
   }
-
-  function statScore(xp) {
-    return Math.min(30, 10 + Math.floor(Math.sqrt((xp || 0) / 25)));
+  function statScore(xp) { return Math.min(30, 10 + Math.floor(Math.sqrt(Math.floor((xp || 0) / 25)))); }
+  function statMod(score) { return Math.floor((score - 10) / 2); }
+  function heroColor(p) { return (p && p.color) || PILLS[4]; }
+  function jsonList(v) {
+    if (Array.isArray(v)) return v;
+    try { const x = JSON.parse(v || "[]"); return Array.isArray(x) ? x : []; } catch (e) { return []; }
   }
-
-  function statMod(score) {
-    return Math.floor((score - 10) / 2);
+  function playerById(id) { return (state.payload.players || []).find((p) => p.id === id); }
+  function nameOf(id) { const p = playerById(id); return p ? p.name : "?"; }
+  function setting(key, dflt) {
+    const s = (state.payload && state.payload.settings) || {};
+    return s[key] == null ? dflt : s[key];
   }
-
-  function playerColor(p) {
-    return p && p.color ? p.color : "#76f9af";
-  }
-
+  function backlogDays() { return Math.max(0, parseInt(setting("backlog_days", "14"), 10) || 0); }
   function backlogDates() {
     const out = [];
-    const today = new Date();
-    for (let i = 0; i < 14; i++) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      out.push(d.toISOString().slice(0, 10));
-    }
+    for (let i = 0; i <= backlogDays(); i++) out.push(addDays(today(), -i));
     return out;
   }
+  function multiParty() { return (state.payload.parties || []).length > 1; }
+  function plural(n, word, many) { return `${n} ${n === 1 ? word : many || word + "s"}`; }
+  HH.esc = esc;
+
+  // ------------------------------------------------------------------ api
 
   async function api(method, path, body) {
-    const opts = {
-      method,
-      headers: { "Content-Type": "application/json" },
-    };
-    if (state.token) {
-      opts.headers["Authorization"] = "Bearer " + state.token;
-    }
-    if (body !== undefined) {
-      opts.body = JSON.stringify(body);
-    }
-    const res = await fetch(API + path, opts);
-    let data = null;
+    const opts = { method, headers: { "Content-Type": "application/json" } };
+    if (state.token) opts.headers.Authorization = "Bearer " + state.token;
+    if (body !== undefined) opts.body = JSON.stringify(body);
+    const res = await fetch("/api" + path, opts);
     const text = await res.text();
+    let data = null;
     if (text) {
-      try {
-        data = JSON.parse(text);
-      } catch (e) {
-        data = { error: text };
-      }
+      try { data = JSON.parse(text); } catch (e) { data = { error: text }; }
     }
     if (!res.ok) {
       const err = new Error((data && data.error) || "HTTP " + res.status);
       err.status = res.status;
-      err.data = data;
       throw err;
     }
     return data;
   }
 
-  function setMessage(msg, isError) {
-    state.message = msg;
-    state.error = isError;
-    renderFlash();
-  }
-
-  function clearFlash() {
-    state.message = null;
-    state.error = null;
-    renderFlash();
-  }
-
-  function renderFlash() {
+  let flashTimer = null;
+  function flash(msg, bad) {
     let el = document.getElementById("flash");
     if (!el) {
       el = document.createElement("div");
       el.id = "flash";
-      document.body.insertBefore(el, document.body.firstChild);
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
     }
-    if (state.message) {
-      el.className = state.error ? "error" : "success";
-      el.textContent = state.message;
-      el.style.cssText = "padding:0.75rem;border:3px solid #232136;background:#fffcf6;margin:0 1rem 1rem;box-shadow:8px 8px 0 0 #232136;";
-      el.classList.remove("hidden");
-    } else {
-      el.classList.add("hidden");
-    }
+    el.textContent = msg;
+    el.className = bad ? "bad" : "ok";
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => el.classList.add("hidden"), bad ? 6000 : 3000);
   }
 
   async function loadPayload() {
     state.payload = await api("GET", "/payload");
     state.me = state.payload.me;
+    document.documentElement.style.setProperty("--hero", heroColor(state.me));
   }
 
-  async function init() {
-    if (state.view === "party") {
-      renderParty();
-      setInterval(renderParty, 30000);
-      return;
-    }
-
+  // Run an action, refresh, then show any level-up / loot moments.
+  async function act(fn, okMsg) {
     try {
+      const res = await fn();
       await loadPayload();
-      renderTabs();
+      render();
+      if (okMsg) flash(typeof okMsg === "function" ? okMsg(res) : okMsg);
+      queueEvents(res);
+      checkLevelUp();
+      return res;
     } catch (err) {
-      if (err.status === 401) {
-        showLogin();
-      } else {
-        setMessage("Server error: " + err.message, true);
-        showLogin();
-      }
+      if (err.status === 401) return logout(true);
+      flash(err.message, true);
+      return null;
     }
   }
 
-  function showLogin(isFirstRun) {
-    if (!app) return;
-    app.innerHTML = `
-      <div class="panel" style="max-width:420px;margin:2rem auto;">
-        <div class="panel-title" style="background:#f9c076;">
-          <span>${isFirstRun ? "Create first GM" : "Habit Hero"}</span>
-          <span class="path">~/heroes/login.txt</span>
-        </div>
-        <div class="panel-body">
-          ${isFirstRun ? `<p class="muted">Database is empty. Create the first Game Master account.</p>` : ""}
-          <form id="login-form">
-            <div class="form-row"><label for="name">Name</label><input id="name" name="name" required autofocus></div>
-            <div class="form-row"><label for="secret">${isFirstRun ? "Password" : "PIN / Password"}</label><input id="secret" name="secret" type="password" required></div>
-            ${isFirstRun ? `
-              <div class="form-row"><label>Adult</label><input type="checkbox" checked disabled> <span class="muted">First account is always an adult GM.</span></div>
-            ` : ""}
-            <div class="form-row" style="margin-top:1rem;">
-              <button type="submit" class="primary">${isFirstRun ? "Create GM" : "Log in"}</button>
-            </div>
-          </form>
-          <div id="login-error" class="error" style="margin-top:0.75rem;"></div>
-        </div>
-      </div>
-    `;
-    document.getElementById("login-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const name = document.getElementById("name").value.trim();
-      const secret = document.getElementById("secret").value;
-      const errEl = document.getElementById("login-error");
-      errEl.textContent = "";
-      try {
-        let res;
-        if (isFirstRun) {
-          // First-run endpoint creates the GM and returns a session token.
-          res = await api("POST", "/players", { name, pin: secret, is_kid: false, color: PILL_COLORS[0], device: "web" });
-        } else {
-          // Login accepts either a PIN or a password.
-          res = await api("POST", "/login", { name, pin: secret, device: "web" });
-        }
-        state.token = res.token;
-        localStorage.setItem(TOKEN_KEY, res.token);
-        await loadPayload();
-        renderTabs();
-      } catch (err) {
-        errEl.textContent = err.message;
-      }
-    });
+  // ------------------------------------------------------------------ new_item.txt moments
+
+  const moments = [];
+  let momentOpen = false;
+
+  function queueEvents(res) {
+    const events = [];
+    const walk = (r) => {
+      if (!r) return;
+      if (Array.isArray(r)) return r.forEach(walk);
+      if (Array.isArray(r.events)) events.push(...r.events);
+    };
+    walk(res);
+    // Only celebrate things that happened to the hero on this screen.
+    events.filter((ev) => !ev.player_id || !state.me || ev.player_id === state.me.id || state.me.is_gm)
+      .forEach((ev) => showMoment(momentFor(ev)));
   }
 
-  function renderTabs() {
-    if (!app || !state.payload) return;
-    const p = state.me;
-    const level = levelOf(p.xp || 0);
-    const nextXp = xpForLevel(level + 1);
-    const prevXp = xpForLevel(level);
-    const pct = Math.max(0, Math.min(100, Math.round(((p.xp || 0) - prevXp) / (nextXp - prevXp) * 100)));
-    const color = playerColor(p);
+  function momentFor(ev) {
+    const item = ev.item;
+    const art = item && HH.itemSvg ? HH.itemSvg(item) : "";
+    const who = ev.player_id && state.me && ev.player_id !== state.me.id ? `${nameOf(ev.player_id)}: ` : "";
+    if (ev.type === "loot") {
+      return { title: "Loot!", color: rarityColor(item.rarity), art, headline: who + item.name, sub: `${item.rarity} ${item.slot} from ${ev.from || "a lucky drop"}`, path: "~/loot/new_item.txt" };
+    }
+    if (ev.type === "chest") {
+      return { title: "Level-up chest", color: rarityColor(item.rarity), art, headline: who + item.name, sub: `Chest for reaching level ${ev.level}`, path: "~/loot/chest.txt" };
+    }
+    if (ev.type === "trophy") {
+      return {
+        title: "Trophy", color: rarityColor(item.rarity), art, headline: who + item.name,
+        sub: ev.upgraded ? `Upgraded to ${item.material} after ${plural(ev.weeks, "week")} of "${ev.habit}". +25 XP, +5 gold.` : `Weekly aim reached for "${ev.habit}". +25 XP, +5 gold.`,
+        path: "~/trophies/new_item.txt",
+      };
+    }
+    if (ev.type === "pet") {
+      const svg = HH.creatureSvg ? HH.creatureSvg(ev.pet, { mood: "happy" }) : "";
+      return { title: ev.hatched ? "It hatched!" : "New pet", color: ev.pet.color || PILLS[0], art: svg, headline: who + ev.pet.name, sub: ev.message || "", path: "~/pets/new_pet.txt" };
+    }
+    if (ev.type === "stage") {
+      const svg = HH.creatureSvg ? HH.creatureSvg(ev.pet, { mood: "happy" }) : "";
+      return { title: "Your pet grew", color: ev.pet.color || PILLS[0], art: svg, headline: `${who}${ev.pet.name} is ${ev.pet.stage} now`, sub: "Bond keeps rising with care.", path: "~/pets/new_item.txt" };
+    }
+    return { title: "New!", color: PILLS[3], art: "", headline: ev.message || "Something new", sub: "", path: "~/new_item.txt" };
+  }
 
-    app.innerHTML = `
+  function rarityColor(r) {
+    return { common: "#e9e3d6", uncommon: PILLS[4], rare: PILLS[6], epic: PILLS[0], legendary: PILLS[3] }[r] || PILLS[3];
+  }
+  HH.rarityColor = rarityColor;
+
+  function checkLevelUp() {
+    const me = state.me;
+    if (!me) return;
+    const key = SEEN_LEVEL_KEY + me.id;
+    const seen = parseInt(localStorage.getItem(key) || "0", 10);
+    const level = levelOf(me.xp);
+    if (seen && level > seen) {
+      showMoment({
+        title: "Level up", color: heroColor(me), art: `<span>${level}</span>`,
+        headline: `${me.name} reached level ${level}!`, sub: "Keep going, hero.", path: "~/heroes/new_item.txt",
+      });
+    }
+    localStorage.setItem(key, String(level));
+  }
+
+  function showMoment(m) {
+    moments.push(m);
+    if (!momentOpen) nextMoment();
+  }
+
+  function nextMoment() {
+    const m = moments.shift();
+    if (!m) { momentOpen = false; return; }
+    momentOpen = true;
+    const wrap = document.createElement("div");
+    wrap.className = "modal-backdrop";
+    wrap.innerHTML = `
+      <div class="modal panel" role="dialog" aria-modal="true" aria-labelledby="moment-head">
+        ${titleBar(m.title, m.color, m.path)}
+        <div class="panel-body" style="position:relative;">
+          <span class="sparkle" style="left:1rem;top:1rem;" aria-hidden="true">*</span>
+          <span class="sparkle" style="right:1.2rem;top:2.5rem;" aria-hidden="true">+</span>
+          <div class="reveal" style="--reveal-bg:${esc(m.color)}">${m.art || "!"}</div>
+          <div class="headline" id="moment-head">${esc(m.headline)}</div>
+          <div class="sub">${esc(m.sub)}</div>
+          <div class="actions"><button class="primary" data-close>Nice!</button></div>
+        </div>
+      </div>`;
+    const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); nextMoment(); };
+    const onKey = (e) => { if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); close(); } };
+    wrap.addEventListener("click", (e) => { if (e.target === wrap || e.target.hasAttribute("data-close")) close(); });
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(wrap);
+    wrap.querySelector("[data-close]").focus();
+  }
+  HH.showMoment = showMoment;
+
+  // ------------------------------------------------------------------ building blocks
+
+  function titleBar(name, color, path) {
+    return `<div class="panel-title" style="background:${esc(color)}">
+      <span class="name">${esc(name)}</span><span class="path">${esc(path || "")}</span>
+      <span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+    </div>`;
+  }
+  function panel(name, color, path, body, extraClass) {
+    return `<section class="panel ${extraClass || ""}">${titleBar(name, color, path)}<div class="panel-body">${body}</div></section>`;
+  }
+  function slug(name) { return String(name || "hero").toLowerCase().replace(/[^a-z0-9]+/g, "-"); }
+  function bar(pct, color, thin) {
+    return `<div class="bar${thin ? " thin" : ""}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="fill" style="width:${pct}%;background:${esc(color)}"></div></div>`;
+  }
+  function options(list, current) {
+    return list.map((o) => {
+      const [v, label] = Array.isArray(o) ? o : [o, o];
+      return `<option value="${esc(v)}" ${String(v) === String(current) ? "selected" : ""}>${esc(label)}</option>`;
+    }).join("");
+  }
+  function dateSelect(name, extraLabel) {
+    if (backlogDays() === 0) return `<input type="hidden" name="${name}" value="${today()}">`;
+    return `<select name="${name}" aria-label="${esc(extraLabel || "Day")}">${backlogDates().map((d, i) => `<option value="${d}">${i === 0 ? "Today" : i === 1 ? "Yesterday" : fmtDay(d)}</option>`).join("")}</select>`;
+  }
+  function partySelect(name, current, allowShared) {
+    const parties = state.payload.parties || [];
+    if (!multiParty()) return `<input type="hidden" name="${name}" value="${allowShared ? "" : (parties[0] ? parties[0].id : "")}">`;
+    const opts = (allowShared ? [["", "Shared by all parties"]] : []).concat(parties.map((p) => [p.id, p.name]));
+    return `<div class="form-row"><label>Party</label><select name="${name}">${options(opts, current == null ? "" : current)}</select></div>`;
+  }
+  function playerChecks(name, selected) {
+    const sel = new Set((selected || []).map(Number));
+    return `<div class="checks">${(state.payload.players || []).map((p) =>
+      `<label><input type="checkbox" name="${name}" value="${p.id}" ${sel.has(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}</div>`;
+  }
+  function formData(form) {
+    const fd = new FormData(form);
+    const out = {};
+    for (const [k, v] of fd.entries()) {
+      if (k in out) out[k] = [].concat(out[k], v);
+      else out[k] = v;
+    }
+    return out;
+  }
+  function intOrNull(v) { return v === "" || v == null ? null : parseInt(v, 10); }
+  function ids(v) { return [].concat(v || []).map((x) => parseInt(x, 10)); }
+
+  // ------------------------------------------------------------------ login / first run
+
+  function showLogin(firstRun, error) {
+    document.documentElement.style.setProperty("--hero", PILLS[4]);
+    root.innerHTML = `
+      <div class="login-wrap">
+        <div class="brand" style="justify-content:center;margin-bottom:1.5rem;"><span class="logo"><span>H</span></span> Habit Hero</div>
+        ${panel(firstRun ? "Set up your game" : "Log in", firstRun ? PILLS[3] : PILLS[4], firstRun ? "~/setup/first_run.txt" : "~/heroes/login.txt", `
+          ${firstRun ? `<p>Make the first game master account. You can add the rest of the family after this.</p>` : ""}
+          <form class="form" data-form="${firstRun ? "setup" : "login"}">
+            <div class="form-row"><label for="f-name">Name</label><input id="f-name" name="name" autocomplete="username" required autofocus></div>
+            <div class="form-row"><label for="f-secret">${firstRun ? "Password" : "PIN or password"}</label><input id="f-secret" name="secret" type="password" autocomplete="${firstRun ? "new-password" : "current-password"}" required></div>
+            ${firstRun ? `<div class="form-row"><label for="f-party">Party name</label><input id="f-party" name="party_name" placeholder="The Smith family" required></div>` : ""}
+            <div class="actions"><button class="primary" type="submit">${firstRun ? "Start the game" : "Log in"}</button></div>
+            ${error ? `<p class="error">${esc(error)}</p>` : ""}
+          </form>`)}
+      </div>`;
+  }
+
+  async function onLogin(form, firstRun) {
+    const d = formData(form);
+    try {
+      const res = firstRun
+        ? await api("POST", "/players", { name: d.name.trim(), pin: d.secret, party_name: d.party_name, is_kid: false, color: PILLS[4], device: navigator.userAgent.slice(0, 60) })
+        : await api("POST", "/login", { name: d.name.trim(), pin: d.secret, device: navigator.userAgent.slice(0, 60) });
+      state.token = res.token;
+      localStorage.setItem(TOKEN_KEY, res.token);
+      if (state.view === "party") return startParty();
+      await loadPayload();
+      if (firstRun) state.tab = "gm";
+      render();
+      checkLevelUp();
+    } catch (err) {
+      showLogin(firstRun, err.message);
+    }
+  }
+
+  async function logout(expired) {
+    if (!expired) { try { await api("POST", "/logout", {}); } catch (e) { /* ignore */ } }
+    state.token = null;
+    state.payload = null;
+    state.me = null;
+    localStorage.removeItem(TOKEN_KEY);
+    showLogin(false, expired ? "Your session ended. Log in again." : "");
+  }
+
+  // ------------------------------------------------------------------ shell
+
+  function render() {
+    if (!state.payload) return;
+    const me = state.me;
+    const tabs = TABS.filter((t) => !t.gm || me.is_gm);
+    if (!tabs.find((t) => t.id === state.tab)) state.tab = "character";
+    const lp = levelProgress(me.xp);
+    const pendingCount = (state.payload.pending || []).length;
+    const tab = tabs.find((t) => t.id === state.tab);
+    root.innerHTML = `
       <header class="app-header">
-        <h1>Habit Hero</h1>
-        <div class="player-summary">
-          <div class="pill" style="border-color:var(--ink);"><strong>${esc(p.name)}</strong> — Lv ${level}</div>
-          <div>
-            <div class="xp-bar"><div class="fill" style="width:${pct}%;background:${color};"></div></div>
-            <div class="muted" style="font-size:0.8rem;">${p.xp || 0} / ${nextXp} XP</div>
-          </div>
-          <div class="pill">${p.gold || 0} gold</div>
-          <button id="logout-btn" class="small">Log out</button>
+        <div class="brand"><span class="logo"><span>H</span></span> Habit Hero</div>
+        <div class="hero-chip">
+          <span class="pill hero">${esc(me.name)} · Lv <span class="num">${lp.level}</span></span>
+          <div><div style="width:10rem">${bar(lp.pct, heroColor(me))}</div><div class="bar-label">${me.xp || 0} / ${lp.next} XP</div></div>
+          <span class="pill gold"><span class="num">${me.gold || 0}</span> gold</span>
+          <a class="pill" href="party.html">Party view</a>
+          <button class="small ghost" data-act="logout">Log out</button>
         </div>
       </header>
-      <nav class="tab-bar" id="tab-bar">
-        <button data-tab="character" class="${state.tab === "character" ? "active" : ""}">Character Sheet</button>
-        <button data-tab="bounty" class="${state.tab === "bounty" ? "active" : ""}">Bounty Board</button>
-        <button data-tab="inventory" class="${state.tab === "inventory" ? "active" : ""}">Inventory</button>
-        <button data-tab="pet" class="${state.tab === "pet" ? "active" : ""}">Pet</button>
-        ${p.is_gm ? `<button data-tab="gm" class="${state.tab === "gm" ? "active" : ""}">Game Master</button>` : ""}
+      <nav class="tab-bar" role="tablist">
+        ${tabs.map((t) => `<button role="tab" aria-selected="${t.id === state.tab}" style="--tab-color:${t.color}" data-act="tab" data-tab="${t.id}">${esc(t.label)}${t.id === "gm" && pendingCount ? `<span class="badge">${pendingCount}</span>` : ""}</button>`).join("")}
       </nav>
-      <div id="tab-content"></div>
-    `;
-
-    document.getElementById("logout-btn").addEventListener("click", logout);
-    document.getElementById("tab-bar").addEventListener("click", (e) => {
-      if (e.target.dataset.tab) {
-        state.tab = e.target.dataset.tab;
-        localStorage.setItem(TAB_KEY, state.tab);
-        renderTabs();
-      }
-    });
-
-    const content = document.getElementById("tab-content");
-    if (state.tab === "character") content.innerHTML = renderCharacter();
-    else if (state.tab === "bounty") content.innerHTML = renderBounty();
-    else if (state.tab === "inventory") content.innerHTML = renderInventory();
-    else if (state.tab === "pet") content.innerHTML = renderPet();
-    else if (state.tab === "gm") content.innerHTML = renderGM();
-
-    attachTabListeners();
+      <div id="tab-content" role="tabpanel">${renderTab(state.tab)}</div>`;
   }
 
-  async function logout() {
-    try { await api("POST", "/logout", {}); } catch (e) {}
-    state.token = null;
-    state.me = null;
-    state.payload = null;
-    localStorage.removeItem(TOKEN_KEY);
-    showLogin();
+  function renderTab(id) {
+    if (id === "bounty") return renderBounty();
+    if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
+    if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
+    if (id === "gm") return renderGM();
+    return renderCharacter();
   }
 
-  function panel(title, color, path, body) {
-    return `
-      <div class="panel">
-        <div class="panel-title" style="background:${color};">
-          <div class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
-          <span>${esc(title)}</span>
-          <span class="path">${esc(path)}</span>
-        </div>
-        <div class="panel-body">${body}</div>
-      </div>
-    `;
+  // Shared helpers handed to the inventory / pet renderers in items.js and creatures.js.
+  function ctx() {
+    return { state, esc, panel, titleBar, bar, options, PILLS, STATS, STAT_NAMES, fmtDay, today, plural, nameOf, setting, slug };
   }
 
-  function getLook(p) {
-    if (p && p.look && typeof p.look === "object") return { ...LOOK_DEFAULTS, ...p.look };
-    return { ...LOOK_DEFAULTS };
-  }
-
-  function classOptions(current) {
-    const known = new Set(CLASSES);
-    if (current && !known.has(current)) {
-      return `<option value="${esc(current)}" selected>${esc(current)} (custom)</option>` + CLASSES.map((c) => `<option value="${esc(c)}" ${c === current ? "selected" : ""}>${esc(c)}</option>`).join("");
-    }
-    return CLASSES.map((c) => `<option value="${esc(c)}" ${c === current ? "selected" : ""}>${esc(c)}</option>`).join("");
-  }
-
-  function colorSwatchesHtml(name, current) {
-    return PILL_COLORS.map((c) => `
-      <label style="display:inline-block;cursor:pointer;margin:2px;">
-        <input type="radio" name="${name}" value="${esc(c)}" ${c === current ? "checked" : ""} style="display:none;">
-        <span style="display:inline-block;width:28px;height:28px;background:${esc(c)};border:3px solid var(--ink);box-shadow:2px 2px 0 0 var(--ink);"></span>
-      </label>
-    `).join("");
-  }
+  // ------------------------------------------------------------------ character sheet
 
   function renderCharacter() {
-    const p = state.me;
-    const level = levelOf(p.xp || 0);
-    const nextXp = xpForLevel(level + 1);
-    const prevXp = xpForLevel(level);
-    const pct = Math.max(0, Math.min(100, Math.round(((p.xp || 0) - prevXp) / (nextXp - prevXp) * 100)));
-    const color = playerColor(p);
-    const cls = p.cls || "Adventurer";
-    const look = getLook(p);
-
+    const me = state.me;
+    const color = heroColor(me);
+    const lp = levelProgress(me.xp);
+    const look = { ...LOOK_DEFAULTS, ...(me.look || {}) };
+    const cls = me.cls || "Adventurer";
     const stats = STATS.map((s) => {
-      const xp = (p.stats && p.stats[s]) || 0;
-      const score = statScore(xp);
+      const score = statScore((me.stats || {})[s]);
       const mod = statMod(score);
-      const modStr = mod >= 0 ? `+${mod}` : `${mod}`;
-      return `
-        <div class="stat-box">
-          <div style="font-size:0.75rem;color:var(--muted);">${esc(s)}</div>
-          <div style="font-size:0.7rem;">${esc(STAT_NAMES[s])}</div>
-          <div class="score">${score}</div>
-          <div class="mod">${modStr}</div>
-        </div>
-      `;
+      return `<div class="stat-box"><div class="abbr">${s}</div><div class="what">${esc(STAT_NAMES[s])}</div><div class="score">${score}</div><span class="mod">${mod >= 0 ? "+" : ""}${mod}</span></div>`;
     }).join("");
+    const activePet = (state.payload.pets || []).find((p) => p.player_id === me.id && p.active);
+    const petArt = activePet && HH.creatureSvg ? `<div class="pet-corner">${HH.creatureSvg(activePet, { mood: activePet.mood })}</div>` : "";
+    const equipped = (state.payload.inventory || []).filter((i) => i.player_id === me.id && i.equipped);
+    const week = me.week || {};
+    const habitDays = Object.values(week.habits || {}).reduce((n, d) => n + d.length, 0);
+    const questsDone = Object.values(week.quests || {}).reduce((n, c) => n + c, 0);
 
     return `
-      <div class="row">
-        <div class="col" style="flex:0 0 auto;">
-          ${panel("Hero", color, "~/heroes/" + p.name.toLowerCase() + ".sheet", `
-            <div class="avatar-placeholder" style="background:${color};">
-              <span>${esc(p.name)}<br>${esc(cls)}</span>
-            </div>
-            <p class="muted" style="text-align:center;margin:0.5rem 0 0;">${esc(cls)} — Lv ${level}</p>
-          `)}
-        </div>
-        <div class="col">
-          ${panel("Stats", color, "~/heroes/stats.txt", `
-            <div class="stat-grid">${stats}</div>
-            <p class="muted">Stat XP is tracked per hero in future phases. For now scores start at 10.</p>
-          `)}
+      <div class="grid two">
+        ${panel(me.name, color, `~/heroes/${slug(me.name)}.sheet`, `
+          <div class="portrait"><span class="initial">${esc((me.name || "?").slice(0, 1).toUpperCase())}</span>${petArt}</div>
+          <div class="sheet-name"><h2 style="margin:0;color:var(--ink)">${esc(me.name)}</h2><div class="cls">${esc(cls)} · level ${lp.level}</div></div>
+          <div style="margin-top:.75rem">${bar(lp.pct, color)}<div class="bar-label">${me.xp || 0} XP · ${lp.next - (me.xp || 0)} to level ${lp.level + 1}</div></div>
+          ${equipped.length ? `<div class="section-head" style="margin-top:1rem"><h4>Wearing</h4></div><div class="meta">${equipped.map((i) => `<span class="pill tag" style="background:${rarityColor(i.rarity)}">${esc(i.name)}</span>`).join("")}</div>` : ""}
+        `)}
+        <div class="stack">
+          ${panel("Stats", color, "~/heroes/stats.txt", `<div class="stat-grid">${stats}</div>`)}
+          ${panel("This week", PILLS[6], "~/heroes/week.txt", `
+            <div class="big-numbers">
+              <div><div class="n">${questsDone}</div><div class="l">quests done</div></div>
+              <div><div class="n">${habitDays}</div><div class="l">habit days</div></div>
+              <div><div class="n">${week.fit_minutes || 0}</div><div class="l">active minutes</div></div>
+              <div><div class="n">${me.gold || 0}</div><div class="l">gold</div></div>
+            </div>`)}
         </div>
       </div>
-      ${panel("Character", color, "~/heroes/edit.sheet", `
-        <form id="char-form">
-          <div class="form-row"><label>Class</label><select name="cls">${classOptions(cls)}</select></div>
-          <div class="form-row"><label>Hero color</label><div>${colorSwatchesHtml("color", color)}</div></div>
-          <div class="form-row"><label>Hair</label><input type="color" name="hair" value="${esc(look.hair)}"></div>
-          <div class="form-row"><label>Eyes</label><input type="color" name="eyes" value="${esc(look.eyes)}"></div>
-          <div class="form-row"><label>Beard</label><input type="color" name="beard" value="${esc(look.beard)}"></div>
-          <div class="form-row"><label>Skin</label><input type="color" name="skin" value="${esc(look.skin)}"></div>
-          <div class="form-row"><button type="submit" class="primary">Save hero</button></div>
-        </form>
-      `)}
-      ${panel("Progress", color, "~/heroes/xp.txt", `
-        <p><strong>Level ${level}</strong></p>
-        <div class="xp-bar" style="width:100%;max-width:320px;"><div class="fill" style="width:${pct}%;background:${color};"></div></div>
-        <p class="muted">${p.xp || 0} / ${nextXp} XP to level ${level + 1}</p>
-        <p><strong>${p.gold || 0} gold</strong></p>
-      `)}
-    `;
+      <div class="grid two" style="margin-top:1.5rem">
+        ${panel("Edit hero", PILLS[7], `~/heroes/${slug(me.name)}.cfg`, `
+          <form class="form" data-form="character">
+            <div class="form-row"><label>Class</label><select name="cls">${options(CLASSES.includes(cls) ? CLASSES : [cls].concat(CLASSES), cls)}</select></div>
+            <div class="form-row"><span class="field-label">Hero color</span><div class="swatches">${PILLS.map((c) => `<label class="swatch" title="${c}"><input type="radio" name="color" value="${c}" ${c === color ? "checked" : ""}><span style="background:${c}"></span></label>`).join("")}</div></div>
+            <div class="form-row"><label>Hair</label><input type="color" name="hair" value="${esc(look.hair)}"><label style="min-width:auto">Eyes</label><input type="color" name="eyes" value="${esc(look.eyes)}"></div>
+            <div class="form-row"><label>Beard</label><input type="color" name="beard" value="${esc(look.beard)}"><label style="min-width:auto">Skin</label><input type="color" name="skin" value="${esc(look.skin)}"></div>
+            <div class="actions"><button type="submit" class="primary">Save hero</button></div>
+          </form>`)}
+        ${panel("Recent activity", PILLS[1], "~/heroes/log.txt", renderMyLog())}
+      </div>`;
   }
 
-  async function saveCharacter(ev) {
-    ev.preventDefault();
-    const form = ev.target;
-    const fd = new FormData(form);
-    const cls = fd.get("cls");
-    const color = fd.get("color");
-    const look = {
-      hair: fd.get("hair"),
-      eyes: fd.get("eyes"),
-      beard: fd.get("beard"),
-      skin: fd.get("skin"),
-    };
-    try {
-      const updated = await api("POST", "/character", { cls, color, look });
-      state.me = { ...state.me, ...updated, cls, look };
-      state.payload.players = (state.payload.players || []).map((pl) =>
-        pl.id === updated.id ? { ...pl, ...updated, cls, look } : pl
-      );
-      setMessage("Hero saved", false);
-      renderTabs();
-    } catch (err) {
-      setMessage(err.message, true);
-    }
+  function renderMyLog() {
+    const mine = (state.payload.ledger || []).filter((l) => l.player_id === state.me.id).slice(0, 12);
+    if (!mine.length) return `<p class="empty">Nothing logged yet. Head to the bounty board.</p>`;
+    return `<div class="table-wrap"><table><thead><tr><th>Day</th><th>What</th><th>XP</th><th>Gold</th><th></th></tr></thead><tbody>
+      ${mine.map((l) => `<tr class="${l.undone ? "undone" : ""}">
+        <td>${esc(fmtDay(l.log_date))}</td><td>${esc(l.note || l.kind)}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}</td>
+        <td class="num">${l.xp}</td><td class="num">${l.gold}</td>
+        <td>${!l.undone && !l.pending && l.log_date === today() && ["quest", "habit", "fit"].includes(l.kind) ? `<button class="small ghost" data-act="undo" data-id="${l.id}">Undo</button>` : ""}</td>
+      </tr>`).join("")}</tbody></table></div>`;
+  }
+
+  // ------------------------------------------------------------------ bounty board
+
+  function assignedToMe(item) {
+    const list = jsonList(item.assigned_to);
+    return !list.length || list.includes(state.me.id);
   }
 
   function renderBounty() {
-    const sections = [];
-    sections.push(renderQuestSection());
-    sections.push(renderHabitSection());
-    sections.push(renderGoalSection());
-    sections.push(renderFitnessSection());
-    return `<div class="list">${sections.join("")}</div>`;
+    return `<div class="grid two">
+      <div class="stack">${renderQuests()}${renderGoals()}</div>
+      <div class="stack">${renderHabits()}${renderFitness()}${renderShop()}</div>
+    </div>`;
   }
 
-  function getMyQuests() {
-    const id = state.me.id;
-    return (state.payload.quests || []).filter((q) => {
-      const assigned = JSON.parse(q.assigned_to || "[]");
-      return assigned.includes(id);
-    });
+  function renderQuests() {
+    const week = state.me.week || {};
+    const quests = (state.payload.quests || []).filter(assignedToMe);
+    const body = quests.length ? `<div class="list">${quests.map((q) => {
+      const done = (week.quests || {})[q.id] || 0;
+      const full = done >= q.repeats;
+      const stat = q.stat || jsonList(q.stats)[0] || "DEX";
+      return `<div class="card ${full ? "done" : ""}">
+        <div class="card-head"><h5>${esc(q.title)}</h5><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span></div>
+        <div class="meta"><span class="num">+${q.xp} XP</span>·<span class="num">+${q.gold} gold</span>·<span>${esc(stat)}</span>·<span>${done}/${q.repeats} this week</span></div>
+        ${full ? `<div class="meta"><strong>Done for this week.</strong></div>` : `<form class="actions" data-form="quest-done" data-id="${q.id}">${dateSelect("date")}<button class="small primary" type="submit">Done!</button></form>`}
+      </div>`;
+    }).join("")}</div>` : `<p class="empty">No quests on the board. Your game master can post some.</p>`;
+    return panel("Quests", PILLS[3], "~/bounty/quests.txt", body);
   }
 
-  function getMyHabits() {
-    const id = state.me.id;
-    return (state.payload.habits || []).filter((h) => {
-      const assigned = JSON.parse(h.assigned_to || "[]");
-      return assigned.includes(id);
-    });
+  function weekDays() {
+    const start = (state.me.week && state.me.week.start) || today();
+    return Array.from({ length: 7 }, (_, i) => addDays(start, i));
   }
 
-  function getMyGoals() {
-    return (state.payload.goals || []).filter((g) => g.player_id === state.me.id);
+  function renderHabits() {
+    const week = state.me.week || {};
+    const habits = (state.payload.habits || []).filter(assignedToMe);
+    const days = weekDays();
+    const t = today();
+    const earliest = addDays(t, -backlogDays());
+    const body = habits.length ? `<div class="list">${habits.map((h) => {
+      const done = new Set((week.habits || {})[h.id] || []);
+      const wait = new Set((week.pending_habits || {})[h.id] || []);
+      const trophy = (state.payload.trophies || []).find((x) => x.habit_id === h.id && x.player_id === state.me.id);
+      return `<div class="card">
+        <div class="card-head"><h5>${esc(h.title)}</h5><span class="pill tag">${esc(h.stat)}</span></div>
+        <div class="meta"><span>${done.size}/${h.week_aim} days this week</span>${trophy ? `· <span>trophy: ${esc(trophy.material)}, ${plural(trophy.weeks, "week")}</span>` : ""}</div>
+        <div class="week">${days.map((d) => {
+          const cls = [done.has(d) ? "on" : "", wait.has(d) ? "wait" : "", d === t ? "today" : "", d > t ? "future" : ""].join(" ");
+          const can = d <= t && d >= earliest && !done.has(d) && !wait.has(d);
+          return `<button class="${cls}" ${can ? `data-act="tick" data-id="${h.id}" data-date="${d}"` : "disabled"} title="${esc(fmtDay(d))}${done.has(d) ? " (done)" : wait.has(d) ? " (waiting for approval)" : ""}">
+            <span>${new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "narrow" })}</span><span class="d">${done.has(d) ? "✓" : wait.has(d) ? "…" : "·"}</span></button>`;
+        }).join("")}</div>
+      </div>`;
+    }).join("")}</div>` : `<p class="empty">No habits yet.</p>`;
+    return panel("Habits", PILLS[4], "~/bounty/habits.txt", body + `<p class="muted small-text" style="margin-top:.6rem">Tap a day to tick it. Missed days never cost anything.</p>`);
   }
 
-  function getMyFitnessTarget() {
-    return (state.payload.settings || {}).fitness_target || 150;
+  function renderGoals() {
+    const goals = (state.payload.goals || []).filter((g) => g.player_id === state.me.id && g.status !== "declined");
+    const list = goals.length ? `<div class="list">${goals.map((g) => {
+      const [xp, gold] = GOAL_SIZES[g.size] || [0, 0];
+      let action = "";
+      if (g.status === "completed") action = `<strong>Completed!</strong>`;
+      else if (g.proposed) action = `<span class="muted">Waiting for your game master to say yes.</span>`;
+      else action = `<button class="small primary" data-act="goal-done" data-id="${g.id}">I did it!</button>`;
+      return `<div class="card ${g.status === "completed" ? "done" : ""}">
+        <div class="card-head"><h5>${esc(g.title)}</h5><span class="pill tag">${esc(g.size)}</span></div>
+        <div class="meta"><span class="num">+${xp} XP, +${gold} gold</span>·<span>${esc(g.stat)}</span></div>
+        <div class="actions">${action}</div></div>`;
+    }).join("")}</div>` : `<p class="empty">No goals yet. Dream one up below.</p>`;
+    return panel("Goals", PILLS[7], "~/bounty/goals.txt", `${list}
+      <details style="margin-top:.75rem"><summary>${state.me.is_gm ? "Add a goal" : "Propose a goal"}</summary>
+        <form class="form" data-form="goal-new" style="margin-top:.5rem">
+          <div class="form-row"><label>Goal</label><input name="title" required placeholder="Read a whole chapter book"></div>
+          <div class="form-row"><label>Size</label><select name="size">${options(Object.keys(GOAL_SIZES).map((k) => [k, `${k} (+${GOAL_SIZES[k][0]} XP)`]))}</select></div>
+          <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), "INT")}</select></div>
+          <div class="actions"><button class="primary" type="submit">${state.me.is_gm ? "Add goal" : "Send to game master"}</button></div>
+        </form></details>`);
   }
 
-  function dateSelectHtml(name, defaultValue) {
-    const dates = backlogDates();
-    return `<select name="${name}" class="date-select">
-      ${dates.map((d) => `<option value="${d}" ${d === defaultValue ? "selected" : ""}>${fmtDate(d)}</option>`).join("")}
-    </select>`;
-  }
-
-  function renderQuestSection() {
-    const quests = getMyQuests();
-    if (!quests.length) {
-      return panel("Quests", "#f9c076", "~/bounty/quests.txt", "<p class=\"muted\">No quests assigned. Ask your GM to add some.</p>");
-    }
-    const list = quests.map((q) => {
-      const diff = q.diff || "easy";
-      return `
-        <div class="card">
-          <h5>${esc(q.title)}</h5>
-          <div class="meta">${esc(diff)} • ${q.xp} XP, ${q.gold} gold • repeats ${q.repeats}/week</div>
-          <div class="actions">
-            ${dateSelectHtml(`quest-date-${q.id}`, isoToday())}
-            <button class="small primary do-quest" data-id="${q.id}">Done</button>
-          </div>
-        </div>
-      `;
-    }).join("");
-    return panel("Quests", "#f9c076", "~/bounty/quests.txt", `<div class="list">${list}</div>`);
-  }
-
-  function renderHabitSection() {
-    const habits = getMyHabits();
-    if (!habits.length) {
-      return panel("Habits", "#76f9af", "~/bounty/habits.txt", "<p class=\"muted\">No habits assigned yet.</p>");
-    }
-    const list = habits.map((h) => {
-      return `
-        <div class="card">
-          <h5>${esc(h.title)}</h5>
-          <div class="meta">${esc(h.stat)} • aim ${h.week_aim}/week</div>
-          <div class="actions">
-            ${dateSelectHtml(`habit-date-${h.id}`, isoToday())}
-            <button class="small primary tick-habit" data-id="${h.id}">Tick</button>
-          </div>
-        </div>
-      `;
-    }).join("");
-    return panel("Habits", "#76f9af", "~/bounty/habits.txt", `<div class="list">${list}</div>`);
-  }
-
-  function renderGoalSection() {
-    const goals = getMyGoals();
-    if (!goals.length) {
-      return panel("Goals", "#7692f9", "~/bounty/goals.txt", "<p class=\"muted\">No goals yet.</p>");
-    }
-    const list = goals.map((g) => {
-      const status = g.status || "active";
-      const proposed = g.proposed;
-      let actions = "";
-      if (status === "completed") {
-        actions = `<span class="muted">Completed</span>`;
-      } else if (proposed) {
-        actions = `<span class="muted">Waiting for GM approval</span>`;
-      } else {
-        actions = `<button class="small primary progress-goal" data-id="${g.id}" data-amount="1">Mark done</button>`;
-      }
-      return `
-        <div class="card">
-          <h5>${esc(g.title)}</h5>
-          <div class="meta">${esc(g.size)} • ${esc(g.stat)} • ${g.progress * 100}%</div>
-          <div class="actions">${actions}</div>
-        </div>
-      `;
-    }).join("");
-    return panel("Goals", "#7692f9", "~/bounty/goals.txt", `<div class="list">${list}</div>`);
-  }
-
-  function renderFitnessSection() {
-    const today = isoToday();
-    return panel("Fitness", "#f9769b", "~/bounty/fitness.txt", `
-      <p class="muted">1 XP per 3 active minutes. Daily cap 60 XP. Weekly target bonus 50 XP, 10 gold.</p>
-      <form id="fit-form" class="form-row">
-        <label>Minutes</label>
-        <input type="number" name="minutes" min="1" value="30" style="width:80px;">
-        ${dateSelectHtml("fit-date", today)}
-        <button type="submit" class="primary">Log</button>
+  function renderFitness() {
+    const week = state.me.week || {};
+    const mins = week.fit_minutes || 0, target = week.fit_target || 150;
+    const pct = Math.min(100, Math.round(mins / target * 100));
+    return panel("Fitness", PILLS[1], "~/bounty/fitness.txt", `
+      <div>${bar(pct, PILLS[1])}<div class="bar-label">${mins} / ${target} active minutes this week${mins >= target ? " · weekly bonus earned!" : ""}</div></div>
+      <form class="actions" data-form="fit" style="margin-top:.75rem">
+        <input type="number" name="minutes" min="1" max="600" value="30" aria-label="Minutes"> <span>min</span>
+        ${dateSelect("date")}
+        <button class="small primary" type="submit">Log workout</button>
       </form>
-    `);
+      <p class="muted small-text" style="margin-top:.5rem">1 XP per 3 minutes, up to 60 XP a day. Hit the weekly target for +50 XP and +10 gold.</p>`);
   }
 
-  function renderInventory() {
-    return panel("Inventory", "#76d4f9", "~/loot/inventory.txt", `
-      <p class="muted">Loot, gear and trophies coming in Phase 4.</p>
-    `);
+  function renderShop() {
+    const rewards = state.payload.rewards || [];
+    const gold = state.me.gold || 0;
+    const waiting = (state.payload.ledger || []).filter((l) => l.kind === "reward" && l.pending && l.player_id === state.me.id);
+    const body = rewards.length ? `<div class="list">${rewards.map((r) => `
+      <div class="card"><div class="card-head"><h5>${esc(r.title)}</h5><span class="pill gold tag"><span class="num">${r.price}</span> gold</span></div>
+        <div class="actions"><button class="small gold" data-act="redeem" data-id="${r.id}" ${gold < r.price ? "disabled" : ""}>${gold < r.price ? `Need ${r.price - gold} more` : "Redeem"}</button></div></div>`).join("")}</div>`
+      : `<p class="empty">The reward shop is empty for now.</p>`;
+    return panel("Reward shop", PILLS[3], "~/shop/rewards.txt", body + (waiting.length ? `<p class="muted small-text" style="margin-top:.6rem">Waiting for a yes: ${waiting.map((w) => esc(w.note)).join(", ")}</p>` : ""));
   }
 
-  function renderPet() {
-    return panel("Pet", "#f976e4", "~/pets/stable.txt", `
-      <p class="muted">Pets coming in Phase 4.</p>
-    `);
-  }
+  // ------------------------------------------------------------------ game master
 
   function renderGM() {
     if (!state.me.is_gm) return "";
-    const parties = state.payload.parties || [];
-    const players = state.payload.players || [];
-    return `
-      ${renderGMPartySection(parties)}
-      ${renderGMPlayerSection(parties, players)}
-      ${renderGMQuestSection(parties, players)}
-      ${renderGMHabitSection(parties, players)}
-      ${renderGMRewardSection(parties)}
-      ${renderGMApprovalSection()}
-      ${renderGMLogForPartySection(parties, players)}
-      ${renderGMBonusSection(players)}
-    `;
+    return `<div class="grid two">
+      <div class="stack">${gmApprovals()}${gmLogForParty()}${gmBonus()}${gmGoals()}</div>
+      <div class="stack">${gmQuests()}${gmHabits()}${gmRewards()}</div>
+    </div>
+    <div class="grid two" style="margin-top:1.5rem">
+      <div class="stack">${gmPlayers()}</div>
+      <div class="stack">${gmSettings()}${gmParties()}</div>
+    </div>
+    <div style="margin-top:1.5rem">${gmLog()}</div>`;
   }
 
-  function renderGMPartySection(parties) {
-    const rows = parties.map((pt) => `
-      <tr>
-        <td>${esc(pt.name)}</td>
-        <td><button class="small danger delete-party" data-id="${pt.id}">Delete</button></td>
-      </tr>
-    `).join("");
-    return panel("Parties", "#f9c076", "~/gm/parties.txt", `
-      <form id="party-form" class="form-row">
-        <label>New party</label>
-        <input name="name" placeholder="Party name" required>
-        <button type="submit" class="primary">Create</button>
-      </form>
-      ${parties.length ? `<table><thead><tr><th>Name</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ""}
-    `);
+  function gmApprovals() {
+    const pending = state.payload.pending || [];
+    const body = pending.length ? `<div class="list">${pending.map((a) => `
+      <div class="card"><div class="card-head"><h5>${esc(a.note || a.kind)}</h5><span class="pill tag">${esc(a.kind)}</span></div>
+        <div class="meta"><strong>${esc(nameOf(a.player_id))}</strong>·<span>${esc(fmtDay(a.log_date))}</span></div>
+        <div class="actions"><button class="small primary" data-act="approve" data-id="${a.ledger_id}">Approve</button><button class="small danger" data-act="reject" data-id="${a.ledger_id}">Not this time</button></div></div>`).join("")}
+      ${pending.length > 1 ? `<div class="actions"><button class="small primary" data-act="approve-all">Approve all ${pending.length}</button></div>` : ""}</div>`
+      : `<p class="empty">Nothing waiting. Nice.</p>`;
+    return panel("Approval queue", PILLS[0], "~/gm/pending.txt", body);
   }
 
-  function renderGMPlayerSection(parties, players) {
-    const rows = players.map((pl) => `
-      <tr>
-        <td>${esc(pl.name)}</td>
-        <td>${pl.is_kid ? "kid" : "adult"} ${pl.is_gm ? "• GM" : ""}</td>
-        <td>${esc((parties.find((p) => p.id === pl.party_id) || {}).name || "—")}</td>
-        <td>
-          <button class="small edit-player" data-id="${pl.id}">Edit</button>
-          <button class="small danger delete-player" data-id="${pl.id}">Delete</button>
-        </td>
-      </tr>
-    `).join("");
-    const partyOpts = parties.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-    return panel("Players", "#76f9af", "~/gm/players.txt", `
-      <form id="player-form" class="inline-form">
-        <h4 id="player-form-title">New player</h4>
-        <input type="hidden" name="id" value="">
-        <div class="form-row"><label>Name</label><input name="name" required></div>
-        <div class="form-row"><label>Party</label><select name="party_id">${partyOpts}</select></div>
-        <div class="form-row"><label>Kid</label><input type="checkbox" name="is_kid" checked></div>
-        <div class="form-row"><label>GM</label><input type="checkbox" name="is_gm"></div>
-        <div class="form-row"><label>PIN</label><input name="pin" type="password" placeholder="4+ digits; required to log in" required></div>
-        <div class="form-row"><label>Color</label><input type="color" name="color" value="${PILL_COLORS[0]}"></div>
-        <div class="form-row"><button type="submit" class="primary">Save player</button> <button type="button" id="player-cancel" class="small">Cancel</button></div>
-      </form>
-      ${players.length ? `<table><thead><tr><th>Name</th><th>Type</th><th>Party</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ""}
-    `);
+  function gmLogForParty() {
+    const quests = (state.payload.quests || []).map((q) => [`quest:${q.id}`, `${q.title} (quest)`]);
+    const habits = (state.payload.habits || []).map((h) => [`habit:${h.id}`, `${h.title} (habit)`]);
+    const dates = backlogDates();
+    return panel("Log for the party", PILLS[2], "~/gm/batch.txt", `
+      <form class="form" data-form="batch">
+        <div class="form-row"><label>What</label><select name="what">${options(habits.concat(quests).concat([["fit", "Workout (minutes)"]]))}</select></div>
+        <div class="form-row"><label>Minutes</label><input type="number" name="minutes" value="30" min="1"><span class="muted small-text">workouts only</span></div>
+        <fieldset><legend>Who</legend>${playerChecks("players")}</fieldset>
+        <fieldset><legend>Which days</legend><div class="checks">${dates.map((d, i) => `<label><input type="checkbox" name="dates" value="${d}" ${i === 0 ? "checked" : ""}> ${i === 0 ? "Today" : esc(fmtDay(d))}</label>`).join("")}</div></fieldset>
+        <div class="actions"><button class="primary" type="submit">Log it</button></div>
+      </form>`);
   }
 
-  function renderGMQuestSection(parties, players) {
+  function gmBonus() {
+    return panel("Bonus", PILLS[3], "~/gm/bonus.txt", `
+      <form class="form" data-form="bonus">
+        <div class="form-row"><label>Hero</label><select name="player_id">${options((state.payload.players || []).map((p) => [p.id, p.name]))}</select></div>
+        <div class="form-row"><label>XP</label><input type="number" name="xp" value="10" min="0"><label style="min-width:auto">Gold</label><input type="number" name="gold" value="0" min="0"></div>
+        <div class="form-row"><label>Why</label><input name="reason" placeholder="Helped a neighbor" required></div>
+        <div class="actions"><button class="gold" type="submit">Give bonus</button></div>
+      </form>`);
+  }
+
+  function gmGoals() {
+    const goals = (state.payload.goals || []).filter((g) => g.status !== "declined");
+    const body = goals.length ? `<div class="table-wrap"><table><thead><tr><th>Hero</th><th>Goal</th><th>Size</th><th></th></tr></thead><tbody>
+      ${goals.map((g) => `<tr><td>${esc(nameOf(g.player_id))}</td><td>${esc(g.title)}</td><td>${esc(g.size)}</td><td><div class="actions">
+        ${g.proposed ? `<button class="small primary" data-act="goal-ok" data-id="${g.id}">Yes</button><button class="small" data-act="goal-no" data-id="${g.id}">Not yet</button>` : g.status === "completed" ? `<span class="muted">done</span>` : ""}
+        <button class="small danger" data-act="goal-delete" data-id="${g.id}">Delete</button></div></td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">No goals yet.</p>`;
+    return panel("Goals", PILLS[7], "~/gm/goals.txt", body);
+  }
+
+  function assignedNames(item) {
+    const list = jsonList(item.assigned_to);
+    return list.length ? list.map(nameOf).join(", ") : "everyone";
+  }
+
+  function gmQuests() {
     const quests = state.payload.quests || [];
-    const rows = quests.map((q) => `
-      <tr>
-        <td>${esc(q.title)}</td>
-        <td>${esc(q.diff)}</td>
-        <td>${q.xp}/${q.gold}</td>
-        <td>${esc(JSON.parse(q.assigned_to || "[]").map((id) => (players.find((p) => p.id === id) || {}).name).filter(Boolean).join(", "))}</td>
-        <td>
-          <button class="small edit-quest" data-id="${q.id}">Edit</button>
-          <button class="small danger delete-quest" data-id="${q.id}">Delete</button>
-        </td>
-      </tr>
-    `).join("");
-    const partyOpts = `<option value="">Shared</option>` + parties.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-    const playerChecks = players.map((pl) => `
-      <label style="margin-right:0.75rem;"><input type="checkbox" name="assigned_to" value="${pl.id}"> ${esc(pl.name)}</label>
-    `).join("");
-    const diffOpts = DIFFS.map((d) => `<option value="${d}">${d}</option>`).join("");
-    return panel("Quests", "#f99176", "~/gm/quests.txt", `
-      <form id="quest-form" class="inline-form">
-        <h4 id="quest-form-title">Create quest</h4>
-        <input type="hidden" name="id" value="">
-        <div class="form-row"><label>Title</label><input name="title" required></div>
-        <div class="form-row"><label>Diff</label><select name="diff">${diffOpts}</select></div>
-        <div class="form-row"><label>Repeats</label><input type="number" name="repeats" value="1" min="1" style="width:70px;"></div>
-        <div class="form-row"><label>Party</label><select name="party_id">${partyOpts}</select></div>
-        <div class="form-row" style="align-items:flex-start;"><label>Assign</label><div>${playerChecks}</div></div>
-        <div class="form-row"><button type="submit" class="primary">Save quest</button> <button type="button" id="quest-cancel" class="small">Cancel</button></div>
+    const editing = quests.find((q) => q.id === state.edit.quest) || {};
+    const rows = quests.map((q) => `<tr><td>${esc(q.title)}</td><td>${esc(q.diff)}</td><td>${q.repeats}/wk</td><td>${esc(assignedNames(q))}</td>
+      <td><div class="actions"><button class="small" data-act="edit" data-kind="quest" data-id="${q.id}">Edit</button><button class="small danger" data-act="quest-delete" data-id="${q.id}">Delete</button></div></td></tr>`).join("");
+    return panel("Quests", PILLS[3], "~/gm/quests.txt", `
+      <form class="form" data-form="quest">
+        <h4>${editing.id ? "Edit quest" : "Post a quest"}</h4>
+        <input type="hidden" name="id" value="${editing.id || ""}">
+        <div class="form-row"><label>Title</label><input name="title" required value="${esc(editing.title || "")}" placeholder="Empty the dishwasher"></div>
+        <div class="form-row"><label>Difficulty</label><select name="diff">${options(Object.keys(DIFFS).map((k) => [k, `${k} (+${DIFFS[k][0]} XP, +${DIFFS[k][1]} gold)`]), editing.diff || "easy")}</select></div>
+        <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || jsonList(editing.stats)[0] || "DEX")}</select></div>
+        <div class="form-row"><label>Times a week</label><input type="number" name="repeats" min="1" max="21" value="${editing.repeats || 1}"></div>
+        ${partySelect("party_id", editing.party_id, true)}
+        <fieldset><legend>For (none ticked = everyone)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
+        <div class="actions"><button class="primary" type="submit">Save quest</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="quest" data-id="">Cancel</button>` : ""}</div>
       </form>
-      ${quests.length ? `<table><thead><tr><th>Title</th><th>Diff</th><th>XP/Gold</th><th>Assigned</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ""}
-    `);
+      ${quests.length ? `<div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>Quest</th><th>Diff</th><th>Repeats</th><th>For</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`);
   }
 
-  function renderGMHabitSection(parties, players) {
+  function gmHabits() {
     const habits = state.payload.habits || [];
-    const rows = habits.map((h) => `
-      <tr>
-        <td>${esc(h.title)}</td>
-        <td>${esc(h.stat)}</td>
-        <td>${h.week_aim}</td>
-        <td>${esc(JSON.parse(h.assigned_to || "[]").map((id) => (players.find((p) => p.id === id) || {}).name).filter(Boolean).join(", "))}</td>
-        <td>
-          <button class="small edit-habit" data-id="${h.id}">Edit</button>
-          <button class="small danger delete-habit" data-id="${h.id}">Delete</button>
-        </td>
-      </tr>
-    `).join("");
-    const partyOpts = `<option value="">Shared</option>` + parties.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-    const playerChecks = players.map((pl) => `
-      <label style="margin-right:0.75rem;"><input type="checkbox" name="assigned_to" value="${pl.id}"> ${esc(pl.name)}</label>
-    `).join("");
-    const statOpts = STAT_OPTIONS.map((s) => `<option value="${s}">${s}</option>`).join("");
-    return panel("Habits", "#76e9f9", "~/gm/habits.txt", `
-      <form id="habit-form" class="inline-form">
-        <h4 id="habit-form-title">Create habit</h4>
-        <input type="hidden" name="id" value="">
-        <div class="form-row"><label>Title</label><input name="title" required></div>
-        <div class="form-row"><label>Stat</label><select name="stat">${statOpts}</select></div>
-        <div class="form-row"><label>Aim</label><input type="number" name="week_aim" value="7" min="1" style="width:70px;"></div>
-        <div class="form-row"><label>Party</label><select name="party_id">${partyOpts}</select></div>
-        <div class="form-row" style="align-items:flex-start;"><label>Assign</label><div>${playerChecks}</div></div>
-        <div class="form-row"><button type="submit" class="primary">Save habit</button> <button type="button" id="habit-cancel" class="small">Cancel</button></div>
+    const editing = habits.find((h) => h.id === state.edit.habit) || {};
+    const rows = habits.map((h) => `<tr><td>${esc(h.title)}</td><td>${esc(h.stat)}</td><td>${h.week_aim}/wk</td><td>${esc(assignedNames(h))}</td>
+      <td><div class="actions"><button class="small" data-act="edit" data-kind="habit" data-id="${h.id}">Edit</button><button class="small danger" data-act="habit-delete" data-id="${h.id}">Delete</button></div></td></tr>`).join("");
+    const trophyOn = editing.id ? !!editing.trophy_enabled : true;
+    return panel("Habits", PILLS[4], "~/gm/habits.txt", `
+      <form class="form" data-form="habit">
+        <h4>${editing.id ? "Edit habit" : "Add a habit"}</h4>
+        <input type="hidden" name="id" value="${editing.id || ""}">
+        <div class="form-row"><label>Title</label><input name="title" required value="${esc(editing.title || "")}" placeholder="Brush teeth"></div>
+        <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || "CON")}</select></div>
+        <div class="form-row"><label>Weekly aim</label><input type="number" name="week_aim" min="1" max="7" value="${editing.week_aim || 5}"><span class="muted small-text">days a week for a trophy</span></div>
+        <div class="form-row"><label>Trophy</label><label><input type="checkbox" name="trophy_enabled" ${trophyOn ? "checked" : ""}> award a trophy item</label></div>
+        <div class="form-row"><label>Custom trophy</label><input name="trophy_title" value="${esc(editing.trophy_title || "")}" placeholder="Optional name, like Sparkle Brush"></div>
+        ${partySelect("party_id", editing.party_id, true)}
+        <fieldset><legend>For (none ticked = everyone)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
+        <div class="actions"><button class="primary" type="submit">Save habit</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="habit" data-id="">Cancel</button>` : ""}</div>
       </form>
-      ${habits.length ? `<table><thead><tr><th>Title</th><th>Stat</th><th>Aim</th><th>Assigned</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ""}
-    `);
+      ${habits.length ? `<div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>Habit</th><th>Stat</th><th>Aim</th><th>For</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`);
   }
 
-  function renderGMRewardSection(parties) {
+  function gmRewards() {
     const rewards = state.payload.rewards || [];
     const armory = state.payload.armory || [];
-    const rows = rewards.map((r) => `
-      <tr>
-        <td>${esc(r.title)}</td>
-        <td>${r.price} gold</td>
-        <td><button class="small danger delete-reward" data-id="${r.id}">Delete</button></td>
-      </tr>
-    `).join("");
-    const arows = armory.map((r) => `
-      <tr>
-        <td>${esc(r.title)}</td>
-        <td>${r.price} gold</td>
-        <td><button class="small danger delete-armory" data-id="${r.id}">Delete</button></td>
-      </tr>
-    `).join("");
-    const partyOpts = `<option value="">Shared</option>` + parties.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-    return panel("Rewards & Armory", "#7692f9", "~/gm/rewards.txt", `
-      <form id="reward-form" class="inline-form">
-        <h4>New reward</h4>
-        <div class="form-row"><label>Title</label><input name="title" required></div>
-        <div class="form-row"><label>Price</label><input type="number" name="price" value="50" min="0" style="width:80px;"></div>
-        <div class="form-row"><label>Party</label><select name="party_id">${partyOpts}</select></div>
-        <div class="form-row"><button type="submit" class="primary">Add reward</button></div>
+    const catalog = state.payload.catalog || [];
+    const itemName = (key) => (catalog.find((c) => c.key === key) || {}).name || key;
+    return panel("Rewards and armory", PILLS[6], "~/gm/shop.txt", `
+      <h4>Reward shop (real-life treats)</h4>
+      <form class="form" data-form="reward">
+        <div class="form-row"><label>Reward</label><input name="title" required placeholder="Pick the movie"></div>
+        <div class="form-row"><label>Price</label><input type="number" name="price" value="25" min="0"> <span>gold</span></div>
+        ${partySelect("party_id", null, true)}
+        <div class="actions"><button class="primary" type="submit">Add reward</button></div>
       </form>
-      ${rewards.length ? `<table><thead><tr><th>Reward</th><th>Price</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ""}
-      <form id="armory-form" class="inline-form">
-        <h4>New armory item</h4>
-        <div class="form-row"><label>Title</label><input name="title" required></div>
-        <div class="form-row"><label>Price</label><input type="number" name="price" value="100" min="0" style="width:80px;"></div>
-        <div class="form-row"><label>Party</label><select name="party_id">${partyOpts}</select></div>
-        <div class="form-row"><button type="submit" class="primary">Add armory item</button></div>
-      </form>
-      ${armory.length ? `<table><thead><tr><th>Item</th><th>Price</th><th></th></tr></thead><tbody>${arows}</tbody></table>` : ""}
-    `);
+      ${rewards.length ? `<div class="table-wrap"><table><tbody>${rewards.map((r) => `<tr><td>${esc(r.title)}</td><td class="num">${r.price} g</td><td><button class="small danger" data-act="reward-delete" data-id="${r.id}">Delete</button></td></tr>`).join("")}</tbody></table></div>` : ""}
+      <h4 style="margin-top:1.25rem">Armory (cosmetic gear for gold)</h4>
+      ${catalog.length ? `<form class="form" data-form="armory">
+        <div class="form-row"><label>Item</label><select name="item_key">${options(catalog.filter((c) => c.slot !== "pet" && !c.trophy).map((c) => [c.key, `${c.name} (${c.rarity})`]))}</select></div>
+        <div class="form-row"><label>Price</label><input type="number" name="price" placeholder="leave blank for the suggested price" min="0"> <span>gold</span></div>
+        ${partySelect("party_id", null, true)}
+        <div class="actions"><button class="primary" type="submit">Stock it</button></div>
+      </form>` : `<p class="empty">Armory items arrive with loot and gear.</p>`}
+      ${armory.length ? `<div class="table-wrap"><table><tbody>${armory.map((a) => `<tr><td>${esc(a.title || itemName(a.item_key))}</td><td class="num">${a.price} g</td><td><button class="small danger" data-act="armory-delete" data-id="${a.id}">Delete</button></td></tr>`).join("")}</tbody></table></div>` : ""}`);
   }
 
-  function renderGMApprovalSection() {
-    const pending = state.payload.pending || [];
+  function gmPlayers() {
     const players = state.payload.players || [];
-    if (!pending.length) {
-      return panel("Approval Queue", "#f976e4", "~/gm/pending.txt", "<p class=\"muted\">Nothing pending.</p>");
-    }
-    const rows = pending.map((a) => {
-      const pl = players.find((p) => p.id === a.player_id) || { name: "?" };
-      return `
-        <div class="card">
-          <h5>${esc(a.note || a.kind)}</h5>
-          <div class="meta">${esc(pl.name)} • ${esc(a.log_date)} • ${esc(a.kind)}</div>
-          <div class="actions">
-            <button class="small primary approve-btn" data-id="${a.ledger_id}">Approve</button>
-            <button class="small danger reject-btn" data-id="${a.ledger_id}">Reject</button>
-          </div>
-        </div>
-      `;
-    }).join("");
-    return panel("Approval Queue", "#f976e4", "~/gm/pending.txt", `<div class="list">${rows}</div>`);
-  }
-
-  function renderGMLogForPartySection(parties, players) {
-    const quests = state.payload.quests || [];
-    const habits = state.payload.habits || [];
-    const qhOptions = [
-      ...quests.map((q) => `<option value="quest:${q.id}">${esc(q.title)} (quest)</option>`),
-      ...habits.map((h) => `<option value="habit:${h.id}">${esc(h.title)} (habit)</option>`),
-    ].join("");
-    const playerChecks = players.map((pl) => `
-      <label style="margin-right:0.75rem;"><input type="checkbox" name="players" value="${pl.id}"> ${esc(pl.name)}</label>
-    `).join("");
-    const dateChecks = backlogDates().map((d) => `
-      <label style="margin-right:0.75rem;"><input type="checkbox" name="dates" value="${d}"> ${fmtDate(d)}</label>
-    `).join("");
-    return panel("Log for the party", "#f99176", "~/gm/batch.txt", `
-      <form id="batch-form" class="inline-form">
-        <div class="form-row"><label>Quest/Habit</label><select name="quest_habit">${qhOptions}</select></div>
-        <div class="form-row" style="align-items:flex-start;"><label>Players</label><div>${playerChecks}</div></div>
-        <div class="form-row" style="align-items:flex-start;"><label>Dates</label><div style="display:flex;flex-wrap:wrap;gap:0.5rem;">${dateChecks}</div></div>
-        <div class="form-row"><button type="submit" class="primary">Log for party</button></div>
+    const parties = state.payload.parties || [];
+    const editing = players.find((p) => p.id === state.edit.player) || {};
+    const partyName = (id) => (parties.find((p) => p.id === id) || {}).name || "none";
+    return panel("Players", PILLS[5], "~/gm/players.txt", `
+      <form class="form" data-form="player">
+        <h4>${editing.id ? `Edit ${esc(editing.name)}` : "Add a player"}</h4>
+        <input type="hidden" name="id" value="${editing.id || ""}">
+        <div class="form-row"><label>Name</label><input name="name" required value="${esc(editing.name || "")}"></div>
+        <div class="form-row"><label>Kind</label><label><input type="checkbox" name="is_kid" ${editing.id ? (editing.is_kid ? "checked" : "") : "checked"}> kid</label><label><input type="checkbox" name="is_gm" ${editing.is_gm ? "checked" : ""}> game master</label></div>
+        <div class="form-row"><label>PIN or password</label><input name="pin" type="password" autocomplete="new-password" ${editing.id ? 'placeholder="leave blank to keep"' : 'required placeholder="kids: 4 digits"'}></div>
+        ${multiParty() ? `<div class="form-row"><label>Party</label><select name="party_id">${options(parties.map((p) => [p.id, p.name]), editing.party_id || (parties[0] || {}).id)}</select></div>` : `<input type="hidden" name="party_id" value="${editing.party_id || (parties[0] || {}).id || ""}">`}
+        <div class="form-row"><span class="field-label">Color</span><div class="swatches">${PILLS.map((c) => `<label class="swatch"><input type="radio" name="color" value="${c}" ${(editing.color || PILLS[(players.length + 1) % 8]) === c ? "checked" : ""}><span style="background:${c}"></span></label>`).join("")}</div></div>
+        <div class="actions"><button class="primary" type="submit">Save player</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="player" data-id="">Cancel</button>` : ""}</div>
       </form>
-    `);
+      <div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>Hero</th><th>Kind</th>${multiParty() ? "<th>Party</th>" : ""}<th>Lv</th><th></th></tr></thead><tbody>
+        ${players.map((p) => `<tr><td><span class="pill tag" style="background:${esc(heroColor(p))}">${esc(p.name)}</span></td><td>${p.is_kid ? "kid" : "adult"}${p.is_gm ? " · GM" : ""}</td>${multiParty() ? `<td>${esc(partyName(p.party_id))}</td>` : ""}<td class="num">${levelOf(p.xp)}</td>
+          <td><div class="actions"><button class="small" data-act="edit" data-kind="player" data-id="${p.id}">Edit</button>${p.id !== state.me.id ? `<button class="small danger" data-act="player-delete" data-id="${p.id}">Remove</button>` : ""}</div></td></tr>`).join("")}
+      </tbody></table></div>`);
   }
 
-  function renderGMBonusSection(players) {
-    const playerOpts = players.map((pl) => `<option value="${pl.id}">${esc(pl.name)}</option>`).join("");
-    return panel("Bonus", "#f9c076", "~/gm/bonus.txt", `
-      <form id="bonus-form" class="inline-form">
-        <div class="form-row"><label>Player</label><select name="player_id">${playerOpts}</select></div>
-        <div class="form-row"><label>XP</label><input type="number" name="xp" value="0" style="width:80px;"></div>
-        <div class="form-row"><label>Gold</label><input type="number" name="gold" value="0" style="width:80px;"></div>
-        <div class="form-row"><label>Reason</label><input name="reason" value="bonus"></div>
-        <div class="form-row"><button type="submit" class="primary">Give bonus</button></div>
-      </form>
-    `);
+  function gmSettings() {
+    const kidApproval = !["0", "false", "off", ""].includes(String(setting("kid_approval", "1")));
+    const drawings = ["1", "true", "on"].includes(String(setting("pet_drawings", "0")));
+    const hasDrawings = "pet_drawings" in ((state.payload && state.payload.settings) || {});
+    return panel("Settings", PILLS[7], "~/gm/settings.cfg", `
+      <form class="form" data-form="settings">
+        <div class="form-row"><label>Backlog</label><input type="number" name="backlog_days" min="0" max="60" value="${backlogDays()}"><span class="muted small-text">days back a hero can log</span></div>
+        <div class="form-row"><label>Approvals</label><label><input type="checkbox" name="kid_approval" ${kidApproval ? "checked" : ""}> kids' entries wait for a game master</label></div>
+        ${hasDrawings ? `<div class="form-row"><label>Pets</label><label><input type="checkbox" name="pet_drawings" ${drawings ? "checked" : ""}> let kids' drawings become pets</label></div>` : ""}
+        <div class="actions"><button class="primary" type="submit">Save settings</button></div>
+      </form>`);
   }
 
-  function attachTabListeners() {
-    if (state.tab === "character") attachCharacterListeners();
-    else if (state.tab === "bounty") attachBountyListeners();
-    else if (state.tab === "gm") attachGMListeners();
+  function gmParties() {
+    const parties = state.payload.parties || [];
+    return panel("Parties", PILLS[2], "~/gm/parties.txt", `
+      <p class="muted small-text">Most families need one party. Add more for a shared household; each game master sees only their own parties.</p>
+      ${parties.length ? `<div class="meta" style="margin-bottom:.75rem">${parties.map((p) => `<span class="pill tag">${esc(p.name)}</span>`).join("")}</div>` : ""}
+      <form class="actions" data-form="party"><input name="name" required placeholder="New party name" aria-label="Party name"><button class="small primary" type="submit">Add party</button></form>`);
   }
 
-  function attachCharacterListeners() {
-    const form = document.getElementById("char-form");
-    if (form) form.addEventListener("submit", saveCharacter);
+  function gmLog() {
+    const rows = (state.payload.ledger || []).slice(0, 40);
+    return panel("Activity log", PILLS[1], "~/gm/ledger.txt", rows.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>Day</th><th>Hero</th><th>What</th><th>XP</th><th>Gold</th><th>By</th><th></th></tr></thead><tbody>
+      ${rows.map((l) => `<tr class="${l.undone ? "undone" : ""}"><td>${esc(fmtDay(l.log_date))}</td><td>${esc(nameOf(l.player_id))}</td><td>${esc(l.note || l.kind)}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}</td>
+        <td class="num">${l.xp}</td><td class="num">${l.gold}</td><td>${esc(l.by || "")}</td>
+        <td>${!l.undone && !l.pending && l.kind !== "trophy" ? `<button class="small ghost" data-act="undo" data-id="${l.id}">Undo</button>` : ""}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="empty">Nothing logged yet.</p>`);
   }
 
-  function attachBountyListeners() {
-    app.querySelectorAll(".do-quest").forEach((btn) => {
-      btn.addEventListener("click", async (e) => {
-        const id = parseInt(e.target.dataset.id);
-        const date = app.querySelector(`select[name="quest-date-${id}"]`).value;
-        try {
-          await api("POST", "/quest/done", { quest_id: id, player_id: state.me.id, date });
-          await loadPayload();
-          setMessage("Quest logged." + (state.me.is_kid ? " Waiting for GM approval." : ""));
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    });
+  // ------------------------------------------------------------------ click and form handlers
 
-    app.querySelectorAll(".tick-habit").forEach((btn) => {
-      btn.addEventListener("click", async (e) => {
-        const id = parseInt(e.target.dataset.id);
-        const date = app.querySelector(`select[name="habit-date-${id}"]`).value;
-        try {
-          await api("POST", "/habit/tick", { habit_id: id, player_id: state.me.id, date });
-          await loadPayload();
-          setMessage("Habit ticked." + (state.me.is_kid ? " Waiting for GM approval." : ""));
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    });
+  const actions = {
+    logout: () => logout(false),
+    tab: (el) => {
+      state.tab = el.dataset.tab;
+      localStorage.setItem(TAB_KEY, state.tab);
+      render();
+      window.scrollTo({ top: 0 });
+    },
+    edit: (el) => {
+      state.edit[el.dataset.kind] = el.dataset.id ? parseInt(el.dataset.id, 10) : null;
+      render();
+      const form = root.querySelector(`[data-form="${el.dataset.kind}"]`);
+      if (form && el.dataset.id) form.scrollIntoView({ behavior: "smooth", block: "center" });
+    },
+    tick: (el) => act(() => api("POST", "/habit/tick", { habit_id: +el.dataset.id, player_id: state.me.id, date: el.dataset.date }),
+      (r) => (r && r.pending ? "Ticked. Waiting for a game master." : "Ticked!")),
+    undo: (el) => act(() => api("POST", "/undo", { ledger_id: +el.dataset.id }), "Undone."),
+    "goal-done": (el) => act(() => api("POST", "/goal/progress", { goal_id: +el.dataset.id, amount: 1 }), (r) => (r && r.pending ? "Sent for approval." : "Goal complete!")),
+    redeem: (el) => {
+      const r = (state.payload.rewards || []).find((x) => x.id === +el.dataset.id);
+      if (!r || !confirm(`Spend ${r.price} gold on "${r.title}"?`)) return null;
+      return act(() => api("POST", "/reward/redeem", { reward_id: r.id, player_id: state.me.id }), (res) => (res && res.pending ? "Asked your game master." : "Redeemed!"));
+    },
+    approve: (el) => act(() => api("POST", "/approve", { ledger_id: +el.dataset.id }), "Approved."),
+    "approve-all": () => act(async () => {
+      const out = [];
+      for (const a of state.payload.pending || []) out.push(await api("POST", "/approve", { ledger_id: a.ledger_id }));
+      return out;
+    }, "All approved."),
+    reject: (el) => act(() => api("POST", "/reject", { ledger_id: +el.dataset.id }), "Turned down."),
+    "goal-ok": (el) => act(() => api("POST", "/goal/ok", { goal_id: +el.dataset.id }), "Goal approved."),
+    "goal-no": (el) => act(() => api("POST", "/goal/notyet", { goal_id: +el.dataset.id }), "Goal set aside."),
+    "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
+    "quest-delete": (el) => confirm("Delete this quest?") && act(() => api("POST", "/quest/delete", { quest_id: +el.dataset.id }), "Quest deleted."),
+    "habit-delete": (el) => confirm("Delete this habit?") && act(() => api("POST", "/habit/delete", { habit_id: +el.dataset.id }), "Habit deleted."),
+    "reward-delete": (el) => confirm("Delete this reward?") && act(() => api("POST", "/reward/delete", { id: +el.dataset.id }), "Reward deleted."),
+    "armory-delete": (el) => confirm("Remove this from the armory?") && act(() => api("POST", "/armory/delete", { id: +el.dataset.id }), "Removed."),
+    "player-delete": (el) => confirm(`Remove ${nameOf(+el.dataset.id)} and all their history? This cannot be undone.`) && act(() => api("POST", "/player/delete", { id: +el.dataset.id }), "Player removed."),
+  };
 
-    app.querySelectorAll(".progress-goal").forEach((btn) => {
-      btn.addEventListener("click", async (e) => {
-        const id = parseInt(e.target.dataset.id);
-        try {
-          await api("POST", "/goal/progress", { goal_id: id, amount: 1 });
-          await loadPayload();
-          setMessage("Goal progress logged.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    });
-
-    const fitForm = document.getElementById("fit-form");
-    if (fitForm) {
-      fitForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const fd = new FormData(fitForm);
-        try {
-          await api("POST", "/fit/log", {
-            player_id: state.me.id,
-            minutes: parseInt(fd.get("minutes")),
-            date: fd.get("fit-date"),
-          });
-          await loadPayload();
-          setMessage("Fitness logged.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    }
-  }
-
-  function attachGMListeners() {
-    const partyForm = document.getElementById("party-form");
-    if (partyForm) {
-      partyForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const fd = new FormData(partyForm);
-        try {
-          await api("POST", "/parties", { name: fd.get("name") });
-          await loadPayload();
-          setMessage("Party created.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    }
-
-    const playerForm = document.getElementById("player-form");
-    if (playerForm) {
-      playerForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const fd = new FormData(playerForm);
-        const body = {
-          name: fd.get("name"),
-          party_id: fd.get("party_id") ? parseInt(fd.get("party_id")) : null,
-          is_kid: !!fd.get("is_kid"),
-          is_gm: !!fd.get("is_gm"),
-          color: fd.get("color"),
-        };
-        const id = fd.get("id");
-        if (id) body.id = parseInt(id);
-        const pin = fd.get("pin");
-        if (pin) body.pin = pin;
-        try {
-          await api("POST", "/players", body);
-          await loadPayload();
-          setMessage(id ? "Player updated." : "Player created.");
-          playerForm.reset();
-          playerForm.querySelector('input[name="id"]').value = "";
-          document.getElementById("player-form-title").textContent = "New / edit player";
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    }
-
-    document.getElementById("player-cancel")?.addEventListener("click", () => {
-      playerForm.reset();
-      playerForm.querySelector('input[name="id"]').value = "";
-      document.getElementById("player-form-title").textContent = "New / edit player";
-    });
-
-    app.querySelectorAll(".edit-player").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const pl = state.payload.players.find((x) => x.id === parseInt(btn.dataset.id));
-        if (!pl) return;
-        const form = document.getElementById("player-form");
-        form.querySelector('input[name="id"]').value = pl.id;
-        form.querySelector('input[name="name"]').value = pl.name;
-        form.querySelector('select[name="party_id"]').value = pl.party_id || "";
-        form.querySelector('input[name="is_kid"]').checked = !!pl.is_kid;
-        form.querySelector('input[name="is_gm"]').checked = !!pl.is_gm;
-        form.querySelector('input[name="color"]').value = pl.color || PILL_COLORS[0];
-        document.getElementById("player-form-title").textContent = `Edit ${esc(pl.name)}`;
-        form.scrollIntoView({ behavior: "smooth" });
-      });
-    });
-
-    const questForm = document.getElementById("quest-form");
-    if (questForm) {
-      questForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const fd = new FormData(questForm);
-        const body = {
-          title: fd.get("title"),
-          diff: fd.get("diff"),
-          repeats: parseInt(fd.get("repeats")),
-          party_id: fd.get("party_id") ? parseInt(fd.get("party_id")) : null,
-          assigned_to: Array.from(questForm.querySelectorAll('input[name="assigned_to"]:checked')).map((cb) => parseInt(cb.value)),
-        };
-        const id = fd.get("id");
-        if (id) body.id = parseInt(id);
-        try {
-          await api("POST", "/quest", body);
-          await loadPayload();
-          setMessage("Quest saved.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-      document.getElementById("quest-cancel").addEventListener("click", () => {
-        questForm.reset();
-        questForm.querySelector('input[name="id"]').value = "";
-        document.getElementById("quest-form-title").textContent = "Create quest";
-      });
-    }
-
-    app.querySelectorAll(".edit-quest").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const q = state.payload.quests.find((x) => x.id === parseInt(btn.dataset.id));
-        if (!q) return;
-        const form = document.getElementById("quest-form");
-        form.querySelector('input[name="id"]').value = q.id;
-        form.querySelector('input[name="title"]').value = q.title;
-        form.querySelector('select[name="diff"]').value = q.diff;
-        form.querySelector('input[name="repeats"]').value = q.repeats;
-        form.querySelector('select[name="party_id"]').value = q.party_id || "";
-        form.querySelectorAll('input[name="assigned_to"]').forEach((cb) => {
-          cb.checked = JSON.parse(q.assigned_to || "[]").includes(parseInt(cb.value));
-        });
-        document.getElementById("quest-form-title").textContent = "Edit quest";
-        form.scrollIntoView({ behavior: "smooth" });
-      });
-    });
-
-    app.querySelectorAll(".delete-quest").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this quest?")) return;
-        try {
-          await api("POST", "/quest/delete", { quest_id: parseInt(btn.dataset.id) });
-          await loadPayload();
-          setMessage("Quest deleted.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    });
-
-    const habitForm = document.getElementById("habit-form");
-    if (habitForm) {
-      habitForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const fd = new FormData(habitForm);
-        const body = {
-          title: fd.get("title"),
-          stat: fd.get("stat"),
-          week_aim: parseInt(fd.get("week_aim")),
-          party_id: fd.get("party_id") ? parseInt(fd.get("party_id")) : null,
-          assigned_to: Array.from(habitForm.querySelectorAll('input[name="assigned_to"]:checked')).map((cb) => parseInt(cb.value)),
-        };
-        const id = fd.get("id");
-        if (id) body.id = parseInt(id);
-        try {
-          await api("POST", "/habit", body);
-          await loadPayload();
-          setMessage("Habit saved.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-      document.getElementById("habit-cancel").addEventListener("click", () => {
-        habitForm.reset();
-        habitForm.querySelector('input[name="id"]').value = "";
-        document.getElementById("habit-form-title").textContent = "Create habit";
-      });
-    }
-
-    app.querySelectorAll(".edit-habit").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const h = state.payload.habits.find((x) => x.id === parseInt(btn.dataset.id));
-        if (!h) return;
-        const form = document.getElementById("habit-form");
-        form.querySelector('input[name="id"]').value = h.id;
-        form.querySelector('input[name="title"]').value = h.title;
-        form.querySelector('select[name="stat"]').value = h.stat;
-        form.querySelector('input[name="week_aim"]').value = h.week_aim;
-        form.querySelector('select[name="party_id"]').value = h.party_id || "";
-        form.querySelectorAll('input[name="assigned_to"]').forEach((cb) => {
-          cb.checked = JSON.parse(h.assigned_to || "[]").includes(parseInt(cb.value));
-        });
-        document.getElementById("habit-form-title").textContent = "Edit habit";
-        form.scrollIntoView({ behavior: "smooth" });
-      });
-    });
-
-    app.querySelectorAll(".delete-habit").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this habit?")) return;
-        try {
-          await api("POST", "/habit/delete", { habit_id: parseInt(btn.dataset.id) });
-          await loadPayload();
-          setMessage("Habit deleted.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    });
-
-    const rewardForm = document.getElementById("reward-form");
-    if (rewardForm) {
-      rewardForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const fd = new FormData(rewardForm);
-        try {
-          await api("POST", "/reward", {
-            title: fd.get("title"),
-            price: parseInt(fd.get("price")),
-            party_id: fd.get("party_id") ? parseInt(fd.get("party_id")) : null,
-          });
-          await loadPayload();
-          setMessage("Reward added.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    }
-
-    const armoryForm = document.getElementById("armory-form");
-    if (armoryForm) {
-      armoryForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const fd = new FormData(armoryForm);
-        try {
-          await api("POST", "/reward", {
-            title: fd.get("title"),
-            price: parseInt(fd.get("price")),
-            party_id: fd.get("party_id") ? parseInt(fd.get("party_id")) : null,
-          });
-          await loadPayload();
-          setMessage("Armory item added.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    }
-
-    app.querySelectorAll(".delete-reward").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this reward?")) return;
-        try {
-          await api("POST", "/reward/delete", { id: parseInt(btn.dataset.id) });
-          await loadPayload();
-          setMessage("Reward deleted.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    });
-
-    app.querySelectorAll(".delete-armory").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this armory item?")) return;
-        try {
-          await api("POST", "/reward/delete", { id: parseInt(btn.dataset.id) });
-          await loadPayload();
-          setMessage("Armory item deleted.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    });
-
-    app.querySelectorAll(".approve-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        try {
-          await api("POST", "/approve", { ledger_id: parseInt(btn.dataset.id) });
-          await loadPayload();
-          setMessage("Approved.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    });
-
-    app.querySelectorAll(".reject-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!confirm("Reject this entry?")) return;
-        try {
-          await api("POST", "/reject", { ledger_id: parseInt(btn.dataset.id) });
-          await loadPayload();
-          setMessage("Rejected.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    });
-
-    const batchForm = document.getElementById("batch-form");
-    if (batchForm) {
-      batchForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const fd = new FormData(batchForm);
-        const [kind, idStr] = fd.get("quest_habit").split(":");
-        const id = parseInt(idStr);
-        const playerIds = Array.from(batchForm.querySelectorAll('input[name="players"]:checked')).map((cb) => parseInt(cb.value));
-        const dates = Array.from(batchForm.querySelectorAll('input[name="dates"]:checked')).map((cb) => cb.value);
-        let done = 0, failed = 0;
-        for (const pid of playerIds) {
-          for (const d of dates) {
-            try {
-              if (kind === "quest") {
-                await api("POST", "/quest/done", { quest_id: id, player_id: pid, date: d });
-              } else {
-                await api("POST", "/habit/tick", { habit_id: id, player_id: pid, date: d });
-              }
-              done++;
-            } catch (err) {
-              failed++;
+  const forms = {
+    login: (f) => onLogin(f, false),
+    setup: (f) => onLogin(f, true),
+    character: (f, d) => act(() => api("POST", "/character", { cls: d.cls, color: d.color, look: { hair: d.hair, eyes: d.eyes, beard: d.beard, skin: d.skin } }), "Hero saved."),
+    "quest-done": (f, d) => act(() => api("POST", "/quest/done", { quest_id: +f.dataset.id, player_id: state.me.id, date: d.date || today() }),
+      (r) => (r && r.pending ? "Logged. Waiting for a game master." : "Quest done!")),
+    "goal-new": (f, d) => act(() => api("POST", "/goal", { title: d.title, size: d.size, stat: d.stat, player_id: state.me.id }), state.me.is_gm ? "Goal added." : "Sent to your game master."),
+    fit: (f, d) => act(() => api("POST", "/fit/log", { player_id: state.me.id, minutes: parseInt(d.minutes, 10), date: d.date || today() }),
+      (r) => (r && r.pending ? "Logged. Waiting for a game master." : r && r.bonus ? "Workout logged. Weekly bonus!" : "Workout logged.")),
+    batch: async (f, d) => {
+      const players = ids(d.players), dates = [].concat(d.dates || []);
+      if (!players.length || !dates.length) return flash("Pick at least one hero and one day.", true);
+      let ok = 0, skipped = 0;
+      const results = [];
+      for (const pid of players) {
+        for (const day of dates) {
+          try {
+            if (d.what === "fit") results.push(await api("POST", "/fit/log", { player_id: pid, minutes: parseInt(d.minutes, 10), date: day }));
+            else {
+              const [kind, id] = d.what.split(":");
+              results.push(kind === "quest"
+                ? await api("POST", "/quest/done", { quest_id: +id, player_id: pid, date: day })
+                : await api("POST", "/habit/tick", { habit_id: +id, player_id: pid, date: day }));
             }
-          }
+            ok++;
+          } catch (e) { skipped++; }
         }
-        await loadPayload();
-        setMessage(`Batch log: ${done} entries logged, ${failed} failed.` + (failed ? " Some dates may already be done." : ""));
-        renderTabs();
-      });
-    }
+      }
+      return act(async () => results, `Logged ${plural(ok, "entry", "entries")}${skipped ? `, skipped ${skipped} already done` : ""}.`);
+    },
+    bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, reason: d.reason }), "Bonus given."),
+    quest: (f, d) => act(() => api("POST", "/quest", {
+      id: intOrNull(d.id), title: d.title, diff: d.diff, stat: d.stat, stats: [d.stat], repeats: parseInt(d.repeats, 10) || 1,
+      party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),
+    }).then((r) => { state.edit.quest = null; return r; }), "Quest saved."),
+    habit: (f, d) => act(() => api("POST", "/habit", {
+      id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
+      trophy_title: d.trophy_title || "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),
+    }).then((r) => { state.edit.habit = null; return r; }), "Habit saved."),
+    reward: (f, d) => act(() => api("POST", "/reward", { title: d.title, price: parseInt(d.price, 10) || 0, party_id: intOrNull(d.party_id) }), "Reward added."),
+    armory: (f, d) => act(() => api("POST", "/armory", { item_key: d.item_key, price: d.price === "" ? null : parseInt(d.price, 10), party_id: intOrNull(d.party_id) }), "Stocked."),
+    player: (f, d) => {
+      const body = { name: d.name, is_kid: !!d.is_kid, is_gm: !!d.is_gm, color: d.color, party_id: intOrNull(d.party_id) };
+      if (d.id) body.id = parseInt(d.id, 10);
+      if (d.pin) body.pin = d.pin;
+      return act(() => api("POST", "/players", body).then((r) => { state.edit.player = null; return r; }), d.id ? "Player saved." : "Player added.");
+    },
+    settings: (f, d) => act(() => api("POST", "/settings", { backlog_days: parseInt(d.backlog_days, 10) || 0, kid_approval: !!d.kid_approval, pet_drawings: !!d.pet_drawings }), "Settings saved."),
+    party: (f, d) => act(() => api("POST", "/parties", { name: d.name }), "Party added."),
+  };
 
-    const bonusForm = document.getElementById("bonus-form");
-    if (bonusForm) {
-      bonusForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const fd = new FormData(bonusForm);
-        try {
-          await api("POST", "/bonus", {
-            player_id: parseInt(fd.get("player_id")),
-            xp: parseInt(fd.get("xp")),
-            gold: parseInt(fd.get("gold")),
-            reason: fd.get("reason"),
-          });
-          await loadPayload();
-          setMessage("Bonus given.");
-          renderTabs();
-        } catch (err) {
-          setMessage(err.message, true);
-        }
-      });
-    }
+  // items.js and creatures.js add their own handlers here.
+  HH.actions = actions;
+  HH.forms = forms;
+  HH.act = act;
+  HH.api = api;
+  HH.flash = flash;
 
-    app.querySelectorAll(".delete-party").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this party?")) return;
-        setMessage("Parties cannot be deleted via the API in Phase 1.", true);
-      });
-    });
+  root.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-act]");
+    if (!el || !root.contains(el) || el.disabled) return;
+    const fn = actions[el.dataset.act];
+    if (fn) { e.preventDefault(); fn(el); }
+  });
+  root.addEventListener("submit", (e) => {
+    const f = e.target.closest("[data-form]");
+    if (!f) return;
+    const fn = forms[f.dataset.form];
+    if (!fn) return;
+    e.preventDefault();
+    const btn = f.querySelector('[type="submit"]');
+    if (btn) btn.disabled = true;
+    Promise.resolve(fn(f, formData(f))).finally(() => { if (btn && document.body.contains(btn)) btn.disabled = false; });
+  });
 
-    app.querySelectorAll(".delete-player").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this player?")) return;
-        setMessage("Players cannot be deleted via the API in Phase 1.", true);
-      });
-    });
-  }
+  // ------------------------------------------------------------------ kitchen party view
 
   async function renderParty() {
-    if (!partyEl) return;
     try {
       const payload = await api("GET", "/payload");
-      const players = payload.players || [];
-      const cards = players.map((p) => {
-        const level = levelOf(p.xp || 0);
-        const nextXp = xpForLevel(level + 1);
-        const prevXp = xpForLevel(level);
-        const pct = Math.max(0, Math.min(100, Math.round(((p.xp || 0) - prevXp) / (nextXp - prevXp) * 100)));
-        const color = playerColor(p);
-        return `
-          <div class="party-card">
-            <div class="panel-title" style="background:${color};">
-              <span>${esc(p.name)}</span>
-              <span>Lv ${level}</span>
-            </div>
+      state.payload = payload;
+      state.me = payload.me;
+      const players = (payload.players || []).slice().sort((a, b) => (b.xp || 0) - (a.xp || 0));
+      const habits = payload.habits || [];
+      const now = new Date();
+      root.innerHTML = `
+        <div class="party-head">
+          <div class="brand"><span class="logo"><span>H</span></span> ${esc(((payload.parties || [])[0] || {}).name || "The party")}</div>
+          <div class="clock">${now.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })} · ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
+        </div>
+        <div class="party-grid">${players.map((p) => {
+          const lp = levelProgress(p.xp);
+          const color = heroColor(p);
+          const week = p.week || {};
+          const pet = (payload.pets || []).find((x) => x.player_id === p.id && x.active);
+          const mine = habits.filter((h) => { const l = jsonList(h.assigned_to); return !l.length || l.includes(p.id); });
+          const doneToday = new Set(mine.filter((h) => ((week.habits || {})[h.id] || []).includes(today())).map((h) => h.id));
+          return `<section class="panel party-card">${titleBar(p.name, color, `~/heroes/${slug(p.name)}.sheet`)}
             <div class="panel-body">
-              <div class="bar"><div class="fill" style="width:${pct}%;background:${color};"></div></div>
-              <p>${p.xp || 0} / ${nextXp} XP • ${p.gold || 0} gold</p>
-            </div>
-          </div>
-        `;
-      }).join("");
-      partyEl.innerHTML = `
-        <h1>Habit Hero — Party</h1>
-        <div class="party-grid">${cards}</div>
-        <p class="muted">Refreshes every 30 seconds.</p>
-      `;
+              <div class="row"><div class="lvl">${lp.level}</div><div><div><strong>${esc(p.name)}</strong></div><div class="cls">${esc(p.cls || "Adventurer")}</div></div>
+                ${pet && HH.creatureSvg ? `<div class="pet-mini" style="margin-left:auto" title="${esc(pet.name)}">${HH.creatureSvg(pet, { mood: pet.mood })}</div>` : ""}</div>
+              ${bar(lp.pct, color)}
+              <div class="meta"><span class="num">${p.xp || 0} XP</span>·<span class="num">${p.gold || 0} gold</span>·<span>${plural(week.done_today || 0, "thing")} done today</span></div>
+              ${mine.length ? `<div class="habit-dots" title="Habits today">${mine.map((h) => `<i class="${doneToday.has(h.id) ? "on" : ""}" style="${doneToday.has(h.id) ? `background:${esc(color)}` : ""}" title="${esc(h.title)}"></i>`).join("")}</div>` : ""}
+            </div></section>`;
+        }).join("")}</div>
+        <p class="muted small-text" style="margin-top:1.5rem">Updates every 30 seconds. <a href="/">Open the app</a></p>`;
     } catch (err) {
-      partyEl.innerHTML = `<p class="error">Could not load party: ${esc(err.message)}</p>`;
+      if (err.status === 401) return showLogin(false, "Log in once on this screen to show the party.");
+      root.innerHTML = `<p class="error">Could not load the party: ${esc(err.message)}</p>`;
     }
   }
 
-  // Bootstrap: try /api/me; if it fails because DB empty, offer first-run GM creation.
-  async function bootstrap() {
-    try {
-      await loadPayload();
-      renderTabs();
-    } catch (err) {
-      if (err.status === 401 && !state.token) {
-        // Check if database is empty by attempting to create first GM
-        showLogin(false);
-      } else if (err.status === 401) {
-        // token invalid, try first run or clear
-        state.token = null;
-        localStorage.removeItem(TOKEN_KEY);
-        showLogin(false);
-      } else {
-        setMessage("Server error: " + err.message, true);
-        showLogin(false);
-      }
-    }
+  let partyTimer = null;
+  function startParty() {
+    renderParty();
+    clearInterval(partyTimer);
+    partyTimer = setInterval(renderParty, 30000);
   }
 
-  // First run is decided by the server, not by guessing from a failed login:
-  // GET /api/setup is public and says whether any player exists yet.
-  async function detectFirstRun() {
-    try {
-      const res = await api("GET", "/setup");
-      return !!(res && res.needs_setup);
-    } catch (err) {
-      return false;
-    }
-  }
+  // ------------------------------------------------------------------ boot
 
-  async function runInit() {
-    if (state.view === "party") {
-      renderParty();
-      setInterval(renderParty, 30000);
-      return;
-    }
-
-    if (await detectFirstRun()) {
+  async function boot() {
+    let needsSetup = false;
+    try { needsSetup = !!(await api("GET", "/setup")).needs_setup; } catch (e) { /* server down: fall through */ }
+    if (needsSetup) {
       state.token = null;
       localStorage.removeItem(TOKEN_KEY);
-      showLogin(true);
-      return;
+      return showLogin(true);
     }
-    if (!state.token) {
-      showLogin(false);
-      return;
+    if (state.view === "party") {
+      if (!state.token) return showLogin(false, "Log in once on this screen to show the party.");
+      return startParty();
     }
+    if (!state.token) return showLogin(false);
     try {
       await loadPayload();
-      renderTabs();
+      render();
+      checkLevelUp();
     } catch (err) {
-      if (err.status === 401) {
-        state.token = null;
-        localStorage.removeItem(TOKEN_KEY);
-      } else {
-        setMessage("Server error: " + err.message, true);
-      }
-      showLogin(false);
+      if (err.status === 401) return logout(true);
+      showLogin(false, "Could not reach the server: " + err.message);
     }
   }
 
-  runInit();
+  boot();
 })();
