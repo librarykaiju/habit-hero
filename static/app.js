@@ -98,11 +98,17 @@
     const opts = { method, headers: { "Content-Type": "application/json" } };
     if (state.token) opts.headers.Authorization = "Bearer " + state.token;
     if (body !== undefined) opts.body = JSON.stringify(body);
-    const res = await fetch("/api" + path, opts);
+    let res;
+    try {
+      res = await fetch("/api" + path, opts);
+    } catch (e) {
+      throw new Error("Couldn't reach Habit Hero. Check your connection and try again.");
+    }
     const text = await res.text();
     let data = null;
     if (text) {
-      try { data = JSON.parse(text); } catch (e) { data = { error: text }; }
+      // A proxy or Cloudflare error page is HTML, not our JSON: show a short message instead.
+      try { data = JSON.parse(text); } catch (e) { data = { error: `Couldn't reach Habit Hero (error ${res.status}). Nothing was saved. Try again in a moment.` }; }
     }
     if (!res.ok) {
       const err = new Error((data && data.error) || "HTTP " + res.status);
