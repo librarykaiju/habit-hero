@@ -72,7 +72,7 @@ Back up the `data` folder to back up everything.
 ## First run
 
 1. Open the app. It asks for a party name and the first game master.
-2. Sign in, open **Game master**, and add the rest of the family. Kids get a PIN.
+2. Sign in, build your hero in the character creator, then open **Game master** and add the rest of the family. Kids get a PIN, and each player builds their own hero the first time they sign in. Looks can be changed later under **Settings**.
 3. Post a few quests and habits, and put a couple of rewards in the shop.
 4. Open **Party view** on a spare screen.
 

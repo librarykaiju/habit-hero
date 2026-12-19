@@ -618,3 +618,15 @@ body[data-view="party"] main { max-width: 1400px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- hero editor (creator and settings) ---------- */
+.editor { display: grid; grid-template-columns: minmax(12rem, 18rem) 1fr; gap: 1.5rem; align-items: start; }
+.editor-preview { display: grid; gap: .75rem; justify-items: center; position: sticky; top: 1rem; }
+.editor-preview .portrait { width: 100%; max-width: 18rem; }
+.editor-preview .portrait .avatar { justify-self: center; margin: 0; }
+.lead { font-size: 1.05rem; margin-top: 0; }
+@media (max-width: 700px) {
+  .editor { grid-template-columns: 1fr; }
+  .editor-preview { position: static; }
+  .editor-preview .portrait { max-width: 12rem; }
+}

@@ -347,8 +347,9 @@
   function render() {
     if (!state.payload) return;
     const me = state.me;
+    if (needsCreator(me)) { root.innerHTML = renderCreator(); return; }
     const tabs = TABS.filter((t) => !t.gm || me.is_gm);
-    if (!tabs.find((t) => t.id === state.tab)) state.tab = "character";
+    if (state.tab !== "settings" && !tabs.find((t) => t.id === state.tab)) state.tab = "character";
     const lp = levelProgress(me.xp);
     const pendingCount = (state.payload.pending || []).length;
     const tab = tabs.find((t) => t.id === state.tab);
@@ -360,6 +361,7 @@
           <div><div style="width:10rem">${bar(lp.pct, heroColor(me))}</div><div class="bar-label">${me.xp || 0} / ${lp.next} XP</div></div>
           <span class="pill gold"><span class="num">${me.gold || 0}</span> gold</span>
           <a class="pill" href="party.html">Party view</a>
+          <button class="small ${state.tab === "settings" ? "primary" : ""}" data-act="tab" data-tab="settings" aria-pressed="${state.tab === "settings"}">Settings</button>
           <button class="small ghost" data-act="logout">Log out</button>
         </div>
       </header>
@@ -374,6 +376,7 @@
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
     if (id === "gm") return renderGM();
+    if (id === "settings") return renderSettings();
     return renderCharacter();
   }
 
@@ -419,7 +422,6 @@
     const me = state.me;
     const color = heroColor(me);
     const lp = levelProgress(me.xp);
-    const look = HH.normalizeLook ? HH.normalizeLook(me.look, color) : { ...LOOK_DEFAULTS, ...(me.look || {}) };
     const cls = me.cls || "Adventurer";
     const stats = STATS.map((s) => {
       const score = statScore((me.stats || {})[s]);
@@ -452,16 +454,52 @@
             </div>`)}
         </div>
       </div>
-      <div class="grid two" style="margin-top:1.5rem">
-        ${panel("Edit hero", PILLS[7], `~/heroes/${slug(me.name)}.cfg`, `
-          <form class="form" data-form="character">
-            <div class="form-row"><label>Class</label><select name="cls">${options(CLASSES.includes(cls) ? CLASSES : [cls].concat(CLASSES), cls)}</select></div>
-            <div class="form-row"><span class="field-label">Hero color</span><div class="swatches">${PILLS.map((c) => `<label class="swatch" title="${c}"><input type="radio" name="color" value="${c}" ${c === color ? "checked" : ""}><span style="background:${c}"></span></label>`).join("")}</div></div>
-            ${lookFields(look, color)}
-            <div class="actions"><button type="submit" class="primary">Save hero</button></div>
-          </form>`)}
+      <div style="margin-top:1.5rem">
         ${panel("Recent activity", PILLS[1], "~/heroes/log.txt", renderMyLog())}
       </div>`;
+  }
+
+  // The hero editor: used once as the character creator, then from Settings.
+  function heroEditor(me, creator) {
+    const color = heroColor(me);
+    const look = HH.normalizeLook ? HH.normalizeLook(me.look, color) : { ...LOOK_DEFAULTS, ...(me.look || {}) };
+    const cls = me.cls || "Adventurer";
+    return `
+      <div class="editor">
+        <div class="editor-preview">
+          <div class="portrait"><div class="avatar" id="look-preview">${heroAvatar(me, look)}</div></div>
+          <button type="button" class="small" data-act="random-look">Surprise me</button>
+        </div>
+        <form class="form" data-form="character" ${creator ? 'data-creator="1"' : ""}>
+          <div class="form-row"><label>Class</label><select name="cls">${options(CLASSES.includes(cls) ? CLASSES : [cls].concat(CLASSES), cls)}</select></div>
+          <div class="form-row"><span class="field-label">Hero color</span><div class="swatches">${PILLS.map((c) => `<label class="swatch" title="${c}"><input type="radio" name="color" value="${c}" ${c === color ? "checked" : ""}><span style="background:${c}"></span></label>`).join("")}</div></div>
+          ${lookFields(look, color)}
+          <div class="actions"><button type="submit" class="primary">${creator ? "Start the adventure" : "Save hero"}</button></div>
+        </form>
+      </div>`;
+  }
+
+  function needsCreator(me) {
+    return !!(me && HH.avatarSvg && !(me.look && me.look.race));
+  }
+
+  function renderCreator() {
+    const me = state.me;
+    return `
+      <header class="app-header">
+        <div class="brand"><span class="logo"><span>H</span></span> Habit Hero</div>
+        <div class="hero-chip"><button class="small ghost" data-act="logout">Log out</button></div>
+      </header>
+      ${panel(`Create your hero, ${me.name}`, heroColor(me), `~/heroes/${slug(me.name)}.new`, `
+        <p class="lead">Pick how your hero looks. It is just for fun and never changes your stats. You can change it later in Settings.</p>
+        ${heroEditor(me, true)}`)}`;
+  }
+
+  function renderSettings() {
+    const me = state.me;
+    return `
+      ${panel("Edit hero", PILLS[7], `~/settings/${slug(me.name)}.cfg`, heroEditor(me, false))}
+      ${me.is_gm ? `<p class="muted small-text" style="margin-top:1rem">Game rules (backlog days, kid approval, pet drawings) are in the Game master tab.</p>` : ""}`;
   }
 
   function renderMyLog() {
@@ -810,7 +848,12 @@
   const forms = {
     login: (f) => onLogin(f, false),
     setup: (f) => onLogin(f, true),
-    character: (f, d) => act(() => api("POST", "/character", { cls: d.cls, color: d.color, look: lookFromForm(f) }), "Hero saved."),
+    character: (f, d) => {
+      const creator = !!f.dataset.creator;
+      if (creator) { state.tab = "character"; localStorage.setItem(TAB_KEY, "character"); }
+      return act(() => api("POST", "/character", { cls: d.cls, color: d.color, look: { ...lookFromForm(f), race: d.race || "human" } }),
+        creator ? `Welcome, ${state.me.name}! Your adventure starts now.` : "Hero saved.");
+    },
     "quest-done": (f, d) => act(() => api("POST", "/quest/done", { quest_id: +f.dataset.id, player_id: state.me.id, date: d.date || today() }),
       (r) => (r && r.pending ? "Logged. Waiting for a game master." : "Quest done!")),
     "goal-new": (f, d) => act(() => api("POST", "/goal", { title: d.title, size: d.size, stat: d.stat, player_id: state.me.id }), state.me.is_gm ? "Goal added." : "Sent to your game master."),
@@ -878,8 +921,32 @@
     input.value = el.dataset.color;
     previewLook(f);
   };
+  actions["random-look"] = (el) => {
+    const f = root.querySelector('[data-form="character"]');
+    if (!f || !HH.AVATAR) return;
+    const pick = (list) => list[Math.floor(Math.random() * list.length)];
+    const set = (name, value) => { const i = f.querySelector(`[name="${name}"]`); if (i) i.value = value; };
+    const race = pick(Object.keys(HH.AVATAR.RACES));
+    const body = pick(["m", "f"]);
+    const hairs = ["#2b2b2b", "#6b4226", "#a0522d", "#b5442a", "#e9c46a", "#d9d4cc", "#7692f9", "#f976e4"];
+    const hair = pick(hairs);
+    set("race", race);
+    f.querySelector('[name="race"]').dispatchEvent(new Event("input", { bubbles: true }));
+    set("body", body);
+    set("hairStyle", pick(Object.keys(HH.AVATAR.HAIR_STYLES)));
+    set("beardStyle", body === "m" && Math.random() < 0.35 ? pick(["short", "full"]) : "none");
+    set("outfit", pick(Object.keys(HH.AVATAR.OUTFITS)));
+    set("skin", pick(HH.AVATAR.RACES[race].skins));
+    set("hair", hair);
+    set("beard", hair);
+    set("c2", pick(["#5d5878", "#3b3a4a", "#8f5a2f", "#226c77", "#962c4a"]));
+    const colors = [...f.querySelectorAll('input[name="color"]')];
+    const c = pick(colors);
+    if (c) { c.checked = true; set("c1", c.value); }
+    previewLook(f);
+  };
   function previewLook(f) {
-    const box = document.getElementById("sheet-avatar");
+    const box = document.getElementById("look-preview");
     if (!box || !state.me) return;
     const look = lookFromForm(f);
     const chosen = f.querySelector('input[name="color"]:checked');
