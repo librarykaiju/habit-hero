@@ -687,8 +687,9 @@
     if (!state.me.is_gm) return "";
     return `<div class="grid two">
       <div class="stack">${gmApprovals()}${gmLogForParty()}${gmBonus()}${gmGoals()}</div>
-      <div class="stack">${gmQuests()}${gmHabits()}${gmRewards()}${gmItems()}${gmModeler()}</div>
+      <div class="stack">${gmQuests()}${gmHabits()}${gmRewards()}</div>
     </div>
+    <div class="workshop" style="margin-top:1.5rem">${state.workshop === "look" ? gmModeler() : gmItems()}</div>
     <div class="grid two" style="margin-top:1.5rem">
       <div class="stack">${gmPlayers()}</div>
       <div class="stack">${gmSettings()}${gmParties()}</div>
@@ -870,16 +871,17 @@
         <div class="rar">${esc(i.rarity)} · ${esc((ITEM_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1].split(" (")[0])}</div>
         <div class="actions"><button class="small" data-act="edit" data-kind="item" data-id="${i.id}">Edit</button><button class="small danger" data-act="item-delete" data-id="${i.id}">Delete</button></div>
       </div>`).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
-    return panel("Gear forge", PILLS[7], "~/gm/forge.txt", `
-      <form class="form" data-form="item">
+    return panel("Workshop", PILLS[7], "~/gm/workshop.txt", `${workshopTabs()}
+      <form class="form ws-form" data-form="item"><div class="ws-side">
         <h4>${f.id ? "Edit gear" : "Draw new gear"}</h4>
         <div class="form-row"><label>Name</label><input name="name" required maxlength="40" value="${esc(f.name)}" placeholder="Dumbbell"></div>
         <div class="form-row"><label>Worn on</label><select name="slot">${options(ITEM_SLOTS, f.slot)}</select></div>
         <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, f.rarity)}</select></div>
         <div class="form-row"><label>Main</label><input type="color" name="color" value="${esc(f.color)}"><label style="min-width:auto">Accent</label><input type="color" name="accent" value="${esc(f.accent)}"></div>
-        <div class="forge-tools">
+        </div><div class="ws-main"><div class="forge-tools">
           ${FORGE_PAINTS.map(([p, label]) => `<button type="button" class="small ${f.paint === p ? "primary" : ""}" data-act="forge-paint" data-paint="${p}">${label === "Eraser" ? "Eraser" : `<i class="chip" style="background:${(HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {})[p]}"></i>${label}`}</button>`).join("")}
           <label class="small-text"><input type="checkbox" data-forge="mirror" ${f.mirror ? "checked" : ""}> Mirror left and right</label>
+          ${drawTools("forge")}
           <button type="button" class="small ghost" data-act="forge-clear">Clear</button>
         </div>
         <div class="forge">
@@ -892,7 +894,7 @@
         </div>
         <p class="muted small-text">Draw on the faded hero. It gets an ink outline when worn, and fits halflings and cat-folk too. As a trophy, the Main color turns into leather, iron, gold, crystal or flame as the weeks add up.</p>
         <div class="actions"><button class="primary" type="submit">${f.id ? "Save gear" : "Forge it"}</button>${f.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="item" data-id="">Cancel</button>` : ""}</div>
-      </form>
+      </div></form>
       ${list}
       <h4 style="margin-top:1.25rem">Give an item</h4>
       <form class="form" data-form="give">
@@ -902,12 +904,49 @@
       </form>`);
   }
 
-  // Draw on a pixel canvas with a mouse, pen or finger. getCells returns the
-  // Map being drawn into; the state object holds paint and mirror.
-  function bindPixelCanvas(id, st, getCells, refresh) {
+  function workshopTabs() {
+    const cur = state.workshop === "look" ? "look" : "gear";
+    return `<div class="workshop-tabs" role="tablist">${[["gear", "Gear design"], ["look", "Character design"]].map(([k, label]) =>
+      `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? "primary" : ""}" data-act="workshop" data-tab="${k}">${label}</button>`).join("")}</div>`;
+  }
+  // Dropper, undo and redo for either drawing editor ("forge" or "model").
+  function drawTools(ed) {
+    const st = ed === "forge" ? state.forge : state.model;
+    return `<button type="button" class="small ${st.paint === "pick" ? "primary" : ""}" data-act="${ed}-paint" data-paint="pick" title="Pick a color from the drawing">Dropper</button>
+      <button type="button" class="small" data-act="draw-undo" data-ed="${ed}" title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" class="small" data-act="draw-redo" data-ed="${ed}" title="Redo (Ctrl+Y)">Redo</button>`;
+  }
+  const EDITORS = {
+    forge: { st: () => state.forge, layers: ["px"], cells: (f) => f.px, refresh: () => refreshForge() },
+    model: { st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], refresh: () => refreshModel() },
+  };
+  function snapshot(ed) { const E = EDITORS[ed], s = E.st(); return Object.fromEntries(E.layers.map((k) => [k, new Map(s[k])])); }
+  function remember(ed) {
+    const s = EDITORS[ed].st();
+    s.undo = (s.undo || []).concat([snapshot(ed)]).slice(-100);
+    s.redo = [];
+  }
+  function stepHistory(ed, back) {
+    const E = EDITORS[ed], s = E.st();
+    if (!s) return;
+    const from = back ? (s.undo || []) : (s.redo || []), to = back ? "redo" : "undo";
+    if (!from.length) return;
+    s[to] = (s[to] || []).concat([snapshot(ed)]);
+    const snap = from.pop();
+    E.layers.forEach((k) => { s[k] = snap[k]; });
+    E.refresh();
+  }
+  function setPaint(ed, paint) {
+    EDITORS[ed].st().paint = paint;
+    document.querySelectorAll(`[data-act=${ed}-paint]`).forEach((b) => b.classList.toggle("primary", b.dataset.paint === paint));
+  }
+
+  // Draw on a pixel canvas with a mouse, pen or finger.
+  function bindPixelCanvas(id, ed) {
     const svg = document.getElementById(id);
     if (!svg || svg.dataset.bound) return;
     svg.dataset.bound = "1";
+    const E = EDITORS[ed];
     let drawing = false;
     const cellAt = (e) => {
       const r = svg.getBoundingClientRect();
@@ -915,22 +954,46 @@
       return x >= 0 && y >= 0 && x < 34 && y < 42 ? [x, y] : null;
     };
     const put = (e) => {
-      const c = cellAt(e), s = st();
+      const c = cellAt(e), s = E.st();
       if (!c) return;
-      const cells = getCells(s);
+      const cells = E.cells(s);
       (s.mirror ? [c, [33 - c[0], c[1]]] : [c]).forEach(([x, y]) => { if (s.paint) cells.set(`${x},${y}`, s.paint); else cells.delete(`${x},${y}`); });
-      refresh();
+      E.refresh();
     };
-    svg.addEventListener("pointerdown", (e) => { drawing = true; svg.setPointerCapture(e.pointerId); put(e); e.preventDefault(); });
+    svg.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const s = E.st();
+      if (s.paint === "pick") {
+        const c = cellAt(e);
+        if (!c) return;
+        const key = `${c[0]},${c[1]}`;
+        const found = E.cells(s).get(key) || E.layers.map((k) => s[k].get(key)).find(Boolean);
+        setPaint(ed, found || "");
+        return;
+      }
+      remember(ed);
+      drawing = true;
+      svg.setPointerCapture(e.pointerId);
+      put(e);
+    });
     svg.addEventListener("pointermove", (e) => { if (drawing) put(e); });
     const stop = () => { drawing = false; };
     svg.addEventListener("pointerup", stop);
     svg.addEventListener("pointercancel", stop);
   }
   function bindForge() {
-    bindPixelCanvas("forge-canvas", () => state.forge, (f) => f.px, refreshForge);
-    bindPixelCanvas("model-canvas", () => state.model, (m) => m[m.layer], refreshModel);
+    bindPixelCanvas("forge-canvas", "forge");
+    bindPixelCanvas("model-canvas", "model");
   }
+  // Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) in the workshop, unless typing in a field.
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const ed = document.getElementById("forge-canvas") ? "forge" : document.getElementById("model-canvas") ? "model" : null;
+    const k = e.key.toLowerCase();
+    if (!ed || (k !== "z" && k !== "y")) return;
+    e.preventDefault();
+    stepHistory(ed, k === "z" && !e.shiftKey);
+  });
   function gridLines() {
     let grid = "";
     for (let x = 1; x < 34; x++) grid += `<line x1="${x}" y1="0" x2="${x}" y2="42"/>`;
@@ -1027,8 +1090,8 @@
         <div class="nm">${esc(c.name)}</div><div class="rar">${esc(kindName(c.kind))}</div>
         <div class="actions"><button class="small" data-act="edit" data-kind="look" data-id="${c.id}">Edit</button><button class="small danger" data-act="look-delete" data-id="${c.id}">Delete</button></div></div>`;
     }).join("")}</div>` : `<p class="empty">Nothing modeled yet.</p>`;
-    return panel("Character modeler", PILLS[5], "~/gm/modeler.txt", `
-      <form class="form" data-form="look">
+    return panel("Workshop", PILLS[7], "~/gm/workshop.txt", `${workshopTabs()}
+      <form class="form ws-form" data-form="look"><div class="ws-side">
         <h4>${m.id ? `Edit ${esc(kindName(m.kind).toLowerCase())}` : "Make a new look"}</h4>
         <div class="form-row"><label>Make a</label><select name="kind" ${m.id ? "disabled" : ""}>${options(MODEL_KINDS, m.kind)}</select></div>
         <div class="form-row"><label>Name</label><input name="name" required maxlength="30" value="${esc(m.name)}" placeholder="${m.kind === "race" ? "Lizardfolk" : m.kind === "beard" ? "Braided" : "Pigtails"}"></div>
@@ -1039,9 +1102,10 @@
         ${m.kind !== "beard" ? `<div class="form-row"><span class="field-label">Draw</span><div class="checks">
           <label><input type="radio" name="layer" value="front" ${m.layer === "front" ? "checked" : ""}> In front</label>
           <label><input type="radio" name="layer" value="back" ${m.layer === "back" ? "checked" : ""}> Behind the body (${m.kind === "race" ? "tails, wings" : "long hair"})</label></div></div>` : ""}
-        <div class="forge-tools">
+        </div><div class="ws-main"><div class="forge-tools">
           ${MODEL_PAINTS[m.kind].map(([p, label]) => `<button type="button" class="small ${m.paint === p ? "primary" : ""}" data-act="model-paint" data-paint="${p}">${p ? `<i class="chip" style="background:${pal[p]}"></i>` : ""}${label}</button>`).join("")}
           <label class="small-text"><input type="checkbox" data-model="mirror" ${m.mirror ? "checked" : ""}> Mirror left and right</label>
+          ${drawTools("model")}
           <button type="button" class="small ghost" data-act="model-clear">Clear</button>
         </div>
         <div class="forge">
@@ -1055,7 +1119,7 @@
         </div>
         <p class="muted small-text">You draw on a bald hero. ${m.kind === "race" ? "Skin paint follows whichever skin a hero picks, so draw horns, snouts or big ears in Skin, Light and Dark." : `${m.kind === "beard" ? "Beard" : "Hair"} paint follows each hero's chosen ${m.kind === "beard" ? "beard" : "hair"} color.`} Drawings fit halflings and helmets hide modeled hair.</p>
         <div class="actions"><button class="primary" type="submit">${m.id ? "Save" : "Add it"}</button>${m.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="look" data-id="">Cancel</button>` : ""}</div>
-      </form>
+      </div></form>
       ${rows}`);
   }
 
@@ -1174,11 +1238,14 @@
     "goal-no": (el) => act(() => api("POST", "/goal/notyet", { goal_id: +el.dataset.id }), "Goal set aside."),
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
     "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
-    "forge-paint": (el) => { state.forge.paint = el.dataset.paint; el.parentElement.querySelectorAll("[data-act=forge-paint]").forEach((b) => b.classList.toggle("primary", b === el)); },
-    "model-paint": (el) => { state.model.paint = el.dataset.paint; el.parentElement.querySelectorAll("[data-act=model-paint]").forEach((b) => b.classList.toggle("primary", b === el)); },
-    "model-clear": () => { if (confirm("Clear this layer?")) { state.model[state.model.layer].clear(); refreshModel(); } },
+    "forge-paint": (el) => setPaint("forge", el.dataset.paint),
+    "draw-undo": (el) => stepHistory(el.dataset.ed, true),
+    "draw-redo": (el) => stepHistory(el.dataset.ed, false),
+    workshop: (el) => { state.workshop = el.dataset.tab; render(); },
+    "model-paint": (el) => setPaint("model", el.dataset.paint),
+    "model-clear": () => { remember("model"); state.model[state.model.layer] = new Map(); refreshModel(); },
     "look-delete": (el) => confirm("Delete this look?") && act(() => api("POST", "/looks/delete", { id: +el.dataset.id }), "Deleted."),
-    "forge-clear": () => { if (confirm("Clear the drawing?")) { state.forge.px.clear(); refreshForge(); } },
+    "forge-clear": () => { remember("forge"); state.forge.px = new Map(); refreshForge(); },
     "item-delete": (el) => confirm("Delete this item from the library?") && act(() => api("POST", "/items/delete", { id: +el.dataset.id }), "Item deleted."),
     "quest-delete": (el) => confirm("Delete this quest?") && act(() => api("POST", "/quest/delete", { quest_id: +el.dataset.id }), "Quest deleted."),
     "habit-delete": (el) => confirm("Delete this habit?") && act(() => api("POST", "/habit/delete", { habit_id: +el.dataset.id }), "Habit deleted."),

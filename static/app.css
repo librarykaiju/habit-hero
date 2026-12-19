@@ -676,4 +676,11 @@ tr.put-away td:last-child { opacity: 1; }
 .forge-previews figcaption { font-size: .7rem; font-family: var(--display); }
 .forge-tools { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .forge-tools .chip { display: inline-block; width: .8rem; height: .8rem; border: 2px solid var(--ink); margin-right: .3rem; vertical-align: -2px; }
-@media (max-width: 700px) { .forge { grid-template-columns: 1fr; } .forge-previews { grid-template-columns: repeat(3, 1fr); } }
+.workshop-tabs { display: flex; gap: .5rem; margin-bottom: 1rem; border-bottom: 2px solid var(--ink); padding-bottom: .75rem; }
+.workshop .ws-form { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.workshop .ws-side .form-row { flex-wrap: wrap; }
+@media (max-width: 900px) { .workshop .ws-form { grid-template-columns: 1fr; } }
+.workshop .forge { grid-template-columns: minmax(0, 28rem) 8.5rem; }
+.workshop #forge-canvas, .workshop #model-canvas { max-width: 28rem; }
+.workshop .forge-previews { grid-template-columns: 1fr; }
+@media (max-width: 700px) { .workshop .forge, .forge { grid-template-columns: 1fr; } .workshop .forge-previews { grid-template-columns: repeat(3, 1fr); } .forge-previews { grid-template-columns: repeat(3, 1fr); } }
