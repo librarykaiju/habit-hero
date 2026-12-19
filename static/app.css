@@ -633,3 +633,35 @@ body[data-view="party"] main { max-width: 1400px; }
 
 tr.put-away td { opacity: .55; }
 tr.put-away td:last-child { opacity: 1; }
+
+/* ---------- menu: a row of tabs on wide screens, folded behind a button on phones ---------- */
+.menu-toggle { display: none; }
+.menu-links { display: none; }
+.menu-toggle .burger { display: inline-grid; gap: 3px; width: 1.1rem; }
+.menu-toggle .burger i { display: block; height: 3px; background: var(--ink); }
+.menu-toggle .badge {
+  display: inline-block; min-width: 1.3rem; padding: 0 .3rem;
+  border: 2px solid var(--ink); background: var(--c2); font-size: .75rem;
+}
+@media (max-width: 700px) {
+  .app-header { gap: .6rem; margin-bottom: .75rem; }
+  .brand { font-size: 1.1rem; }
+  .brand .logo { width: 2rem; height: 2rem; }
+  .hero-chip { gap: .5rem; width: 100%; }
+  .hero-chip .xp-chip { flex: 1 1 6rem; min-width: 0; }
+  .hero-chip .xp-chip > div:first-child { width: 100% !important; }
+  .hero-chip .bar { min-width: 0; }
+  .header-links { display: none; }
+  .menu-toggle {
+    display: flex; align-items: center; gap: .6rem; width: 100%;
+    margin-bottom: 1rem; font-size: .95rem; justify-content: flex-start;
+  }
+  .menu { display: none; margin: -.5rem 0 1.25rem; }
+  .menu.open { display: block; }
+  .menu .tab-bar { flex-direction: column; gap: .5rem; margin: 0 0 .75rem; }
+  .menu .tab-bar button { width: 100%; text-align: left; }
+  .menu .menu-links { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+}
+@media (min-width: 701px) {
+  .header-links { display: contents; }
+}

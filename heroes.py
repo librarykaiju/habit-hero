@@ -231,6 +231,7 @@ def _schema_sql() -> str:
             assigned_to TEXT NOT NULL,
             due TEXT,
             hidden INTEGER NOT NULL DEFAULT 0,
+            bounty INTEGER NOT NULL DEFAULT 0,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
@@ -401,6 +402,7 @@ def _migrate(conn: sqlite3.Connection):
     """Additive schema changes for databases created by older versions."""
     _ensure_column(conn, "quests", "stat", "TEXT")
     _ensure_column(conn, "quests", "hidden", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "quests", "bounty", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "habits", "trophy_title", "TEXT")
     _ensure_column(conn, "armory", "item_key", "TEXT")
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
@@ -838,7 +840,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
     def in_visible(party_id):
         return party_id is None or party_id in visible
 
-    quests = [row_to_dict(r) for r in conn.execute("SELECT * FROM quests ORDER BY title") if in_visible(r["party_id"])]
+    quests = [quest_with_claim(conn, r) for r in conn.execute("SELECT * FROM quests ORDER BY title") if in_visible(r["party_id"])]
     habits = [row_to_dict(r) for r in conn.execute("SELECT * FROM habits ORDER BY title") if in_visible(r["party_id"])]
     visible_ids = {p["id"] for p in players}
     goals = [row_to_dict(r) for r in conn.execute("SELECT * FROM goals ORDER BY title") if r["player_id"] in visible_ids]
@@ -1583,6 +1585,7 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     if stat is not None and stat not in STATS:
         raise ValueError(f"Invalid stat: {stat}")
     repeats = int(data.get("repeats", 1))
+    bounty = data.get("bounty")
     party_id = data.get("party_id")
     if party_id is not None:
         party_id = int(party_id)
@@ -1591,27 +1594,52 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     due = data.get("due")
     quest_id = data.get("id")
     n = now_iso()
+    existing = conn.execute("SELECT * FROM quests WHERE id=?", (int(quest_id),)).fetchone() if quest_id else None
+    # A bounty is one-off and open to anyone: the first to finish it claims it.
+    # Callers that don't send the flag (the family dashboard) keep the current value.
+    bounty = (1 if bounty else 0) if bounty is not None else (existing["bounty"] if existing else 0)
+    if bounty:
+        repeats, assigned = 1, []
     if quest_id:
         quest_id = int(quest_id)
-        existing = conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone()
         if not existing:
             raise ValueError("Quest not found")
         if existing["party_id"] != party_id:
             assert_gm_scope(conn, by_player, existing["party_id"])
         conn.execute(
             """UPDATE quests SET title=?, diff=?, xp=?, gold=?, stats=?, stat=?,
-               repeats=?, party_id=?, assigned_to=?, due=?, updated=?
+               repeats=?, party_id=?, assigned_to=?, due=?, bounty=?, updated=?
                WHERE id=?""",
-            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, n, quest_id),
+            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, n, quest_id),
         )
     else:
         cur = conn.execute(
-            """INSERT INTO quests (title, diff, xp, gold, stats, stat, repeats, party_id, assigned_to, due, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, n, n),
+            """INSERT INTO quests (title, diff, xp, gold, stats, stat, repeats, party_id, assigned_to, due, bounty, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, n, n),
         )
         quest_id = cur.lastrowid
-    return row_to_dict(conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
+    return quest_with_claim(conn, conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
+
+
+def bounty_claim(conn: sqlite3.Connection, quest_id: int):
+    """The ledger row that claimed a one-off bounty, or None while it is open."""
+    return conn.execute(
+        """SELECT l.*, p.name AS player_name FROM ledger l JOIN players p ON p.id=l.player_id
+           WHERE l.kind='quest' AND l.ref_id=? AND l.undone=0 ORDER BY l.id LIMIT 1""",
+        (quest_id,),
+    ).fetchone()
+
+
+def quest_with_claim(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    q = row_to_dict(row)
+    if q.get("bounty"):
+        c = bounty_claim(conn, q["id"])
+        q["claimed_by"] = c["player_name"] if c else None
+        q["claimed_by_id"] = c["player_id"] if c else None
+        q["claimed_on"] = c["log_date"] if c else None
+        q["claim_pending"] = bool(c["pending"]) if c else False
+    return q
 
 
 def do_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
@@ -1627,6 +1655,10 @@ def do_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> di
     done_this_week = count_done_this_week(conn, quest_id, player_id, "quest", d)
     if quest["hidden"]:
         raise ValueError("That quest is put away for now")
+    if quest["bounty"]:
+        claim = bounty_claim(conn, quest_id)
+        if claim:
+            raise ValueError(f"{claim['player_name']} already claimed this bounty")
     if done_this_week >= quest["repeats"]:
         raise ValueError("Weekly repeats already completed")
 

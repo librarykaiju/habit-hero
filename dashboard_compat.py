@@ -126,7 +126,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
             "xp": q["xp"],
             "gold": q["gold"],
             "needs_ok": 1,
-            "repeat": "daily" if q["repeats"] else "once",
+            "repeat": "once" if q["bounty"] else ("daily" if q["repeats"] else "once"),
             "days": 127,
             "who": ",".join(assigned),
             "active": 0 if q["hidden"] else 1,

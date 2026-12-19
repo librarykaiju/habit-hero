@@ -24,6 +24,7 @@
   const TABS = [
     { id: "character", label: "Character sheet", color: PILLS[4] },
     { id: "bounty", label: "Bounty board", color: PILLS[3] },
+    { id: "shop", label: "Reward shop", color: PILLS[5] },
     { id: "inventory", label: "Inventory", color: PILLS[6] },
     { id: "pet", label: "Pet", color: PILLS[0] },
     { id: "gm", label: "Game master", color: PILLS[2], gm: true },
@@ -36,6 +37,7 @@
     payload: null,
     me: null,
     edit: {}, // which GM row is being edited, by kind
+    menuOpen: false, // the folded menu on phones
   };
   const root = document.getElementById("app") || document.getElementById("party");
   const HH = (window.HH = window.HH || {});
@@ -372,21 +374,35 @@
         <div class="brand"><span class="logo"><span>H</span></span> Habit Hero</div>
         <div class="hero-chip">
           <span class="pill hero">${esc(me.name)} · Lv <span class="num">${lp.level}</span></span>
-          <div><div style="width:10rem">${bar(lp.pct, heroColor(me))}</div><div class="bar-label">${me.xp || 0} / ${lp.next} XP</div></div>
+          <div class="xp-chip"><div style="width:10rem">${bar(lp.pct, heroColor(me))}</div><div class="bar-label">${me.xp || 0} / ${lp.next} XP</div></div>
           <span class="pill gold"><span class="num">${me.gold || 0}</span> gold</span>
-          <a class="pill" href="party.html">Party view</a>
-          <button class="small ${state.tab === "settings" ? "primary" : ""}" data-act="tab" data-tab="settings" aria-pressed="${state.tab === "settings"}">Settings</button>
-          <button class="small ghost" data-act="logout">Log out</button>
+          <div class="header-links">
+            <a class="pill" href="party.html">Party view</a>
+            <button class="small ${state.tab === "settings" ? "primary" : ""}" data-act="tab" data-tab="settings" aria-pressed="${state.tab === "settings"}">Settings</button>
+            <button class="small ghost" data-act="logout">Log out</button>
+          </div>
         </div>
       </header>
-      <nav class="tab-bar" role="tablist">
-        ${tabs.map((t) => `<button role="tab" aria-selected="${t.id === state.tab}" style="--tab-color:${t.color}" data-act="tab" data-tab="${t.id}">${esc(t.label)}${t.id === "gm" && pendingCount ? `<span class="badge">${pendingCount}</span>` : ""}</button>`).join("")}
-      </nav>
+      <button class="menu-toggle" data-act="menu" aria-expanded="${state.menuOpen}" aria-controls="main-menu">
+        <span class="burger" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>${esc(state.tab === "settings" ? "Settings" : (tab ? tab.label : "Menu"))}</span>${pendingCount && me.is_gm ? `<span class="badge">${pendingCount}</span>` : ""}
+      </button>
+      <div id="main-menu" class="menu ${state.menuOpen ? "open" : ""}">
+        <nav class="tab-bar" role="tablist">
+          ${tabs.map((t) => `<button role="tab" aria-selected="${t.id === state.tab}" style="--tab-color:${t.color}" data-act="tab" data-tab="${t.id}">${esc(t.label)}${t.id === "gm" && pendingCount ? `<span class="badge">${pendingCount}</span>` : ""}</button>`).join("")}
+        </nav>
+        <div class="menu-links">
+          <a class="pill" href="party.html">Party view</a>
+          <button class="small ${state.tab === "settings" ? "primary" : ""}" data-act="tab" data-tab="settings">Settings</button>
+          <button class="small ghost" data-act="logout">Log out</button>
+        </div>
+      </div>
       <div id="tab-content" role="tabpanel">${renderTab(state.tab)}</div>`;
   }
 
   function renderTab(id) {
     if (id === "bounty") return renderBounty();
+    if (id === "shop") return `<div class="grid two"><div class="stack">${renderShop()}</div></div>`;
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
     if (id === "gm") return renderGM();
@@ -468,6 +484,10 @@
             </div>`)}
         </div>
       </div>
+      <div class="grid two" style="margin-top:1.5rem">
+        <div class="stack">${renderQuests()}${renderGoals()}</div>
+        <div class="stack">${renderHabits()}${renderFitness()}</div>
+      </div>
       <div style="margin-top:1.5rem">
         ${panel("Recent activity", PILLS[1], "~/heroes/log.txt", renderMyLog())}
       </div>`;
@@ -518,7 +538,7 @@
 
   function renderMyLog() {
     const mine = (state.payload.ledger || []).filter((l) => l.player_id === state.me.id).slice(0, 12);
-    if (!mine.length) return `<p class="empty">Nothing logged yet. Head to the bounty board.</p>`;
+    if (!mine.length) return `<p class="empty">Nothing logged yet. Tick a habit or finish a quest above.</p>`;
     return `<div class="table-wrap"><table><thead><tr><th>Day</th><th>What</th><th>XP</th><th>Gold</th><th></th></tr></thead><tbody>
       ${mine.map((l) => `<tr class="${l.undone ? "undone" : ""}">
         <td>${esc(fmtDay(l.log_date))}</td><td>${esc(l.note || l.kind)}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}</td>
@@ -535,15 +555,31 @@
   }
 
   function renderBounty() {
+    const all = (state.payload.quests || []).filter((q) => q.bounty && !q.hidden);
+    const open = all.filter((q) => !q.claimed_by);
+    const claimed = all.filter((q) => q.claimed_by).sort((a, b) => String(b.claimed_on).localeCompare(String(a.claimed_on))).slice(0, 10);
+    const card = (q) => {
+      const stat = q.stat || jsonList(q.stats)[0] || "DEX";
+      const mine = q.claimed_by_id === state.me.id;
+      return `<div class="card ${q.claimed_by ? "done" : ""}">
+        <div class="card-head"><h5>${esc(q.title)}</h5><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span></div>
+        <div class="meta"><span class="num">+${q.xp} XP</span>·<span class="num">+${q.gold} gold</span>·<span>${esc(stat)}</span></div>
+        ${q.claimed_by
+          ? `<div class="meta"><strong>${mine ? "You claimed it" : `Claimed by ${esc(q.claimed_by)}`}</strong>·<span>${esc(fmtDay(q.claimed_on))}</span>${q.claim_pending ? `·<span class="pill tag">waiting</span>` : ""}</div>`
+          : `<form class="actions" data-form="quest-done" data-id="${q.id}">${dateSelect("date")}<button class="small primary" type="submit">I did it!</button></form>`}
+      </div>`;
+    };
+    const openBody = open.length ? `<div class="list">${open.map(card).join("")}</div>`
+      : `<p class="empty">No bounties right now. ${state.me.is_gm ? "Post one from Game master > Quests." : "Your game master can post some."}</p>`;
     return `<div class="grid two">
-      <div class="stack">${renderQuests()}${renderGoals()}</div>
-      <div class="stack">${renderHabits()}${renderFitness()}${renderShop()}</div>
+      <div class="stack">${panel("Open bounties", PILLS[3], "~/bounty/open.txt", openBody + `<p class="muted small-text" style="margin-top:.6rem">One-off jobs anyone can do. The first to finish one claims it.</p>`)}</div>
+      <div class="stack">${panel("Claimed", PILLS[4], "~/bounty/claimed.txt", claimed.length ? `<div class="list">${claimed.map(card).join("")}</div>` : `<p class="empty">Nobody has claimed a bounty yet.</p>`)}</div>
     </div>`;
   }
 
   function renderQuests() {
     const week = state.me.week || {};
-    const quests = (state.payload.quests || []).filter((q) => !q.hidden).filter(assignedToMe);
+    const quests = (state.payload.quests || []).filter((q) => !q.hidden && !q.bounty).filter(assignedToMe);
     const body = quests.length ? `<div class="list">${quests.map((q) => {
       const done = (week.quests || {})[q.id] || 0;
       const full = done >= q.repeats;
@@ -553,8 +589,8 @@
         <div class="meta"><span class="num">+${q.xp} XP</span>·<span class="num">+${q.gold} gold</span>·<span>${esc(stat)}</span>·<span>${done}/${q.repeats} this week</span></div>
         ${full ? `<div class="meta"><strong>Done for this week.</strong></div>` : `<form class="actions" data-form="quest-done" data-id="${q.id}">${dateSelect("date")}<button class="small primary" type="submit">Done!</button></form>`}
       </div>`;
-    }).join("")}</div>` : `<p class="empty">No quests on the board. Your game master can post some.</p>`;
-    return panel("Quests", PILLS[3], "~/bounty/quests.txt", body);
+    }).join("")}</div>` : `<p class="empty">No quests for you right now. Check the bounty board.</p>`;
+    return panel("Your quests", PILLS[3], `~/heroes/${slug(state.me.name)}.quests`, body);
   }
 
   function weekDays() {
@@ -583,7 +619,7 @@
         }).join("")}</div>
       </div>`;
     }).join("")}</div>` : `<p class="empty">No habits yet.</p>`;
-    return panel("Habits", PILLS[4], "~/bounty/habits.txt", body + `<p class="muted small-text" style="margin-top:.6rem">Tap a day to tick it. Missed days never cost anything.</p>`);
+    return panel("Your habits", PILLS[4], `~/heroes/${slug(state.me.name)}.habits`, body + `<p class="muted small-text" style="margin-top:.6rem">Tap a day to tick it. Missed days never cost anything.</p>`);
   }
 
   function renderGoals() {
@@ -599,7 +635,7 @@
         <div class="meta"><span class="num">+${xp} XP, +${gold} gold</span>·<span>${esc(g.stat)}</span></div>
         <div class="actions">${action}</div></div>`;
     }).join("")}</div>` : `<p class="empty">No goals yet. Dream one up below.</p>`;
-    return panel("Goals", PILLS[7], "~/bounty/goals.txt", `${list}
+    return panel("Your goals", PILLS[7], `~/heroes/${slug(state.me.name)}.goals`, `${list}
       <details style="margin-top:.75rem"><summary>${state.me.is_gm ? "Add a goal" : "Propose a goal"}</summary>
         <form class="form" data-form="goal-new" style="margin-top:.5rem">
           <div class="form-row"><label>Goal</label><input name="title" required placeholder="Read a whole chapter book"></div>
@@ -613,7 +649,7 @@
     const week = state.me.week || {};
     const mins = week.fit_minutes || 0, target = week.fit_target || 150;
     const pct = Math.min(100, Math.round(mins / target * 100));
-    return panel("Fitness", PILLS[1], "~/bounty/fitness.txt", `
+    return panel("Fitness", PILLS[1], `~/heroes/${slug(state.me.name)}.fitness`, `
       <div>${bar(pct, PILLS[1])}<div class="bar-label">${mins} / ${target} active minutes this week${mins >= target ? " · weekly bonus earned!" : ""}</div></div>
       <form class="actions" data-form="fit" style="margin-top:.75rem">
         <input type="number" name="minutes" min="1" max="600" value="30" aria-label="Minutes"> <span>min</span>
@@ -702,7 +738,7 @@
     const quests = state.payload.quests || [];
     const editing = quests.find((q) => q.id === state.edit.quest) || {};
     const sorted = quests.filter((q) => !q.hidden).concat(quests.filter((q) => q.hidden));
-    const rows = sorted.map((q) => `<tr class="${q.hidden ? "put-away" : ""}"><td>${esc(q.title)}${q.hidden ? ` <span class="pill tag">put away</span>` : ""}</td><td>${esc(q.diff)}</td><td>${q.repeats}/wk</td><td>${esc(assignedNames(q))}</td>
+    const rows = sorted.map((q) => `<tr class="${q.hidden ? "put-away" : ""}"><td>${esc(q.title)}${q.hidden ? ` <span class="pill tag">put away</span>` : ""}</td><td>${esc(q.diff)}</td><td>${q.bounty ? (q.claimed_by ? `bounty, claimed by ${esc(q.claimed_by)}` : "bounty, open") : `${q.repeats}/wk`}</td><td>${q.bounty ? "anyone" : esc(assignedNames(q))}</td>
       <td><div class="actions"><button class="small" data-act="edit" data-kind="quest" data-id="${q.id}">Edit</button><button class="small" data-act="quest-hide" data-id="${q.id}" data-hidden="${q.hidden ? 0 : 1}">${q.hidden ? "Bring back" : "Put away"}</button><button class="small danger" data-act="quest-delete" data-id="${q.id}">Delete</button></div></td></tr>`).join("");
     return panel("Quests", PILLS[3], "~/gm/quests.txt", `
       <form class="form" data-form="quest">
@@ -711,9 +747,10 @@
         <div class="form-row"><label>Title</label><input name="title" required value="${esc(editing.title || "")}" placeholder="Empty the dishwasher"></div>
         <div class="form-row"><label>Difficulty</label><select name="diff">${options(Object.keys(DIFFS).map((k) => [k, `${k} (+${DIFFS[k][0]} XP, +${DIFFS[k][1]} gold)`]), editing.diff || "easy")}</select></div>
         <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || jsonList(editing.stats)[0] || "DEX")}</select></div>
-        <div class="form-row"><label>Times a week</label><input type="number" name="repeats" min="1" max="21" value="${editing.repeats || 1}"></div>
+        <div class="form-row"><label>Kind</label><select name="bounty">${options([["0", "Regular: on their character sheet every week"], ["1", "Bounty: one-off, first to finish claims it"]], editing.bounty ? "1" : "0")}</select></div>
+        <div class="form-row"><label>Times a week</label><input type="number" name="repeats" min="1" max="21" value="${editing.repeats || 1}"><span class="muted small-text">regular quests only</span></div>
         ${partySelect("party_id", editing.party_id, true)}
-        <fieldset><legend>For (none ticked = everyone)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
+        <fieldset><legend>For (none ticked = everyone; bounties are always for anyone)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
         <div class="actions"><button class="primary" type="submit">Save quest</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="quest" data-id="">Cancel</button>` : ""}</div>
       </form>
       ${quests.length ? `<div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>Quest</th><th>Diff</th><th>Repeats</th><th>For</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`);
@@ -822,8 +859,10 @@
 
   const actions = {
     logout: () => logout(false),
+    menu: () => { state.menuOpen = !state.menuOpen; render(); },
     tab: (el) => {
       state.tab = el.dataset.tab;
+      state.menuOpen = false;
       localStorage.setItem(TAB_KEY, state.tab);
       render();
       window.scrollTo({ top: 0 });
@@ -899,8 +938,8 @@
     bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, reason: d.reason }), "Bonus given."),
     quest: (f, d) => act(() => api("POST", "/quest", {
       id: intOrNull(d.id), title: d.title, diff: d.diff, stat: d.stat, stats: [d.stat], repeats: parseInt(d.repeats, 10) || 1,
-      party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),
-    }).then((r) => { state.edit.quest = null; return r; }), "Quest saved."),
+      party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), bounty: d.bounty === "1",
+    }).then((r) => { state.edit.quest = null; return r; }), d.bounty === "1" ? "Bounty posted." : "Quest saved."),
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
       trophy_title: d.trophy_title || "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),

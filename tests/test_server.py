@@ -213,6 +213,44 @@ class TestServer(unittest.TestCase):
     def test_party_and_player_crud(self):
         self.make_family()
 
+    def test_bounty_is_claimed_by_the_first_to_finish(self):
+        self.make_family()
+        status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        kid_token = login["token"]
+        status, q = self.request("POST", "/api/quest", {
+            "title": "Wash the car", "diff": "medium", "party_id": self.party_id,
+            "assigned_to": [self.kid_id], "repeats": 3, "bounty": True,
+        }, token=self.gm_token)
+        self.assertEqual(status, 200, q)
+        # Bounties are one-off and open to anyone.
+        self.assertEqual((q["bounty"], q["repeats"], q["assigned_to"], q["claimed_by"]), (1, 1, "[]", None))
+
+        status, body = self.request("POST", "/api/quest/done", {"quest_id": q["id"], "player_id": self.kid_id}, token=kid_token)
+        self.assertEqual(status, 200, body)
+        if body["pending"]:  # a kid's own entry may wait for a game master
+            self.request("POST", "/api/approve", {"ledger_id": body["ledger_id"]}, token=self.gm_token)
+        status, payload = self.request("GET", "/api/payload", token=self.gm_token)
+        row = next(x for x in payload["quests"] if x["id"] == q["id"])
+        self.assertEqual(row["claimed_by"], "Kid")
+
+        # Nobody can claim it again, not even next week.
+        gm_id = next(p["id"] for p in payload["players"] if p["is_gm"])
+        status, body2 = self.request("POST", "/api/quest/done", {"quest_id": q["id"], "player_id": gm_id}, token=self.gm_token)
+        self.assertEqual(status, 400, body2)
+        self.assertIn("already claimed", body2["error"])
+
+        # Undoing the claim reopens it.
+        status, undo = self.request("POST", "/api/quest/undo", {"done_id": body["ledger_id"]}, token=self.gm_token)
+        self.assertEqual(status, 200, undo)
+        status, body3 = self.request("POST", "/api/quest/done", {"quest_id": q["id"], "player_id": gm_id}, token=self.gm_token)
+        self.assertEqual(status, 200, body3)
+
+        # Saving without the flag (as the family dashboard does) keeps it a bounty.
+        status, q2 = self.request("POST", "/api/quest", {
+            "id": q["id"], "title": "Wash both cars", "diff": "medium", "party_id": self.party_id, "assigned_to": [],
+        }, token=self.gm_token)
+        self.assertEqual(q2["bounty"], 1)
+
     def test_quest_can_be_put_away_and_brought_back(self):
         self.make_family()
         status, quest = self.request("POST", "/api/quest", {
