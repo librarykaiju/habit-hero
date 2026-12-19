@@ -1,75 +1,117 @@
-# Habit Hero API spec (Phase 1)
+# Habit Hero API
 
-All JSON bodies and responses. Errors are `{error: "..."}` with appropriate HTTP status.
+Every endpoint takes and returns JSON. Errors come back as `{"error": "..."}`
+with a 4xx status: 400 for bad input, 401 when you are not signed in, 403 when
+you are signed in but not allowed.
 
-## Auth
+Sign in, then send the token as `Authorization: Bearer <token>`.
 
-`POST /api/login`
-- body: `{name, pin? password?, device?}`
-- response: `{token, player_id, is_gm, parties}`
-- rate limited: 5 failures lock the name for 10 minutes.
+POST responses may include an `events` list. Each event is something worth
+celebrating that happened during that request, and the web app shows it as a
+`new_item.txt` moment:
 
-`POST /api/logout` — session cookie/token cleared.
+| `type`   | When |
+|----------|------|
+| `loot`   | A quest, habit day, workout or goal dropped gear or a rare pet |
+| `chest`  | A level-up chest opened |
+| `trophy` | A habit trophy was earned or upgraded (also pays a small bonus) |
+| `bonus`  | The trophy bonus itself |
+| `pet`    | An egg hatched, or a new pet arrived |
+| `stage`  | A pet grew up |
 
-`GET /api/me` — current session player: `{id, name, party_id, is_gm, color}`.
+## Setup and sign-in
+
+`GET /api/setup` returns `{needs_setup}`. It is true until the first account exists.
+
+`POST /api/players` with no players yet creates the first game master.
+Body: `{name, pin? | password?, party_name}`. Later calls need a game master.
+
+`POST /api/login` body `{name, pin? | password?, device?}` returns
+`{token, player_id, is_gm, parties}`. Five failures lock that name for ten
+minutes. A game master resetting the PIN lifts the lock.
+
+`POST /api/logout` ends the session.
+
+`GET /api/me` returns the signed-in player with level, stats, class and look.
 
 ## Game state
 
-`GET /api/payload` — everything the front-end needs:
-- `players` (GM sees all in assigned parties; kid sees only self/party)
-- `parties`
-- `quests`, `habits`, `goals`, `rewards`, `armory`
-- `ledger` (recent done entries, pending approvals for GM)
-- `inventory`, `pets`, `trophies` (empty in Phase 1)
+`GET /api/payload` returns everything the web app needs:
+`me, players, parties, quests, habits, goals, rewards, armory, ledger,
+pending, settings, inventory, pets, trophies, catalog, pet_lines`.
+Game masters see every party they run. Other players see their own party.
 
-## Players & parties
+## Players and parties (game master)
 
-`GET /api/players`
-`POST /api/players` — GM only. Body: `{name, party_id, is_kid, pin?, password?, color?}`.
-
-`GET /api/parties`
-`POST /api/parties` — GM only. Body: `{name}`.
+- `POST /api/players` `{id?, name, party_id, is_kid, pin? | password?, color?}`
+- `POST /api/player/delete` `{player_id}`
+- `POST /api/parties` `{id?, name}`
+- `POST /api/character` `{player_id?, cls?, color?, look?}`: any player can edit their own hero
 
 ## Quests
 
-`POST /api/quest` — save/create. Body: `{id?, title, diff, xp?, gold?, stats?, repeats?, party_id?, assigned_to:[ids], due?}`.
-`POST /api/quest/done` — body: `{quest_id, player_id, date?}` (`date` enables backlog).
-`POST /api/quest/undo` — body: `{done_id}`.
-`POST /api/quest/delete` — body: `{quest_id}`.
+- `POST /api/quest` `{id?, title, diff, stat, repeats?, party_id?, assigned_to: [ids]}` (game master)
+- `POST /api/quest/done` `{quest_id, player_id, date?}`
+- `POST /api/quest/undo` `{done_id}`
+- `POST /api/quest/delete` `{quest_id}` (game master)
+
+`diff` is `easy`, `medium`, `hard` or `epic`. `stat` is one of
+`STR CON DEX INT WIS CHA`. A past `date` is allowed inside the backlog window;
+kids' backlog entries wait for approval when that setting is on.
 
 ## Habits
 
-`POST /api/habit` — save/create. Body: `{id?, title, stat, week_aim, party_id?, assigned_to:[ids]}`.
-`POST /api/habit/tick` — body: `{habit_id, player_id, date?}`.
-`POST /api/habit/delete` — body: `{habit_id}`.
+- `POST /api/habit` `{id?, title, stat, week_aim, trophy_title?, party_id?, assigned_to: [ids]}` (game master)
+- `POST /api/habit/tick` `{habit_id, player_id, date?}`: ticking a ticked day unticks it
+- `POST /api/habit/delete` `{habit_id}` (game master)
 
 ## Goals
 
-`POST /api/goal` — save/create. Body: `{id?, title, size, stat, player_id}`.
-`POST /api/goal/progress` — body: `{goal_id, amount}`.
-`POST /api/goal/ok` / `/api/goal/notyet` — GM resolves proposed goal.
-`POST /api/goal/delete` — body: `{goal_id}`.
+- `POST /api/goal` `{id?, title, size, stat, player_id}`
+- `POST /api/goal/progress` `{goal_id, amount}`
+- `POST /api/goal/ok` and `POST /api/goal/notyet` `{goal_id}` (game master)
+- `POST /api/goal/delete` `{goal_id}`
 
 ## Fitness
 
-`POST /api/fit/log` — body: `{player_id, minutes, date?}`.
-`POST /api/fit/undo` — body: `{done_id}`.
-`POST /api/fit/target` — body: `{player_id, target}`.
+- `POST /api/fit/log` `{player_id, minutes, date?}`
+- `POST /api/fit/undo` `{done_id}`
+- `POST /api/fit/target` `{player_id, target}`
 
-## Rewards / armory
+## Rewards
 
-`POST /api/reward` — save/create shop item. Body: `{id?, title, price, party_id?}`.
-`POST /api/reward/redeem` — body: `{reward_id, player_id}`.
-`POST /api/reward/approve` / `/api/reward/deny` — GM resolves redeem request.
+- `POST /api/reward` `{id?, title, price, party_id?}` (game master)
+- `POST /api/reward/delete` `{reward_id}` (game master)
+- `POST /api/reward/redeem` `{reward_id, player_id}`
+- `POST /api/reward/approve` and `POST /api/reward/deny` `{ledger_id}` (game master)
 
-## GM actions
+## Gear and the armory
 
-`POST /api/approve` — approve a pending kid backlog entry.
-`POST /api/reject` — reject and remove.
-`POST /api/bonus` — body: `{player_id, xp?, gold?, reason}`.
-`POST /api/undo` — body: `{done_id}` (GM can undo any ledger row).
+- `POST /api/equip` `{inventory_id, equip}`
+- `POST /api/armory` `{id?, item_key, price?, party_id?}` (game master): price defaults from the catalog
+- `POST /api/armory/delete` `{reward_id}` (game master)
+- `POST /api/armory/buy` `{armory_id, player_id?}`
 
-## Dashboard compatibility
+Gear is cosmetic. It never changes XP, gold or stats.
 
-`GET /api/rpg` — returns the same payload shape the dashboard expects (see HANDOFF).
-`POST /api/rpg` — accepts `op` values from the dashboard and proxies to the internal handlers.
+## Pets
+
+- `POST /api/pet/feed` `{pet_id}`: uses one treat
+- `POST /api/pet/play` `{pet_id}`: once a day
+- `POST /api/pet/active` `{pet_id}`
+- `POST /api/pet/rename` `{pet_id, name}`
+- `POST /api/pet/drawing` `{player_id, image, name?, line?}` (game master, when drawing pets are on): `image` is a PNG, JPEG or WebP data URL
+
+## Game master tools
+
+- `POST /api/approve` and `POST /api/reject` `{ledger_id}`: resolve a pending entry
+- `POST /api/bonus` `{player_id, xp?, gold?, reason}`
+- `POST /api/undo` `{done_id}`: game masters can undo anything in their parties; players can undo their own entries from today
+- `POST /api/settings` `{backlog_days?, kid_approval?, pet_drawings?}`
+
+## Family dashboard bridge
+
+`GET /api/rpg` and `POST /api/rpg` speak the older family dashboard's format so
+the dashboard can proxy to Habit Hero. They accept a player token or the shared
+key (`HABIT_HERO_SHARED_KEY`) with `X-Dashboard-Parent` and
+`X-Dashboard-Actor` headers. See `docs/dashboard-proxy.md`.

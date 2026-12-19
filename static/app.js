@@ -492,7 +492,7 @@
       const trophy = (state.payload.trophies || []).find((x) => x.habit_id === h.id && x.player_id === state.me.id);
       return `<div class="card">
         <div class="card-head"><h5>${esc(h.title)}</h5><span class="pill tag">${esc(h.stat)}</span></div>
-        <div class="meta"><span>${done.size}/${h.week_aim} days this week</span>${trophy ? `· <span>trophy: ${esc(trophy.material)}, ${plural(trophy.weeks, "week")}</span>` : ""}</div>
+        <div class="meta"><span>${done.size >= h.week_aim ? `${done.size} days this week, aim met` : `${done.size}/${h.week_aim} days this week`}</span>${trophy ? `· <span>trophy: ${esc(trophy.material)}, ${plural(trophy.weeks, "week")}</span>` : ""}</div>
         <div class="week">${days.map((d) => {
           const cls = [done.has(d) ? "on" : "", wait.has(d) ? "wait" : "", d === t ? "today" : "", d > t ? "future" : ""].join(" ");
           const can = d <= t && d >= earliest && !done.has(d) && !wait.has(d);
@@ -879,7 +879,7 @@
               <div class="row"><div class="lvl">${lp.level}</div><div><div><strong>${esc(p.name)}</strong></div><div class="cls">${esc(p.cls || "Adventurer")}</div></div>
                 ${pet && HH.creatureSvg ? `<div class="pet-mini" style="margin-left:auto" title="${esc(pet.name)}">${HH.creatureSvg(pet, { mood: pet.mood })}</div>` : ""}</div>
               ${bar(lp.pct, color)}
-              <div class="meta"><span class="num">${p.xp || 0} XP</span>·<span class="num">${p.gold || 0} gold</span>·<span>${plural(week.done_today || 0, "thing")} done today</span></div>
+              <div class="meta"><span class="num">${p.xp || 0} XP</span>·<span class="num">${p.gold || 0} gold</span></div><div class="meta"><span>${plural(week.done_today || 0, "thing")} done today</span></div>
               ${mine.length ? `<div class="habit-dots" title="Habits today">${mine.map((h) => `<i class="${doneToday.has(h.id) ? "on" : ""}" style="${doneToday.has(h.id) ? `background:${esc(color)}` : ""}" title="${esc(h.title)}"></i>`).join("")}</div>` : ""}
             </div></section>`;
         }).join("")}</div>

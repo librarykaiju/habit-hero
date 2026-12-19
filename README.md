@@ -1,30 +1,93 @@
 # Habit Hero
 
-A self-hosted, family RPG tracker for quests, habits, goals, fitness, loot, gear and pets.
+A small, self-hosted RPG for families. Kids (and grown-ups) earn XP and gold
+for quests, habits, goals and workouts, level up six stats, find pixel-art
+gear, earn habit trophies and raise a pet. A parent runs the game as the game
+master.
 
-Formerly called Habit Quest. See `HANDOFF.md` for the full engineering spec.
+It runs on one Python file with no dependencies beyond the standard library,
+stores everything in SQLite, and the web app is plain HTML, CSS and JS with no
+build step.
 
-## Run locally
+![Character sheet](docs/screenshots/character-sheet.png)
+
+## Features
+
+- **Quests** with four difficulties, a stat, a weekly repeat count, and who they are for.
+- **Habits** ticked by day, with a weekly aim. Missed days never cost anything.
+- **Goals** a player proposes and the game master signs off.
+- **Fitness** minutes with a weekly target.
+- **Six stats** (STR, CON, DEX, INT, WIS, CHA) that grow from what each player actually does.
+- **Loot.** Quests, habit days, workouts and goals can drop gear, from common to legendary. Level-ups open a chest.
+- **Habit trophies** for every week a habit's aim is met. They upgrade from leather to iron, gold, crystal and ember.
+- **Pets.** Every hero starts with an egg that hatches after a week of habit days, into a creature that matches the stat they used most. Treats come from habit days. Pets never get sick or run away.
+- **Rewards and an armory** where gold buys real-life treats (approved by the game master) or gear.
+- **Game master tools**: approval queue, logging for several kids and days at once, bonuses, undo, and settings for backlog days and kid approval.
+- **Party view** for a wall tablet or TV, refreshing every 30 seconds.
+- Works on phones.
+
+| Bounty board | Inventory | Pet |
+|---|---|---|
+| ![Bounty board](docs/screenshots/bounty-board.png) | ![Inventory](docs/screenshots/inventory.png) | ![Pet](docs/screenshots/pet.png) |
+
+| Game master | Party view | New item |
+|---|---|---|
+| ![Game master](docs/screenshots/game-master.png) | ![Party view](docs/screenshots/party-view.png) | ![New item](docs/screenshots/new-item.png) |
+
+## Run it
+
+You need Python 3.10 or newer.
 
 ```bash
+git clone https://github.com/librarykaiju/habit-hero.git
 cd habit-hero
 python heroes.py
 ```
 
 Open http://localhost:8097.
 
-## Run with Docker
+### With Docker
 
 ```bash
 cp env.example .env
-# edit .env as needed
-docker compose up
+docker compose up -d
 ```
+
+`compose.yaml` publishes the app on port 8082 and keeps the database in `./data`.
+Change the port mapping to suit your network.
+
+### Settings
+
+| Variable | Default | What it does |
+|---|---|---|
+| `HABIT_HERO_PORT` | `8097` | Port the server listens on |
+| `HABIT_HERO_DATA_DIR` | `./data` | Where the SQLite database lives |
+| `HABIT_HERO_SHARED_KEY` | empty | Only needed if a family dashboard proxies to Habit Hero |
+
+Back up the `data` folder to back up everything.
 
 ## First run
 
-The first account created is automatically a game master. Go to the Game Master tab, add your family as players, and start handing out quests.
+1. Open the app. It asks for a party name and the first game master.
+2. Sign in, open **Game master**, and add the rest of the family. Kids get a PIN.
+3. Post a few quests and habits, and put a couple of rewards in the shop.
+4. Open **Party view** on a spare screen.
+
+Kids sign in with their name and PIN. Five wrong tries lock a name for ten
+minutes; a game master resetting the PIN lifts the lock right away.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests
+```
+
+## More
+
+- [API_SPEC.md](API_SPEC.md) lists every endpoint.
+- [docs/dashboard-proxy.md](docs/dashboard-proxy.md) covers running Habit Hero behind an existing family dashboard.
 
 ## License
 
-MIT for code. Fonts are licensed under the SIL Open Font License.
+MIT for the code. Space Mono is under the SIL Open Font License
+(`static/fonts/OFL-SpaceMono.txt`).

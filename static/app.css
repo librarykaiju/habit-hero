@@ -261,9 +261,10 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
   font-family: var(--display);
   font-weight: 700;
 }
-.panel-title .name { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panel-title .name { flex: 0 0 auto; max-width: 70%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .panel-title .path {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
   font-weight: 400;
   font-size: .78rem;
   opacity: .8;
