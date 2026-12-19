@@ -146,6 +146,7 @@
   async function loadPayload() {
     state.payload = await api("GET", "/payload");
     state.me = state.payload.me;
+    if (HH.setCustomLooks) HH.setCustomLooks(state.payload.custom_looks);
     document.documentElement.style.setProperty("--hero", heroColor(state.me));
   }
 
@@ -425,16 +426,25 @@
   }
   HH.heroAvatar = heroAvatar;
 
+  // Built-in looks plus the ones drawn in the character modeler.
+  function allRaces() { return { ...HH.AVATAR.RACES, ...((HH.customLooks && HH.customLooks.race) || {}) }; }
+  function allLooks(kind) {
+    const A = HH.AVATAR, extra = (HH.customLooks && HH.customLooks[kind]) || {};
+    const base = kind === "hair" ? A.HAIR_STYLES : A.BEARDS;
+    return { ...base, ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, v.label])) };
+  }
+
   function lookFields(look, heroCol) {
     const A = HH.AVATAR;
     if (!A) return "";
     const opts = (map, cur) => Object.entries(map).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(typeof v === "string" ? v : v.label)}</option>`).join("");
-    const skins = (A.RACES[look.race] || A.RACES.human).skins;
+    const races = allRaces();
+    const skins = (races[look.race] || A.RACES.human).skins;
     return `
-      <div class="form-row"><label for="lk-race">Race</label><select id="lk-race" name="race">${opts(A.RACES, look.race)}</select></div>
+      <div class="form-row"><label for="lk-race">Race</label><select id="lk-race" name="race">${opts(races, look.race)}</select></div>
       <div class="form-row"><label for="lk-body">Body</label><select id="lk-body" name="body">${opts(A.BODIES, look.body)}</select></div>
-      <div class="form-row"><label for="lk-hair">Hair style</label><select id="lk-hair" name="hairStyle">${opts(A.HAIR_STYLES, look.hairStyle)}</select></div>
-      <div class="form-row"><label for="lk-beard">Beard</label><select id="lk-beard" name="beardStyle">${opts(A.BEARDS, look.beardStyle)}</select></div>
+      <div class="form-row"><label for="lk-hair">Hair style</label><select id="lk-hair" name="hairStyle">${opts(allLooks("hair"), look.hairStyle)}</select></div>
+      <div class="form-row"><label for="lk-beard">Beard</label><select id="lk-beard" name="beardStyle">${opts(allLooks("beard"), look.beardStyle)}</select></div>
       <div class="form-row"><label for="lk-outfit">Outfit</label><select id="lk-outfit" name="outfit">${opts(A.OUTFITS, look.outfit)}</select></div>
       <div class="form-row"><span class="field-label">${look.race === "catfolk" ? "Fur" : "Skin"}</span><div class="swatches skin-swatches">${skins.map((c) => `<button type="button" class="swatch-btn" data-act="pick-skin" data-color="${c}" title="${c}" style="background:${c}"></button>`).join("")}<input type="color" name="skin" value="${esc(look.skin)}" aria-label="Skin color"></div></div>
       <div class="form-row"><label>Hair</label><input type="color" name="hair" value="${esc(look.hair)}"><label style="min-width:auto">Eyes</label><input type="color" name="eyes" value="${esc(look.eyes)}"><label style="min-width:auto">Beard</label><input type="color" name="beard" value="${esc(look.beard)}"></div>
@@ -677,7 +687,7 @@
     if (!state.me.is_gm) return "";
     return `<div class="grid two">
       <div class="stack">${gmApprovals()}${gmLogForParty()}${gmBonus()}${gmGoals()}</div>
-      <div class="stack">${gmQuests()}${gmHabits()}${gmRewards()}${gmItems()}</div>
+      <div class="stack">${gmQuests()}${gmHabits()}${gmRewards()}${gmItems()}${gmModeler()}</div>
     </div>
     <div class="grid two" style="margin-top:1.5rem">
       <div class="stack">${gmPlayers()}</div>
@@ -892,9 +902,10 @@
       </form>`);
   }
 
-  // Draw on the forge canvas with a mouse, pen or finger.
-  function bindForge() {
-    const svg = document.getElementById("forge-canvas");
+  // Draw on a pixel canvas with a mouse, pen or finger. getCells returns the
+  // Map being drawn into; the state object holds paint and mirror.
+  function bindPixelCanvas(id, st, getCells, refresh) {
+    const svg = document.getElementById(id);
     if (!svg || svg.dataset.bound) return;
     svg.dataset.bound = "1";
     let drawing = false;
@@ -904,17 +915,148 @@
       return x >= 0 && y >= 0 && x < 34 && y < 42 ? [x, y] : null;
     };
     const put = (e) => {
-      const c = cellAt(e), f = state.forge;
+      const c = cellAt(e), s = st();
       if (!c) return;
-      const cells = f.mirror ? [c, [33 - c[0], c[1]]] : [c];
-      cells.forEach(([x, y]) => { if (f.paint) f.px.set(`${x},${y}`, f.paint); else f.px.delete(`${x},${y}`); });
-      refreshForge();
+      const cells = getCells(s);
+      (s.mirror ? [c, [33 - c[0], c[1]]] : [c]).forEach(([x, y]) => { if (s.paint) cells.set(`${x},${y}`, s.paint); else cells.delete(`${x},${y}`); });
+      refresh();
     };
     svg.addEventListener("pointerdown", (e) => { drawing = true; svg.setPointerCapture(e.pointerId); put(e); e.preventDefault(); });
     svg.addEventListener("pointermove", (e) => { if (drawing) put(e); });
     const stop = () => { drawing = false; };
     svg.addEventListener("pointerup", stop);
     svg.addEventListener("pointercancel", stop);
+  }
+  function bindForge() {
+    bindPixelCanvas("forge-canvas", () => state.forge, (f) => f.px, refreshForge);
+    bindPixelCanvas("model-canvas", () => state.model, (m) => m[m.layer], refreshModel);
+  }
+  function gridLines() {
+    let grid = "";
+    for (let x = 1; x < 34; x++) grid += `<line x1="${x}" y1="0" x2="${x}" y2="42"/>`;
+    for (let y = 1; y < 42; y++) grid += `<line x1="0" y1="${y}" x2="34" y2="${y}"/>`;
+    return grid;
+  }
+  const cellsOf = (map) => [...map].map(([k, p]) => { const [x, y] = k.split(",").map(Number); return [x, y, p]; });
+
+  // ------------------------------------------------------------------ character modeler
+
+  const MODEL_KINDS = [["hair", "Hair style"], ["beard", "Beard"], ["race", "Race"]];
+  const MODEL_PAINTS = {
+    hair: [["h", "Hair"], ["l", "Light"], ["d", "Dark"], ["k", "Ink"], ["w", "White"], ["", "Eraser"]],
+    beard: [["h", "Beard"], ["l", "Light"], ["d", "Dark"], ["k", "Ink"], ["w", "White"], ["", "Eraser"]],
+    race: [["s", "Skin"], ["l", "Light"], ["d", "Dark"], ["a", "Accent"], ["k", "Ink"], ["w", "White"], ["", "Eraser"]],
+  };
+
+  function modelState() {
+    const list = state.payload.custom_looks || [];
+    const editing = list.find((c) => c.id === state.edit.look);
+    const m = state.model;
+    if (!m || (editing && m.id !== editing.id) || (!editing && m.id)) {
+      const d = (editing && editing.data) || {};
+      const kind = editing ? editing.kind : (m && !m.id ? m.kind : "hair");
+      state.model = {
+        id: editing ? editing.id : null, kind, name: editing ? editing.name : "",
+        front: new Map((d.front || []).map(([x, y, p]) => [`${x},${y}`, p])),
+        back: new Map((d.back || []).map(([x, y, p]) => [`${x},${y}`, p])),
+        skins: d.skins || ["#b8e0c8", "#8fc9a4", "#6aa882", "#4f8a66", "#356b4c"], accent: d.accent || "#f9a9c0",
+        short: !!d.short, noEars: !!d.noEars, layer: "front", paint: kind === "race" ? "s" : "h", mirror: true,
+      };
+    }
+    return state.model;
+  }
+  function modelDef(m) {
+    const d = { front: cellsOf(m.front), back: m.kind === "beard" ? [] : cellsOf(m.back), label: m.name || "Preview" };
+    if (m.kind === "race") Object.assign(d, { skins: m.skins, accent: m.accent, short: m.short, noEars: m.noEars });
+    return d;
+  }
+  // The bald, beardless hero the drawing goes on, in your hero's colors.
+  function modelBaseLook(m, extra) {
+    const mine = HH.normalizeLook(state.me.look, heroColor(state.me));
+    const look = { ...mine, race: "human", hairStyle: "bald", beardStyle: "none", ...(extra || {}) };
+    if (m.kind === "race") look.skin = m.skins[0];
+    return look;
+  }
+  function withPreview(m, fn) {
+    const bag = HH.customLooks[m.kind], had = bag["custom:preview"];
+    bag["custom:preview"] = modelDef(m);
+    try { return fn(); } finally { if (had) bag["custom:preview"] = had; else delete bag["custom:preview"]; }
+  }
+  function modelGhost(m) {
+    // Race previews include the race's height and ears but not its drawing.
+    if (m.kind !== "race") return HH.avatarSvg(modelBaseLook(m), { color: heroColor(state.me) });
+    const blank = { ...m, front: new Map(), back: new Map() };
+    return withPreview(blank, () => HH.avatarSvg(modelBaseLook(m, { race: "custom:preview" }), { color: heroColor(state.me) }));
+  }
+  function modelLayer(m, which) {
+    const pal = HH.lookPalette(m.kind, modelBaseLook(m), { accent: m.accent });
+    return cellsOf(m[which]).map(([x, y, p]) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${pal[p]}"/>`).join("");
+  }
+  function modelPreviews(m) {
+    const key = { hair: "hairStyle", beard: "beardStyle", race: "race" }[m.kind];
+    const mine = HH.normalizeLook(state.me.look, heroColor(state.me));
+    const looks = m.kind === "race"
+      ? [[{ body: "m", skin: m.skins[0] }, "Male"], [{ body: "f", skin: m.skins[Math.min(2, m.skins.length - 1)] }, "Female"], [{ body: "m", skin: m.skins[m.skins.length - 1], hairStyle: "long" }, "Long hair"]]
+      : [[{ body: "m", race: "human" }, "Human"], [{ body: "f", race: "halfling", hair: "#e9b82f", beard: "#e9b82f" }, "Halfling"], [{ body: "m", race: "elf", hair: "#3a3638", beard: "#3a3638" }, "Elf"]];
+    return withPreview(m, () => looks.map(([extra, label]) => {
+      const look = { ...mine, hairStyle: m.kind === "hair" ? "custom:preview" : mine.hairStyle, beardStyle: "none", ...extra, [key]: "custom:preview" };
+      if (m.kind === "beard") look.hairStyle = "short";
+      return `<figure>${HH.avatarSvg(look, { color: heroColor(state.me), label })}<figcaption>${esc(label)}</figcaption></figure>`;
+    }).join(""));
+  }
+  function refreshModel(full) {
+    const m = state.model;
+    if (full) { const g = document.getElementById("model-ghost"); if (g) g.innerHTML = modelGhost(m); }
+    const fr = document.getElementById("model-front"), bk = document.getElementById("model-back"), pv = document.getElementById("model-previews");
+    if (fr) { fr.innerHTML = modelLayer(m, "front"); fr.setAttribute("opacity", m.layer === "front" ? "1" : ".45"); }
+    if (bk) { bk.innerHTML = modelLayer(m, "back"); bk.setAttribute("opacity", m.layer === "back" ? "1" : ".45"); }
+    if (pv) pv.innerHTML = modelPreviews(m);
+  }
+
+  function gmModeler() {
+    if (!HH.avatarSvg) return "";
+    const list = state.payload.custom_looks || [];
+    const m = modelState();
+    const pal = HH.lookPalette(m.kind, modelBaseLook(m), { accent: m.accent });
+    const kindName = (k) => (MODEL_KINDS.find((x) => x[0] === k) || [0, k])[1];
+    const rows = list.length ? `<div class="item-grid">${list.map((c) => {
+      const key = { hair: "hairStyle", beard: "beardStyle", race: "race" }[c.kind];
+      const look = { ...HH.normalizeLook(state.me.look, heroColor(state.me)), [key]: c.key };
+      if (c.kind === "race") look.skin = c.data.skins[0];
+      return `<div class="item-tile"><div class="icon">${HH.avatarSvg(look, { color: heroColor(state.me), label: c.name })}</div>
+        <div class="nm">${esc(c.name)}</div><div class="rar">${esc(kindName(c.kind))}</div>
+        <div class="actions"><button class="small" data-act="edit" data-kind="look" data-id="${c.id}">Edit</button><button class="small danger" data-act="look-delete" data-id="${c.id}">Delete</button></div></div>`;
+    }).join("")}</div>` : `<p class="empty">Nothing modeled yet.</p>`;
+    return panel("Character modeler", PILLS[5], "~/gm/modeler.txt", `
+      <form class="form" data-form="look">
+        <h4>${m.id ? `Edit ${esc(kindName(m.kind).toLowerCase())}` : "Make a new look"}</h4>
+        <div class="form-row"><label>Make a</label><select name="kind" ${m.id ? "disabled" : ""}>${options(MODEL_KINDS, m.kind)}</select></div>
+        <div class="form-row"><label>Name</label><input name="name" required maxlength="30" value="${esc(m.name)}" placeholder="${m.kind === "race" ? "Lizardfolk" : m.kind === "beard" ? "Braided" : "Pigtails"}"></div>
+        ${m.kind === "race" ? `
+          <div class="form-row"><span class="field-label">Skins</span><div class="swatches">${m.skins.map((c, i) => `<input type="color" data-model-skin="${i}" value="${esc(c)}" aria-label="Skin ${i + 1}">`).join("")}</div></div>
+          <div class="form-row"><label>Accent</label><input type="color" name="accent" value="${esc(m.accent)}"></div>
+          <div class="form-row"><label>Build</label><label><input type="checkbox" name="short" ${m.short ? "checked" : ""}> Short, like halflings</label><label><input type="checkbox" name="noEars" ${m.noEars ? "checked" : ""}> Hide human ears</label></div>` : ""}
+        ${m.kind !== "beard" ? `<div class="form-row"><span class="field-label">Draw</span><div class="checks">
+          <label><input type="radio" name="layer" value="front" ${m.layer === "front" ? "checked" : ""}> In front</label>
+          <label><input type="radio" name="layer" value="back" ${m.layer === "back" ? "checked" : ""}> Behind the body (${m.kind === "race" ? "tails, wings" : "long hair"})</label></div></div>` : ""}
+        <div class="forge-tools">
+          ${MODEL_PAINTS[m.kind].map(([p, label]) => `<button type="button" class="small ${m.paint === p ? "primary" : ""}" data-act="model-paint" data-paint="${p}">${p ? `<i class="chip" style="background:${pal[p]}"></i>` : ""}${label}</button>`).join("")}
+          <label class="small-text"><input type="checkbox" data-model="mirror" ${m.mirror ? "checked" : ""}> Mirror left and right</label>
+          <button type="button" class="small ghost" data-act="model-clear">Clear</button>
+        </div>
+        <div class="forge">
+          <svg id="model-canvas" class="pixel-canvas" viewBox="0 0 34 42" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
+            <g id="model-back" opacity="${m.layer === "back" ? 1 : 0.45}">${modelLayer(m, "back")}</g>
+            <g id="model-ghost" opacity=".35">${modelGhost(m)}</g>
+            <g id="model-front" opacity="${m.layer === "front" ? 1 : 0.45}">${modelLayer(m, "front")}</g>
+            <g class="forge-grid">${gridLines()}</g>
+          </svg>
+          <div id="model-previews" class="forge-previews">${modelPreviews(m)}</div>
+        </div>
+        <p class="muted small-text">You draw on a bald hero. ${m.kind === "race" ? "Skin paint follows whichever skin a hero picks, so draw horns, snouts or big ears in Skin, Light and Dark." : `${m.kind === "beard" ? "Beard" : "Hair"} paint follows each hero's chosen ${m.kind === "beard" ? "beard" : "hair"} color.`} Drawings fit halflings and helmets hide modeled hair.</p>
+        <div class="actions"><button class="primary" type="submit">${m.id ? "Save" : "Add it"}</button>${m.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="look" data-id="">Cancel</button>` : ""}</div>
+      </form>
+      ${rows}`);
   }
 
   function gmRewards() {
@@ -1033,6 +1175,9 @@
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
     "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
     "forge-paint": (el) => { state.forge.paint = el.dataset.paint; el.parentElement.querySelectorAll("[data-act=forge-paint]").forEach((b) => b.classList.toggle("primary", b === el)); },
+    "model-paint": (el) => { state.model.paint = el.dataset.paint; el.parentElement.querySelectorAll("[data-act=model-paint]").forEach((b) => b.classList.toggle("primary", b === el)); },
+    "model-clear": () => { if (confirm("Clear this layer?")) { state.model[state.model.layer].clear(); refreshModel(); } },
+    "look-delete": (el) => confirm("Delete this look?") && act(() => api("POST", "/looks/delete", { id: +el.dataset.id }), "Deleted."),
     "forge-clear": () => { if (confirm("Clear the drawing?")) { state.forge.px.clear(); refreshForge(); } },
     "item-delete": (el) => confirm("Delete this item from the library?") && act(() => api("POST", "/items/delete", { id: +el.dataset.id }), "Item deleted."),
     "quest-delete": (el) => confirm("Delete this quest?") && act(() => api("POST", "/quest/delete", { quest_id: +el.dataset.id }), "Quest deleted."),
@@ -1080,6 +1225,11 @@
     item: (f, d) => act(() => api("POST", "/items", {
       id: state.forge.id, name: d.name, slot: d.slot, rarity: d.rarity, color: d.color, accent: d.accent, pixels: forgePixels(state.forge),
     }).then((r) => { state.edit.item = null; state.forge = null; return r; }), (r) => `${r ? r.name : "Gear"} forged. Pick it as a trophy, stock it in the armory or give it away.`),
+    look: (f, d) => act(() => {
+      const m = state.model;
+      return api("POST", "/looks", { id: m.id, kind: m.kind, name: d.name, data: modelDef(m) })
+        .then((r) => { state.edit.look = null; state.model = null; return r; });
+    }, (r) => `${r ? r.name : "Look"} added. Heroes can pick it in Settings.`),
     give: (f, d) => act(() => api("POST", "/items/give", { item_key: d.item_key, player_id: +d.player_id }), `Given to ${nameOf(+d.player_id)}.`),
     bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, reason: d.reason }), "Bonus given."),
     quest: (f, d) => act(() => api("POST", "/quest", {
@@ -1154,6 +1304,23 @@
     box.innerHTML = heroAvatar({ ...state.me, color: chosen ? chosen.value : state.me.color }, look);
   }
   root.addEventListener("input", (e) => {
+    const mf = e.target.closest('[data-form="look"]');
+    if (mf && state.model) {
+      const m = state.model, n = e.target.name;
+      if (n === "kind") { state.model = { ...m, kind: e.target.value, paint: e.target.value === "race" ? "s" : "h", layer: "front" }; render(); return; }
+      if (n === "name") m.name = e.target.value;
+      if (n === "layer") m.layer = e.target.value;
+      if (n === "accent") m.accent = e.target.value;
+      if (n === "short" || n === "noEars") m[n] = e.target.checked;
+      if (e.target.dataset.model === "mirror") m.mirror = e.target.checked;
+      if (e.target.dataset.modelSkin) m.skins[+e.target.dataset.modelSkin] = e.target.value;
+      if (["accent", "short", "noEars"].includes(n) || e.target.dataset.modelSkin) {
+        const pal = HH.lookPalette(m.kind, modelBaseLook(m), { accent: m.accent });
+        mf.querySelectorAll("[data-act=model-paint]").forEach((b) => { const i = b.querySelector(".chip"); if (i) i.style.background = pal[b.dataset.paint]; });
+      }
+      refreshModel(["short", "noEars"].includes(n) || !!e.target.dataset.modelSkin);
+      return;
+    }
     const ff = e.target.closest('[data-form="item"]');
     if (ff && state.forge) {
       const n = e.target.name, fs = state.forge;
@@ -1169,9 +1336,9 @@
     const f = e.target.closest('[data-form="character"]');
     if (!f) return;
     if (e.target.name === "race" && HH.AVATAR) {
-      const race = HH.AVATAR.RACES[e.target.value];
+      const race = allRaces()[e.target.value];
       const skin = f.querySelector('input[name="skin"]');
-      const all = Object.values(HH.AVATAR.RACES).flatMap((r) => r.skins);
+      const all = Object.values(allRaces()).flatMap((r) => r.skins);
       if (race && skin && (all.includes(skin.value) || !skin.value)) skin.value = race.skins[0];
       const wrap = f.querySelector(".skin-swatches");
       if (race && wrap) {
@@ -1201,6 +1368,7 @@
       const payload = await api("GET", "/payload");
       state.payload = payload;
       state.me = payload.me;
+      if (HH.setCustomLooks) HH.setCustomLooks(payload.custom_looks);
       const players = (payload.players || []).slice().sort((a, b) => (b.xp || 0) - (a.xp || 0));
       const habits = payload.habits || [];
       const now = new Date();

@@ -357,6 +357,15 @@ def _schema_sql() -> str:
             updated TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS custom_looks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            data TEXT NOT NULL,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS level_chests (
             player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
             level INTEGER NOT NULL,
@@ -707,7 +716,7 @@ def player_class(player: sqlite3.Row | dict, default: str = "Adventurer") -> str
 LOOK_CHOICES = {
     "race": {"human", "elf", "halfling", "catfolk"},
     "body": {"m", "f"},
-    "hairStyle": {"short", "long", "ponytail", "bun", "curly", "spiky", "mohawk"},
+    "hairStyle": {"short", "long", "ponytail", "bun", "curly", "spiky", "mohawk", "bald"},
     "beardStyle": {"none", "short", "full"},
     "outfit": {"tunic", "robe", "plate"},
 }
@@ -715,14 +724,24 @@ LOOK_COLORS = {"hair", "eyes", "beard", "skin", "c1", "c2"}
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
-def sanitize_look(look: dict) -> dict:
-    """Keep only known look keys with valid values."""
+LOOK_CUSTOM_KIND = {"race": "race", "hairStyle": "hair", "beardStyle": "beard"}
+
+
+def sanitize_look(look: dict, conn: sqlite3.Connection | None = None) -> dict:
+    """Keep only known look keys with valid values. Races, hair styles and
+    beards made in the character modeler are "custom:<id>"."""
     if not isinstance(look, dict):
         raise ValueError("look must be an object")
     clean = {}
     for key, value in look.items():
         if key in LOOK_CHOICES:
-            if value not in LOOK_CHOICES[key]:
+            custom_ok = (
+                conn is not None and key in LOOK_CUSTOM_KIND and isinstance(value, str)
+                and re.fullmatch(r"custom:\d+", value)
+                and conn.execute("SELECT 1 FROM custom_looks WHERE id=? AND kind=?",
+                                 (int(value.split(":")[1]), LOOK_CUSTOM_KIND[key])).fetchone()
+            )
+            if value not in LOOK_CHOICES[key] and not custom_ok:
                 raise ValueError(f"Unknown {key}: {value}")
             clean[key] = value
         elif key in LOOK_COLORS:
@@ -903,6 +922,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
         "goals": goals,
         "rewards": rewards,
         "armory": armory,
+        "custom_looks": [custom_look_dict(r) for r in conn.execute("SELECT * FROM custom_looks ORDER BY kind, name")],
         "custom_items": [custom_item_dict(r) for r in conn.execute("SELECT * FROM custom_items ORDER BY name")
                          if in_visible(r["party_id"])],
         "trophy_choices": [{"key": shape, "name": name, "slot": loot.TROPHY_SLOTS[shape]} for shape, name in TROPHY_CHOICES.items()],
@@ -1390,6 +1410,95 @@ def delete_custom_item(conn, data: dict, by_player) -> dict:
     conn.execute("DELETE FROM armory WHERE item_key=?", (key,))
     conn.execute("DELETE FROM custom_items WHERE id=?", (item_id,))
     return {"deleted": item_id}
+
+
+# ---------------------------------------------------------------------------
+# Character modeler: hair styles, beards and races drawn by a game master
+# ---------------------------------------------------------------------------
+# Drawn on a bald human (head top at row 7). "front" cells go over the head,
+# "back" cells (long hair, tails, wings) go behind the body.
+# Hair and beards paint with h (their color), l light, d dark, k ink, w white.
+# Races paint with s (skin), l light, d dark, a (the race's accent), k, w, and
+# carry their own skin swatches, whether they are short, and whether to hide
+# the usual human ears.
+
+LOOK_KINDS = {"hair": set("hldkw"), "beard": set("hldkw"), "race": set("sldakw")}
+
+
+def custom_look_dict(row) -> dict:
+    d = row_to_dict(row)
+    d["key"] = f"custom:{row['id']}"
+    d["data"] = json.loads(row["data"])
+    return d
+
+
+def _clean_layer(raw, paints: set) -> list:
+    if raw in (None, []):
+        return []
+    if not isinstance(raw, list) or len(raw) > FORGE_W * FORGE_H:
+        raise ValueError("Bad drawing")
+    seen = {}
+    for cell in raw:
+        if not (isinstance(cell, list) and len(cell) == 3):
+            raise ValueError("Bad pixel")
+        x, y, p = cell
+        if not (isinstance(x, int) and isinstance(y, int) and 0 <= x < FORGE_W and 0 <= y < FORGE_H and p in paints):
+            raise ValueError("Bad pixel")
+        seen[(x, y)] = p
+    return [[x, y, p] for (x, y), p in sorted(seen.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
+
+
+def save_custom_look(conn, data: dict, by_player) -> dict:
+    assert_gm_scope(conn, by_player, None)
+    kind = data.get("kind")
+    if kind not in LOOK_KINDS:
+        raise ValueError("Pick hair style, beard or race")
+    name = (data.get("name") or "").strip()[:30]
+    if not name:
+        raise ValueError("Give it a name")
+    raw = data.get("data") or {}
+    clean = {"front": _clean_layer(raw.get("front"), LOOK_KINDS[kind]),
+             "back": _clean_layer(raw.get("back"), LOOK_KINDS[kind]) if kind != "beard" else []}
+    if kind == "race":
+        skins = raw.get("skins") or []
+        if not (isinstance(skins, list) and 1 <= len(skins) <= 8 and all(isinstance(c, str) and HEX_COLOR.match(c) for c in skins)):
+            raise ValueError("A race needs 1 to 8 skin colors")
+        accent = raw.get("accent") or "#f9a9c0"
+        if not HEX_COLOR.match(accent):
+            raise ValueError("Accent must look like #a1b2c3")
+        clean.update({"skins": [c.lower() for c in skins], "accent": accent.lower(),
+                      "short": bool(raw.get("short")), "noEars": bool(raw.get("noEars"))})
+    elif not clean["front"] and not clean["back"]:
+        raise ValueError("Draw it first")
+    n = now_iso()
+    look_id = data.get("id")
+    if look_id:
+        look_id = int(look_id)
+        old = conn.execute("SELECT * FROM custom_looks WHERE id=?", (look_id,)).fetchone()
+        if not old:
+            raise ValueError("Not found")
+        if old["kind"] != kind:
+            raise ValueError("Can't change what kind it is")
+        conn.execute("UPDATE custom_looks SET name=?, data=?, updated=? WHERE id=?", (name, json.dumps(clean), n, look_id))
+    else:
+        look_id = conn.execute("INSERT INTO custom_looks (kind, name, data, created, updated) VALUES (?, ?, ?, ?, ?)",
+                               (kind, name, json.dumps(clean), n, n)).lastrowid
+    return custom_look_dict(conn.execute("SELECT * FROM custom_looks WHERE id=?", (look_id,)).fetchone())
+
+
+def delete_custom_look(conn, data: dict, by_player) -> dict:
+    assert_gm_scope(conn, by_player, None)
+    look_id = int(data["id"])
+    row = conn.execute("SELECT * FROM custom_looks WHERE id=?", (look_id,)).fetchone()
+    if not row:
+        raise ValueError("Not found")
+    key = f"custom:{look_id}"
+    for p in conn.execute("SELECT name, avatar FROM players"):
+        look = player_look(p)
+        if key in (look.get("race"), look.get("hairStyle"), look.get("beardStyle")):
+            raise ValueError(f"{p['name']} is using it, so it can't be deleted")
+    conn.execute("DELETE FROM custom_looks WHERE id=?", (look_id,))
+    return {"deleted": look_id}
 
 
 def item_for_key(conn, key: str | None) -> dict | None:
@@ -2935,7 +3044,7 @@ class Handler(SimpleHTTPRequestHandler):
             if cls is not None:
                 current_avatar["cls"] = (cls or "Adventurer")[:24]
             if look is not None:
-                current_avatar["look"] = {**(current_avatar.get("look") or {}), **sanitize_look(look)}
+                current_avatar["look"] = {**(current_avatar.get("look") or {}), **sanitize_look(look, conn)}
             updates.append("avatar=?")
             vals.append(json.dumps(current_avatar))
 
@@ -2979,6 +3088,12 @@ class Handler(SimpleHTTPRequestHandler):
             return delete_custom_item(conn, body, p)
         if path == "/api/items/give":
             return give_item(conn, body, p)
+
+        # Character modeler
+        if path == "/api/looks":
+            return save_custom_look(conn, body, p)
+        if path == "/api/looks/delete":
+            return delete_custom_look(conn, body, p)
 
         # Habits
         if path == "/api/habit":

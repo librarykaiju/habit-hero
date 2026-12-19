@@ -213,6 +213,55 @@ class TestServer(unittest.TestCase):
     def test_party_and_player_crud(self):
         self.make_family()
 
+    def test_character_modeler_hair_beard_and_race(self):
+        self.make_family()
+        status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        kid_token = login["token"]
+        pigtails = {"front": [[x, 6, "h"] for x in range(10, 24)], "back": [[6, 14, "h"], [27, 14, "d"]]}
+
+        # Only a game master can model, and drawings must stay on the grid.
+        status, body = self.request("POST", "/api/looks", {"kind": "hair", "name": "Pigtails", "data": pigtails}, token=kid_token)
+        self.assertEqual(status, 403, body)
+        for bad in ({"front": [[50, 1, "h"]]}, {"front": [[1, 1, "s"]]}, {"front": []}):
+            status, body = self.request("POST", "/api/looks", {"kind": "hair", "name": "X", "data": bad}, token=self.gm_token)
+            self.assertEqual(status, 400, (bad, body))
+        status, hair = self.request("POST", "/api/looks", {"kind": "hair", "name": "Pigtails", "data": pigtails}, token=self.gm_token)
+        self.assertEqual(status, 200, hair)
+        self.assertEqual(hair["key"], f"custom:{hair['id']}")
+        status, beard = self.request("POST", "/api/looks", {"kind": "beard", "name": "Braid", "data": {"front": [[16, 22, "h"]], "back": [[1, 1, "h"]]}}, token=self.gm_token)
+        self.assertEqual((status, beard["data"]["back"]), (200, []))
+
+        # A race needs skin colors; it can be short and hide human ears.
+        status, body = self.request("POST", "/api/looks", {"kind": "race", "name": "Lizardfolk", "data": {"front": [], "skins": []}}, token=self.gm_token)
+        self.assertEqual(status, 400, body)
+        status, race = self.request("POST", "/api/looks", {"kind": "race", "name": "Lizardfolk", "data": {
+            "front": [[16, 3, "s"], [17, 3, "a"]], "back": [[22, 33, "d"]], "skins": ["#6AA882", "#4f8a66"], "short": True, "noEars": True,
+        }}, token=self.gm_token)
+        self.assertEqual(status, 200, race)
+        self.assertEqual((race["data"]["skins"][0], race["data"]["short"]), ("#6aa882", True))
+
+        # Heroes can wear them; unknown or wrong-kind keys are refused.
+        status, saved = self.request("POST", "/api/character", {"look": {"race": race["key"], "hairStyle": hair["key"], "beardStyle": beard["key"]}}, token=kid_token)
+        self.assertEqual(status, 200, saved)
+        for bad in ({"race": hair["key"]}, {"hairStyle": "custom:999"}, {"hairStyle": "custom:abc"}):
+            status, err = self.request("POST", "/api/character", {"look": bad}, token=kid_token)
+            self.assertEqual(status, 400, (bad, err))
+        status, ok = self.request("POST", "/api/character", {"look": {"hairStyle": "bald"}}, token=self.gm_token)
+        self.assertEqual(status, 200, ok)
+        status, payload = self.request("GET", "/api/payload", token=kid_token)
+        self.assertEqual(len(payload["custom_looks"]), 3)
+        self.assertEqual(payload["me"]["look"]["race"], race["key"])
+
+        # Editing keeps the kind; a look in use can't be deleted.
+        status, body = self.request("POST", "/api/looks", {"id": hair["id"], "kind": "beard", "name": "P", "data": pigtails}, token=self.gm_token)
+        self.assertEqual(status, 400, body)
+        status, body = self.request("POST", "/api/looks/delete", {"id": race["id"]}, token=self.gm_token)
+        self.assertEqual(status, 400, body)
+        self.assertIn("Kid", body["error"])
+        self.request("POST", "/api/character", {"look": {"race": "elf", "hairStyle": "short", "beardStyle": "none"}}, token=kid_token)
+        status, body = self.request("POST", "/api/looks/delete", {"id": race["id"]}, token=self.gm_token)
+        self.assertEqual(status, 200, body)
+
     def test_gear_forge_trophy_armory_and_gift(self):
         self.make_family()
         status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})

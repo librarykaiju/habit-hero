@@ -21,7 +21,7 @@
     catfolk: { label: "Cat-folk", skins: ["#f2a65a", "#efe3cf", "#9e9e9e", "#b5835a", "#3a3638"] },
   };
   const BODIES = { m: "Male", f: "Female" };
-  const HAIR_STYLES = { short: "Short", long: "Long", ponytail: "Ponytail", bun: "Bun", curly: "Curly", spiky: "Spiky", mohawk: "Mohawk" };
+  const HAIR_STYLES = { short: "Short", long: "Long", ponytail: "Ponytail", bun: "Bun", curly: "Curly", spiky: "Spiky", mohawk: "Mohawk", bald: "Bald" };
   const BEARDS = { none: "None", short: "Short", full: "Full" };
   const OUTFITS = { tunic: "Tunic", robe: "Robe", plate: "Plate" };
   const DEFAULT_LOOK = {
@@ -31,7 +31,28 @@
   HH.AVATAR = { RACES, BODIES, HAIR_STYLES, BEARDS, OUTFITS, DEFAULT_LOOK };
 
   // Layers that keep their flat color (face details, muzzle, small trims).
-  const FLAT = new Set(["face", "muzzlex", "trimx", "stubblex", "forged"]);
+  const FLAT = new Set(["face", "muzzlex", "trimx", "stubblex", "forged", "modeled"]);
+
+  // Races, hair styles and beards drawn in the character modeler, keyed "custom:<id>".
+  // Each has front and back layers of [x, y, paint] cells drawn on a bald human.
+  const CUSTOM = { race: {}, hair: {}, beard: {} };
+  HH.setCustomLooks = function (list) {
+    CUSTOM.race = {}; CUSTOM.hair = {}; CUSTOM.beard = {};
+    (list || []).forEach((c) => { if (CUSTOM[c.kind]) CUSTOM[c.kind][c.key] = { ...c.data, label: c.name }; });
+  };
+  HH.customLooks = CUSTOM;
+  HH.lookPalette = (kind, look, def) => lookPalette(kind, normalizeLook(look), def || {});
+  function lookPalette(kind, look, def) {
+    if (kind === "race") {
+      const s = look.skin;
+      return { s, l: mix(s, "#ffffff", 0.3), d: mix(s, INK, 0.3), a: def.accent || "#f9a9c0", k: INK, w: PAPER };
+    }
+    const h = kind === "beard" ? (look.beard || look.hair) : look.hair;
+    return { h, l: mix(h, "#ffffff", 0.3), d: mix(h, INK, 0.3), k: INK, w: PAPER };
+  }
+  function paintModeled(g, cells, pal, dy, layer) {
+    (cells || []).forEach(([x, y, p]) => { if (pal[p]) g.set(x, y + dy, pal[p], layer || "modeled"); });
+  }
 
   // Forged gear: [x, y, paint] cells drawn on a human hero (head top at row 7).
   // Paint letters map to colors; trophies pass their material as the main color.
@@ -71,10 +92,10 @@
 
   function normalizeLook(look, heroColor) {
     const l = { ...DEFAULT_LOOK, ...(look || {}) };
-    if (!RACES[l.race]) l.race = "human";
+    if (!RACES[l.race] && !CUSTOM.race[l.race]) l.race = "human";
     if (!BODIES[l.body]) l.body = "m";
-    if (!HAIR_STYLES[l.hairStyle]) l.hairStyle = "short";
-    if (!BEARDS[l.beardStyle]) l.beardStyle = "none";
+    if (!HAIR_STYLES[l.hairStyle] && !CUSTOM.hair[l.hairStyle]) l.hairStyle = "short";
+    if (!BEARDS[l.beardStyle] && !CUSTOM.beard[l.beardStyle]) l.beardStyle = "none";
     if (!OUTFITS[l.outfit]) l.outfit = "tunic";
     if (!l.c1) l.c1 = heroColor || "#76f9af";
     return l;
@@ -102,7 +123,8 @@
     const gear = {}, forged = {};
     Object.entries(allGear || {}).forEach(([slot, it]) => { (it.forged ? forged : gear)[slot] = it; });
     const fem = look.body === "f";
-    const half = look.race === "halfling", elf = look.race === "elf", cat = look.race === "catfolk";
+    const cRace = CUSTOM.race[look.race], cHair = CUSTOM.hair[look.hairStyle], cBeard = CUSTOM.beard[look.beardStyle];
+    const half = look.race === "halfling" || !!(cRace && cRace.short), elf = look.race === "elf", cat = look.race === "catfolk";
     const skin = look.skin, hair = look.hair;
     const t = half ? 10 : 7;              // head top
     const hx0 = elf ? 10 : 9, hx1 = MIRROR(hx0); // head left and right
@@ -123,6 +145,9 @@
         g.rect(9 - k, y, MIRROR(9 - k), y, gear.back.color, "back");
       }
     }
+    const dy = t - 7; // modeled looks are drawn with the head top at row 7
+    if (cRace) paintModeled(g, cRace.back, lookPalette("race", look, cRace), dy, "tail");
+    if (cHair && !(gear.head && gear.head.shape === "helm")) paintModeled(g, cHair.back, lookPalette("hair", look, cHair), dy, "backhair");
     if (look.hairStyle === "long") {
       g.rect(hx0 - 1, t + 1, hx1 + 1, t + 19, hair, "backhair");
     }
@@ -226,7 +251,7 @@
       g.both(hx0 - 2, ey, hx0 - 1, ey + 2, skin, "ear");
       g.both(hx0 - 3, ey - 1, hx0 - 2, ey, skin, "ear");
       g.both(hx0 - 4, ey - 2, hx0 - 4, ey - 1, skin, "ear");
-    } else if (!cat) {
+    } else if (!cat && !(cRace && cRace.noEars)) {
       g.both(hx0 - 1, t + 8, hx0 - 1, t + 10, skin, "ear");
     }
 
@@ -261,12 +286,15 @@
       g.rect(hx0 + 5, t + 17, hx1 - 5, t + 17, beard, "beard");
       g.rect(14, t + 10, 19, t + 10, beard, "beard");
     }
+    if (cBeard) paintModeled(g, cBeard.front, lookPalette("beard", look, cBeard), dy);
     if (!cat) g.rect(16, t + 12, 17, t + 12, mix(skin, INK, 0.5), "face");
 
     // ---- hair
     const style = look.hairStyle;
     const helm = gear.head && gear.head.shape === "helm";
-    if (!helm && style === "mohawk") {
+    if (cHair || style === "bald") {
+      if (cHair && !helm) paintModeled(g, cHair.front, lookPalette("hair", look, cHair), dy);
+    } else if (!helm && style === "mohawk") {
       // Shaved sides with a hint of stubble, and a tall crest down the middle.
       const stubble = mix(skin, hair, 0.35);
       g.rect(hx0 + 2, t, hx1 - 2, t + 3, stubble, "stubblex");
@@ -326,6 +354,8 @@
       g.both(11, t - 2, 11, t - 1, inner, "ear");
       g.both(12, t - 1, 12, t - 1, inner, "ear");
     }
+    // Modeled race features (horns, snouts, big ears) sit over hair, under gear.
+    if (cRace) paintModeled(g, cRace.front, lookPalette("race", look, cRace), dy);
     // Forged gear goes on top of everything except the back piece.
     ["feet", "body", "gloves", "offhand", "weapon", "head"].forEach((slot) => { if (forged[slot]) paintForged(g, slot, forged[slot], t0); });
     return g;

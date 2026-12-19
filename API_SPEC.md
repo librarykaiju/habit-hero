@@ -131,3 +131,10 @@ key (`HABIT_HERO_SHARED_KEY`) with `X-Dashboard-Parent` and
 - `POST /api/items/give` `{item_key, player_id}` (game master). Gives a catalog or forged item.
 - Habits take `trophy_item`: empty for the stat's default, a built-in shape (`gloves`, `boots`, `broom`, `tome`, `circlet`, `cape`) or `custom:<id>`. A forged trophy keeps its drawing and takes its main color from the material (leather, iron, gold, crystal, flame).
 - The armory accepts `custom:<id>` keys. Inventory rows for forged items carry `pixels`, `color` and `accent`. The payload carries `custom_items` and `trophy_choices`.
+
+## Character modeler (hair styles, beards and races drawn by a game master)
+
+- `POST /api/looks` `{id?, kind, name, data}` (game master). `kind` is `hair`, `beard` or `race` and can't change on edit. `data` has `front` and `back` lists of `[x, y, paint]` cells on the 34x42 grid, drawn on a bald human (head top at row 7); `back` is painted behind the body and is dropped for beards. Hair and beards paint with `h` (the hero's hair or beard color), `l`, `d`, `k`, `w`. Races paint with `s` (the hero's skin), `l`, `d`, `a` (the race's accent), `k`, `w`, and add `skins` (1 to 8 colors), `accent`, `short` (halfling height) and `noEars`. Returns the look with `key` (`custom:<id>`).
+- `POST /api/looks/delete` `{id}` (game master). Refused while a hero uses it.
+- `POST /api/character` accepts `custom:<id>` for `race`, `hairStyle` and `beardStyle`, and `bald` for `hairStyle`. The payload carries `custom_looks`.
+- Quests with no one assigned are bounties: one-off, on the bounty board, claimed by the first to finish. Assigned quests show on those heroes' character sheets.

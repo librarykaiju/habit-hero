@@ -668,7 +668,7 @@ tr.put-away td:last-child { opacity: 1; }
 
 /* ---------- gear forge ---------- */
 .forge { display: grid; grid-template-columns: minmax(0, 1fr) 7rem; gap: 1rem; align-items: start; margin: .5rem 0; }
-#forge-canvas { width: 100%; max-width: 22rem; aspect-ratio: 34 / 42; border: var(--border); background: var(--panel); touch-action: none; cursor: crosshair; display: block; }
+#forge-canvas, #model-canvas { width: 100%; max-width: 22rem; aspect-ratio: 34 / 42; border: var(--border); background: var(--panel); touch-action: none; cursor: crosshair; display: block; }
 .forge-grid line { stroke: var(--ink); stroke-width: .03; opacity: .25; }
 .forge-previews { display: grid; gap: .5rem; }
 .forge-previews figure { margin: 0; border: 2px solid var(--ink); background: color-mix(in srgb, var(--hero) 25%, var(--panel)); padding: .2rem; text-align: center; }
