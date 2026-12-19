@@ -3,9 +3,13 @@ services:
     build: .
     container_name: habit-hero
     ports:
-      - "${HABIT_HERO_PORT:-8097}:8097"
+      - "8082:8097"
     volumes:
       - ./data:/app/data
+      - ./heroes.py:/app/heroes.py:ro
+      - ./import_dashboard.py:/app/import_dashboard.py:ro
+      - ./dashboard_compat.py:/app/dashboard_compat.py:ro
+      - ./static:/app/static:ro
     env_file:
       - .env
     environment:

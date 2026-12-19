@@ -1,0 +1,142 @@
+import json
+import os
+import shutil
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from urllib.error import HTTPError
+
+import heroes
+
+
+class TestDashboardCompat(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.port = 8198
+        cls.data_dir = tempfile.mkdtemp(prefix="habithero_dash_")
+        cls.saved_port = heroes.PORT
+        cls.saved_data_dir = heroes.DATA_DIR
+        cls.saved_db_path = heroes.DB_PATH
+        cls.saved_shared_key = heroes.SHARED_KEY
+        os.environ["HABIT_HERO_PORT"] = str(cls.port)
+        os.environ["HABIT_HERO_DATA_DIR"] = cls.data_dir
+        os.environ["HABIT_HERO_SHARED_KEY"] = "dashboard-secret"
+        heroes.PORT = cls.port
+        heroes.DATA_DIR = cls.data_dir
+        heroes.DB_PATH = os.path.join(cls.data_dir, "habithero.db")
+        heroes.SHARED_KEY = "dashboard-secret"
+        heroes.init_db()
+        cls.server = heroes.ThreadingHTTPServer(("", cls.port), heroes.Handler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        for _ in range(50):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/", timeout=0.1)
+                break
+            except Exception:
+                time.sleep(0.05)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=2)
+        heroes.PORT = cls.saved_port
+        heroes.DATA_DIR = cls.saved_data_dir
+        heroes.DB_PATH = cls.saved_db_path
+        heroes.SHARED_KEY = cls.saved_shared_key
+        shutil.rmtree(cls.data_dir, ignore_errors=True)
+
+    def setUp(self):
+        with heroes._db_lock, heroes._conn() as conn:
+            for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests", "rewards", "armory", "sessions", "gm_parties", "login_fails", "players", "parties", "settings"]:
+                try:
+                    conn.execute(f"DELETE FROM {table}")
+                except Exception:
+                    pass
+            heroes._init_schema(conn)
+
+    def url(self, path):
+        return f"http://127.0.0.1:{self.port}{path}"
+
+    def request(self, method, path, body=None, token=None, shared_key=None, parent=False, expect_json=True):
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(self.url(path), data=data, method=method)
+        req.add_header("Content-Type", "application/json")
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
+        if shared_key:
+            req.add_header("Authorization", f"Bearer {shared_key}")
+            if parent:
+                req.add_header("X-Dashboard-Parent", "true")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                raw = resp.read().decode("utf-8")
+                return resp.status, json.loads(raw) if expect_json else raw
+        except HTTPError as e:
+            body = e.read().decode("utf-8")
+            try:
+                return e.code, json.loads(body)
+            except Exception:
+                return e.code, {"raw": body}
+
+    def bootstrap(self, name="Mom", password="secret"):
+        status, body = self.request("POST", "/api/players", {
+            "name": name, "is_kid": False, "password": password, "party_id": None,
+        })
+        self.assertEqual(status, 200, body)
+        return body["token"]
+
+    def test_shared_key_get_rpg_requires_gm(self):
+        # No players yet; shared key should not authenticate.
+        status, body = self.request("GET", "/api/rpg", shared_key="dashboard-secret")
+        self.assertEqual(status, 403, body)
+
+    def test_shared_key_get_rpg(self):
+        self.bootstrap("Mom", "secret")
+        status, body = self.request("GET", "/api/rpg", shared_key="dashboard-secret")
+        self.assertEqual(status, 200, body)
+        self.assertIn("chars", body)
+        self.assertIn("quests", body)
+        self.assertEqual(body["on"], True)
+
+    def test_dashboard_quest_done_and_undo(self):
+        token = self.bootstrap("Mom", "secret")
+        status, party = self.request("POST", "/api/parties", {"name": "Family"}, token=token)
+        self.assertEqual(status, 200, party)
+        status, quest = self.request("POST", "/api/quest", {
+            "title": "Take out trash", "diff": "easy", "party_id": party["id"],
+            "assigned_to": ["Linc"],
+        }, token=token)
+        self.assertEqual(status, 200, quest)
+        # Need a Linc player for the dashboard op.
+        status, linc = self.request("POST", "/api/players", {
+            "name": "Linc", "is_kid": True, "pin": "1234", "party_id": party["id"], "color": "#e22400",
+        }, token=token)
+        self.assertEqual(status, 200, linc)
+
+        # Dashboard-style quest done (parent unlocked)
+        status, body = self.request("POST", "/api/rpg", {
+            "op": "quest_done", "id": quest["id"], "person": "Linc", "by": "Mom",
+        }, shared_key="dashboard-secret", parent=True)
+        self.assertEqual(status, 200, body)
+        linc_char = next(c for c in body["chars"] if c["name"] == "Linc")
+        self.assertGreater(linc_char["xp"], 0)
+
+        # Find the done entry in the log
+        done_entry = next((e for e in body["log"] if e.get("kind") == "quest"), None)
+        self.assertIsNotNone(done_entry)
+
+        # Dashboard-style undo
+        status, body = self.request("POST", "/api/rpg", {
+            "op": "quest_undo", "id": done_entry["id"], "by": "Mom",
+        }, shared_key="dashboard-secret", parent=True)
+        self.assertEqual(status, 200, body)
+        linc_char = next(c for c in body["chars"] if c["name"] == "Linc")
+        self.assertEqual(linc_char["xp"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

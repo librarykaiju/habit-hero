@@ -24,6 +24,9 @@ PORT = int(os.environ.get("HABIT_HERO_PORT", "8097"))
 DATA_DIR = os.environ.get("HABIT_HERO_DATA_DIR", os.path.join(os.path.dirname(__file__), "data"))
 DB_PATH = os.path.join(DATA_DIR, "habithero.db")
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+SHARED_KEY = os.environ.get("HABIT_HERO_SHARED_KEY", "")
+if not SHARED_KEY:
+    SHARED_KEY = os.environ.get("HABIT_HERO_DASHBOARD_KEY", "")
 
 # ---------------------------------------------------------------------------
 # Game rules
@@ -1408,13 +1411,47 @@ class Handler(SimpleHTTPRequestHandler):
             raise PermissionError("Authentication required")
         return p
 
+    def _dashboard_auth(self) -> tuple[sqlite3.Row, bool] | None:
+        """If the request carries the shared key, return (first GM player, parent_flag).
+        Otherwise return None so normal session auth is used."""
+        if not SHARED_KEY:
+            return None
+        auth = self.headers.get("Authorization", "")
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else None
+        if not token:
+            token = self.headers.get("X-Habit-Hero-Key", "")
+        if not token:
+            token = self.headers.get("X-Dashboard-Key", "")
+        if not token:
+            return None
+        if not hmac.compare_digest(SHARED_KEY, token):
+            return None
+        parent = self.headers.get("X-Dashboard-Parent", "").lower() in ("1", "true", "yes")
+        actor_name = self.headers.get("X-Dashboard-Actor", "").strip()
+        with _db_lock, _conn() as conn:
+            if actor_name:
+                actor = conn.execute(
+                    "SELECT * FROM players WHERE name=? COLLATE NOCASE", (actor_name,)
+                ).fetchone()
+                if actor and actor["is_gm"]:
+                    return (actor, parent)
+            gm = conn.execute("SELECT * FROM players WHERE is_gm=1 ORDER BY id LIMIT 1").fetchone()
+            if gm is None:
+                return None
+            return (gm, parent)
+
     def do_GET(self):
         path = self.path.split("?")[0]
         try:
+            dash = self._dashboard_auth()
             if path == "/api/rpg":
-                p = self._require_player()
                 with _db_lock, _conn() as conn:
-                    self._ok(rpg_payload(conn, p))
+                    if dash:
+                        from dashboard_compat import dashboard_rpg_payload
+                        self._ok(dashboard_rpg_payload(conn, dash[0]))
+                    else:
+                        p = self._require_player()
+                        self._ok(rpg_payload(conn, p))
                 return
             if path == "/api/payload":
                 p = self._require_player()
@@ -1466,12 +1503,26 @@ class Handler(SimpleHTTPRequestHandler):
                 return
 
             # Bootstrap: first player can be created without auth and becomes GM.
+            # We also log them in immediately and return a token, so the frontend first-run
+            # flow never hits the lockout check on a just-created account.
             with _db_lock, _conn() as conn:
                 first_player_count = conn.execute("SELECT COUNT(*) AS c FROM players").fetchone()["c"]
             if path == "/api/players" and first_player_count == 0:
                 with _db_lock, _conn() as conn:
                     result = save_player(conn, body, {"id": None, "is_gm": 1, "is_kid": 0, "name": "setup"})
-                    self._ok(result)
+                    clear_fails(conn, result["name"])
+                    token = create_session(conn, result["id"], body.get("device"))
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Set-Cookie", f"habithero_token={token}; Path=/; HttpOnly; SameSite=Lax")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({
+                        "token": token,
+                        "player_id": result["id"],
+                        "is_gm": bool(result["is_gm"]),
+                        "parties": [],
+                        "player": result,
+                    }).encode("utf-8"))
                 return
 
             p = self._require_player()
@@ -1543,7 +1594,36 @@ class Handler(SimpleHTTPRequestHandler):
         self._ok({"logged_out": True})
 
     def _handle_rpg_post(self, body: dict):
-        """Dashboard compatibility: route legacy op values."""
+        """Dashboard compatibility: route legacy op values.
+
+        Two modes:
+        - Dashboard proxy sends the shared key. We translate the dashboard payload
+          to Habit Hero internals, dispatch, and return a dashboard-shaped payload.
+        - Native Habit Hero client sends a session token and uses Habit Hero field
+          names directly; we keep the existing behavior.
+        """
+        dash = self._dashboard_auth()
+        if dash:
+            from dashboard_compat import translate_dashboard_op, dashboard_rpg_payload, dashboard_party_for_kiosk
+            gm_player, parent = dash
+            op = body.get("op")
+            with _db_lock, _conn() as conn:
+                if op == "party_for_kiosk":
+                    self._ok(dashboard_party_for_kiosk(conn, gm_player))
+                    return
+                internal_op, internal_body, actor, target_name, gm_override = translate_dashboard_op(
+                    conn, op, body, parent
+                )
+                # Parent-unlocked dashboard actions act as GM, using the dashboard's
+                # named actor when we can map it, otherwise the fallback GM.
+                effective = actor if (not gm_override or actor["is_gm"]) else gm_player
+                if gm_override and not effective["is_gm"]:
+                    effective = gm_player
+                result = self._dispatch_api(conn, internal_op, internal_body, effective)
+                self._ok(dashboard_rpg_payload(conn, effective))
+            return
+
+        # Native Habit Hero mode
         p = self._require_player()
         op = body.get("op")
         with _db_lock, _conn() as conn:
@@ -1635,6 +1715,8 @@ class Handler(SimpleHTTPRequestHandler):
             return save_player(conn, body, p)
         if path == "/api/parties":
             return save_party(conn, body, p)
+        if path == "/api/character":
+            return self._save_character(conn, body, p)
 
         # Quests
         if path == "/api/quest":
