@@ -6,13 +6,1725 @@ management, backlog, GM actions, dashboard compatibility layer.
 
 Run: python heroes.py
 """
+
+import hashlib
+import hmac
+import json
 import os
-import sys
+import secrets
+import sqlite3
+import threading
+import time
+import traceback
+from datetime import date, datetime, timedelta, timezone
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 PORT = int(os.environ.get("HABIT_HERO_PORT", "8097"))
 DATA_DIR = os.environ.get("HABIT_HERO_DATA_DIR", os.path.join(os.path.dirname(__file__), "data"))
 DB_PATH = os.path.join(DATA_DIR, "habithero.db")
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+
+# ---------------------------------------------------------------------------
+# Game rules
+# ---------------------------------------------------------------------------
+
+STATS = ("STR", "CON", "DEX", "INT", "WIS", "CHA")
+STAT_NAMES = {
+    "STR": "Fitness",
+    "CON": "Healthy habits",
+    "DEX": "Chores",
+    "INT": "Reading and learning",
+    "WIS": "Self-care",
+    "CHA": "Kindness and helping",
+}
+DIFFS = {
+    "easy": (10, 2),
+    "medium": (25, 5),
+    "hard": (50, 10),
+    "epic": (100, 20),
+}
+GOAL_SIZES = {
+    "small": (50, 10),
+    "big": (150, 30),
+    "huge": (300, 60),
+    "legendary": (600, 120),
+}
+HABIT_KID = (5, 0)
+HABIT_PARENT = (5, 1)
+
+# Fitness rules
+FIT_MINUTES_PER_XP = 3
+FIT_XP_DAILY_CAP = 60
+FIT_DEFAULT_TARGET = 150
+FIT_WEEKLY_BONUS_XP = 50
+FIT_WEEKLY_BONUS_GOLD = 10
+
+# Default backlog window in days
+DEFAULT_BACKLOG_DAYS = 14
+
+
+def level_of(xp: int) -> int:
+    """Return current level for xp; level L starts at 50*L*(L-1)."""
+    if xp <= 0:
+        return 1
+    lo, hi = 1, 1
+    while 50 * hi * (hi - 1) <= xp:
+        hi *= 2
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if 50 * mid * (mid - 1) <= xp:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def stat_score(xp: int) -> int:
+    """min(30, 10 + floor(sqrt(xp/25)))."""
+    import math
+
+    return min(30, 10 + int(math.isqrt(xp // 25)))
+
+
+def stat_mod(score: int) -> int:
+    return (score - 10) // 2
+
+
+def diff_xp_gold(diff: str) -> tuple[int, int]:
+    return DIFFS.get(diff, DIFFS["easy"])
+
+
+def goal_xp_gold(size: str) -> tuple[int, int]:
+    return GOAL_SIZES.get(size, GOAL_SIZES["small"])
+
+
+def week_start(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+# ---------------------------------------------------------------------------
+# Password / PIN hashing
+# ---------------------------------------------------------------------------
+
+SALT_LEN = 32
+ITERATIONS = 100_000
+
+
+def _hash_secret(secret: str, salt: bytes | None = None) -> str:
+    if salt is None:
+        salt = secrets.token_bytes(SALT_LEN)
+    dk = hashlib.pbkdf2_hmac("sha256", secret.encode("utf-8"), salt, ITERATIONS)
+    return salt.hex() + ":" + dk.hex()
+
+
+def _verify_secret(secret: str, stored: str) -> bool:
+    try:
+        salt_hex, dk_hex = stored.split(":", 1)
+        salt = bytes.fromhex(salt_hex)
+        expected = _hash_secret(secret, salt)
+        return hmac.compare_digest(stored, expected)
+    except Exception:
+        return False
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Database
+# ---------------------------------------------------------------------------
+
+_db_lock = threading.RLock()
+
+
+def _conn():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def _schema_sql() -> str:
+    return """
+        CREATE TABLE IF NOT EXISTS parties (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS players (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            party_id INTEGER REFERENCES parties(id) ON DELETE SET NULL,
+            color TEXT,
+            avatar TEXT,
+            is_gm INTEGER NOT NULL DEFAULT 0,
+            is_kid INTEGER NOT NULL DEFAULT 1,
+            xp INTEGER NOT NULL DEFAULT 0,
+            gold INTEGER NOT NULL DEFAULT 0,
+            pin_hash TEXT,
+            password_hash TEXT,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS gm_parties (
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            party_id INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+            created TEXT NOT NULL,
+            PRIMARY KEY (player_id, party_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            device TEXT,
+            last_seen TEXT NOT NULL,
+            created TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS login_fails (
+            name TEXT PRIMARY KEY,
+            fails INTEGER NOT NULL DEFAULT 0,
+            last_fail TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS quests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            diff TEXT NOT NULL DEFAULT 'easy',
+            xp INTEGER,
+            gold INTEGER,
+            stats TEXT,
+            repeats INTEGER NOT NULL DEFAULT 1,
+            party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
+            assigned_to TEXT NOT NULL,
+            due TEXT,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS habits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            stat TEXT NOT NULL,
+            week_aim INTEGER NOT NULL DEFAULT 7,
+            party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
+            assigned_to TEXT NOT NULL,
+            trophy_enabled INTEGER NOT NULL DEFAULT 1,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS goals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            size TEXT NOT NULL DEFAULT 'small',
+            stat TEXT NOT NULL,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            progress INTEGER NOT NULL DEFAULT 0,
+            proposed INTEGER NOT NULL DEFAULT 0,
+            status TEXT DEFAULT 'active',
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS rewards (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            price INTEGER NOT NULL,
+            party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS armory (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            price INTEGER NOT NULL,
+            party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            ref_id INTEGER,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            party_id INTEGER REFERENCES parties(id) ON DELETE SET NULL,
+            xp INTEGER NOT NULL DEFAULT 0,
+            gold INTEGER NOT NULL DEFAULT 0,
+            amount INTEGER,
+            note TEXT,
+            log_date TEXT NOT NULL,
+            by TEXT,
+            pending INTEGER NOT NULL DEFAULT 0,
+            undone INTEGER NOT NULL DEFAULT 0,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS approvals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ledger_id INTEGER NOT NULL REFERENCES ledger(id) ON DELETE CASCADE,
+            requested_by INTEGER REFERENCES players(id) ON DELETE SET NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS fitness_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            minutes INTEGER NOT NULL,
+            log_date TEXT NOT NULL,
+            ledger_id INTEGER REFERENCES ledger(id) ON DELETE SET NULL,
+            by TEXT,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS fitness_targets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            target INTEGER NOT NULL,
+            week TEXT NOT NULL,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL,
+            UNIQUE(player_id, week)
+        );
+    """
+
+
+def _init_schema(conn: sqlite3.Connection):
+    conn.executescript(_schema_sql())
+    conn.execute(
+        "INSERT OR IGNORE INTO settings (key, value, updated) VALUES (?, ?, ?)",
+        ("backlog_days", str(DEFAULT_BACKLOG_DAYS), now_iso()),
+    )
+
+
+def init_db():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with _db_lock, _conn() as conn:
+        _init_schema(conn)
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# Settings helpers
+# ---------------------------------------------------------------------------
+
+
+def get_setting(conn: sqlite3.Connection, key: str, default: str) -> str:
+    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def get_int_setting(conn: sqlite3.Connection, key: str, default: int) -> int:
+    try:
+        return int(get_setting(conn, key, str(default)))
+    except Exception:
+        return default
+
+
+# ---------------------------------------------------------------------------
+# Auth helpers
+# ---------------------------------------------------------------------------
+
+
+def is_locked(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute("SELECT fails, last_fail FROM login_fails WHERE name=?", (name,)).fetchone()
+    if not row:
+        return False
+    if row["fails"] < 5:
+        return False
+    last = datetime.fromisoformat(row["last_fail"])
+    return datetime.now(timezone.utc).replace(tzinfo=None) - last < timedelta(minutes=10)
+
+
+def record_fail(conn: sqlite3.Connection, name: str):
+    conn.execute(
+        """INSERT INTO login_fails (name, fails, last_fail)
+           VALUES (?, 1, ?)
+           ON CONFLICT(name) DO UPDATE SET fails=fails+1, last_fail=?""",
+        (name, now_iso(), now_iso()),
+    )
+
+
+def clear_fails(conn: sqlite3.Connection, name: str):
+    conn.execute("DELETE FROM login_fails WHERE name=?", (name,))
+
+
+def create_session(conn: sqlite3.Connection, player_id: int, device: str | None) -> str:
+    token = secrets.token_urlsafe(32)
+    conn.execute(
+        "INSERT INTO sessions (token_hash, player_id, device, last_seen, created) VALUES (?, ?, ?, ?, ?)",
+        (_hash_token(token), player_id, device, now_iso(), now_iso()),
+    )
+    return token
+
+
+def load_session_player(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row | None:
+    if not token:
+        return None
+    row = conn.execute(
+        """SELECT p.*, s.token_hash, s.last_seen FROM sessions s
+           JOIN players p ON p.id=s.player_id
+           WHERE s.token_hash=?""",
+        (_hash_token(token),),
+    ).fetchone()
+    if row:
+        conn.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now_iso(), _hash_token(token)))
+    return row
+
+
+def auth_for_request(handler: SimpleHTTPRequestHandler) -> sqlite3.Row | None:
+    token = None
+    # Prefer Authorization header
+    auth = handler.headers.get("Authorization", "")
+    if auth.lower().startswith("bearer "):
+        token = auth[7:].strip()
+    # Fallback cookie
+    if not token:
+        cookie = handler.headers.get("Cookie", "")
+        for part in cookie.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "habithero_token":
+                token = v
+                break
+    # Fallback query string (for dashboard shared-key compat later)
+    if not token:
+        qs = parse_qs(urlparse(handler.path).query)
+        vals = qs.get("token")
+        if vals:
+            token = vals[0]
+    if not token:
+        return None
+    with _db_lock, _conn() as conn:
+        return load_session_player(conn, token)
+
+
+# ---------------------------------------------------------------------------
+# GM / party scoping helpers
+# ---------------------------------------------------------------------------
+
+
+def player_party_ids(conn: sqlite3.Connection, player_id: int) -> set[int]:
+    rows = conn.execute("SELECT party_id FROM players WHERE id=?", (player_id,)).fetchall()
+    return {r["party_id"] for r in rows if r["party_id"]}
+
+
+def gm_party_ids(conn: sqlite3.Connection, player_id: int) -> set[int]:
+    rows = conn.execute("SELECT party_id FROM gm_parties WHERE player_id=?", (player_id,)).fetchall()
+    return {r["party_id"] for r in rows}
+
+
+def visible_party_ids(conn: sqlite3.Connection, player: sqlite3.Row) -> set[int]:
+    if player["is_gm"]:
+        return gm_party_ids(conn, player["id"])
+    return player_party_ids(conn, player["id"])
+
+
+def is_gm_for(conn: sqlite3.Connection, gm_id: int, party_id: int | None) -> bool:
+    player = conn.execute("SELECT is_gm FROM players WHERE id=?", (gm_id,)).fetchone()
+    if not player:
+        return False
+    if not player["is_gm"]:
+        return False
+    gms = gm_party_ids(conn, gm_id)
+    # GM without party assignments can act globally until assigned (bootstrap)
+    if not gms:
+        return True
+    if party_id is None:
+        return True
+    return party_id in gms
+
+
+def assert_gm_scope(conn: sqlite3.Connection, player: sqlite3.Row, party_id: int | None = None):
+    if not player["is_gm"]:
+        raise PermissionError("GM role required")
+    if not is_gm_for(conn, player["id"], party_id):
+        raise PermissionError("GM is not assigned to this party")
+
+
+def player_visible(conn: sqlite3.Connection, viewer: sqlite3.Row, target_id: int) -> bool:
+    if viewer["id"] == target_id:
+        return True
+    target = conn.execute("SELECT party_id FROM players WHERE id=?", (target_id,)).fetchone()
+    if not target:
+        return False
+    visible = visible_party_ids(conn, viewer)
+    return target["party_id"] in visible
+
+
+# ---------------------------------------------------------------------------
+# JSON helpers
+# ---------------------------------------------------------------------------
+
+
+class JSONEncoder(json.JSONEncoder):
+    def default(self, o):
+        if isinstance(o, sqlite3.Row):
+            return dict(o)
+        if isinstance(o, date):
+            return o.isoformat()
+        if isinstance(o, datetime):
+            return o.isoformat()
+        return super().default(o)
+
+
+# ---------------------------------------------------------------------------
+# RPG payload
+# ---------------------------------------------------------------------------
+
+
+def row_to_dict(row: sqlite3.Row) -> dict:
+    return dict(row)
+
+
+def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
+    """Everything the dashboard and front-end need."""
+    visible = visible_party_ids(conn, player)
+
+    players = []
+    for p in conn.execute("SELECT * FROM players ORDER BY name"):
+        if p["id"] == player["id"] or p["party_id"] in visible:
+            d = row_to_dict(p)
+            d["level"] = level_of(d.get("xp", 0))
+            d["stats"] = {s: 0 for s in STATS}
+            players.append(d)
+
+    parties = [row_to_dict(r) for r in conn.execute("SELECT * FROM parties ORDER BY name")]
+
+    def in_visible(party_id):
+        return party_id is None or party_id in visible
+
+    quests = [row_to_dict(r) for r in conn.execute("SELECT * FROM quests ORDER BY title") if in_visible(r["party_id"])]
+    habits = [row_to_dict(r) for r in conn.execute("SELECT * FROM habits ORDER BY title") if in_visible(r["party_id"])]
+    goals = [row_to_dict(r) for r in conn.execute("SELECT * FROM goals ORDER BY title")]
+    rewards = [row_to_dict(r) for r in conn.execute("SELECT * FROM rewards ORDER BY title") if in_visible(r["party_id"])]
+    armory = [row_to_dict(r) for r in conn.execute("SELECT * FROM armory ORDER BY title") if in_visible(r["party_id"])]
+
+    # ledger: recent 200 entries the viewer is allowed to see
+    ledger = []
+    for r in conn.execute(
+        "SELECT * FROM ledger ORDER BY created DESC LIMIT 200"
+    ):
+        owner = conn.execute("SELECT party_id FROM players WHERE id=?", (r["player_id"],)).fetchone()
+        if owner and owner["party_id"] in visible:
+            ledger.append(row_to_dict(r))
+
+    pending = []
+    if player["is_gm"]:
+        for a in conn.execute(
+            """SELECT a.*, l.kind, l.ref_id, l.player_id, l.log_date, l.note
+               FROM approvals a JOIN ledger l ON l.id=a.ledger_id
+               WHERE a.status='pending' ORDER BY a.created"""
+        ):
+            owner = conn.execute("SELECT party_id FROM players WHERE id=?", (a["player_id"],)).fetchone()
+            if owner and owner["party_id"] in visible:
+                pending.append(row_to_dict(a))
+
+    settings = {r["key"]: r["value"] for r in conn.execute("SELECT * FROM settings")}
+
+    return {
+        "players": players,
+        "parties": parties,
+        "quests": quests,
+        "habits": habits,
+        "goals": goals,
+        "rewards": rewards,
+        "armory": armory,
+        "ledger": ledger,
+        "pending": pending,
+        "inventory": [],
+        "pets": [],
+        "trophies": [],
+        "settings": settings,
+        "me": row_to_dict(player),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Ledger helpers
+# ---------------------------------------------------------------------------
+
+
+def add_ledger(
+    conn: sqlite3.Connection,
+    kind: str,
+    ref_id: int | None,
+    player_id: int,
+    party_id: int | None,
+    xp: int,
+    gold: int,
+    log_date: date,
+    by: str | None,
+    pending: bool = False,
+    amount: int | None = None,
+    note: str | None = None,
+) -> int:
+    cur = conn.execute(
+        """INSERT INTO ledger
+           (kind, ref_id, player_id, party_id, xp, gold, amount, note, log_date, by, pending, undone, created, updated)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+        (
+            kind,
+            ref_id,
+            player_id,
+            party_id,
+            xp,
+            gold,
+            amount,
+            note,
+            log_date.isoformat(),
+            by,
+            1 if pending else 0,
+            now_iso(),
+            now_iso(),
+        ),
+    )
+    lid = cur.lastrowid
+    if pending:
+        conn.execute(
+            "INSERT INTO approvals (ledger_id, requested_by, status, created, updated) VALUES (?, ?, 'pending', ?, ?)",
+            (lid, player_id, now_iso(), now_iso()),
+        )
+    else:
+        _apply_xp_gold(conn, player_id, xp, gold)
+    return lid
+
+
+def _apply_xp_gold(conn: sqlite3.Connection, player_id: int, xp: int, gold: int):
+    conn.execute(
+        "UPDATE players SET xp=COALESCE(xp,0)+?, gold=COALESCE(gold,0)+?, updated=? WHERE id=?",
+        (xp, gold, now_iso(), player_id),
+    )
+
+
+def _deduct_xp_gold(conn: sqlite3.Connection, player_id: int, xp: int, gold: int):
+    conn.execute(
+        "UPDATE players SET xp=MAX(0, COALESCE(xp,0)-?), gold=MAX(0, COALESCE(gold,0)-?), updated=? WHERE id=?",
+        (xp, gold, now_iso(), player_id),
+    )
+
+
+def approve_ledger(conn: sqlite3.Connection, ledger_id: int, by: str | None):
+    row = conn.execute(
+        "SELECT * FROM ledger WHERE id=? AND pending=1 AND undone=0", (ledger_id,)
+    ).fetchone()
+    if not row:
+        raise ValueError("Pending entry not found")
+    conn.execute("UPDATE ledger SET pending=0, updated=? WHERE id=?", (now_iso(), ledger_id))
+    conn.execute("UPDATE approvals SET status='approved', updated=? WHERE ledger_id=?", (now_iso(), ledger_id))
+    _apply_xp_gold(conn, row["player_id"], row["xp"], row["gold"])
+
+
+def reject_ledger(conn: sqlite3.Connection, ledger_id: int):
+    row = conn.execute("SELECT * FROM ledger WHERE id=? AND pending=1", (ledger_id,)).fetchone()
+    if not row:
+        raise ValueError("Pending entry not found")
+    conn.execute("UPDATE approvals SET status='rejected', updated=? WHERE ledger_id=?", (now_iso(), ledger_id))
+    conn.execute("UPDATE ledger SET pending=0, undone=1, updated=? WHERE id=?", (now_iso(), ledger_id))
+
+
+def undo_ledger(conn: sqlite3.Connection, ledger_id: int, actor_is_gm: bool = True) -> dict:
+    row = conn.execute(
+        "SELECT * FROM ledger WHERE id=? AND undone=0 AND pending=0", (ledger_id,)
+    ).fetchone()
+    if not row:
+        raise ValueError("Entry not found or already undone")
+    # Non-GM can only undo their own recent entries (same calendar day)
+    if not actor_is_gm:
+        if row["log_date"] != date.today().isoformat():
+            raise PermissionError("Can only undo today's entries")
+    # Refund/deduct
+    _deduct_xp_gold(conn, row["player_id"], row["xp"], row["gold"])
+    conn.execute("UPDATE ledger SET undone=1, updated=? WHERE id=?", (now_iso(), ledger_id))
+    # Update dependent tables
+    if row["kind"] == "fit":
+        conn.execute("DELETE FROM fitness_log WHERE ledger_id=?", (ledger_id,))
+    return row_to_dict(row)
+
+
+# ---------------------------------------------------------------------------
+# Backlog helpers
+# ---------------------------------------------------------------------------
+
+
+def backlog_window(conn: sqlite3.Connection) -> date:
+    days = get_int_setting(conn, "backlog_days", DEFAULT_BACKLOG_DAYS)
+    return date.today() - timedelta(days=max(0, days))
+
+
+def validate_backlog_date(conn: sqlite3.Connection, d: date, allow_future: bool = False) -> date:
+    today = date.today()
+    if not allow_future and d > today:
+        raise ValueError("Cannot log future dates")
+    earliest = backlog_window(conn)
+    if d < earliest:
+        raise ValueError(f"Backlog only allowed back to {earliest.isoformat()}")
+    return d
+
+
+def entry_needs_approval(
+    conn: sqlite3.Connection,
+    actor: sqlite3.Row,
+    player_id: int,
+) -> bool:
+    """Kid entries go to approval queue if setting enabled."""
+    if actor["is_gm"]:
+        return False
+    target = conn.execute("SELECT is_kid FROM players WHERE id=?", (player_id,)).fetchone()
+    if target and not target["is_kid"]:
+        return False
+    # If actor is a kid logging themselves or another kid, it needs approval
+    return actor["is_kid"] or (target and target["is_kid"])
+
+
+# ---------------------------------------------------------------------------
+# Count helpers for daily/weekly rules
+# ---------------------------------------------------------------------------
+
+
+def count_done_on_date(conn: sqlite3.Connection, ref_id: int, player_id: int, kind: str, d: date) -> int:
+    row = conn.execute(
+        """SELECT COUNT(*) AS c FROM ledger
+           WHERE ref_id=? AND player_id=? AND kind=?
+           AND log_date=? AND undone=0 AND pending=0""",
+        (ref_id, player_id, kind, d.isoformat()),
+    ).fetchone()
+    return row["c"]
+
+
+def count_done_this_week(conn: sqlite3.Connection, ref_id: int, player_id: int, kind: str, d: date) -> int:
+    start = week_start(d)
+    rows = conn.execute(
+        """SELECT log_date FROM ledger
+           WHERE ref_id=? AND player_id=? AND kind=?
+           AND log_date>=? AND log_date<=? AND undone=0 AND pending=0""",
+        (ref_id, player_id, kind, start.isoformat(), d.isoformat()),
+    ).fetchall()
+    return len({r["log_date"] for r in rows})
+
+
+def fitness_week_minutes(conn: sqlite3.Connection, player_id: int, d: date) -> int:
+    start = week_start(d)
+    rows = conn.execute(
+        """SELECT COALESCE(SUM(l.amount),0) AS total FROM ledger l
+           JOIN fitness_log f ON f.ledger_id=l.id
+           WHERE l.player_id=? AND l.kind='fit' AND l.undone=0 AND l.pending=0
+           AND l.log_date>=? AND l.log_date<=?""",
+        (player_id, start.isoformat(), d.isoformat()),
+    ).fetchall()
+    return rows[0]["total"] or 0
+
+
+def fitness_day_minutes(conn: sqlite3.Connection, player_id: int, d: date) -> int:
+    rows = conn.execute(
+        """SELECT COALESCE(SUM(l.amount),0) AS total FROM ledger l
+           JOIN fitness_log f ON f.ledger_id=l.id
+           WHERE l.player_id=? AND l.kind='fit' AND l.undone=0 AND l.pending=0
+           AND l.log_date=?""",
+        (player_id, d.isoformat()),
+    ).fetchall()
+    return rows[0]["total"] or 0
+
+
+# ---------------------------------------------------------------------------
+# Quest ops
+# ---------------------------------------------------------------------------
+
+
+def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    title = (data.get("title") or "").strip()
+    if not title:
+        raise ValueError("Quest title required")
+    diff = data.get("diff", "easy")
+    if diff not in DIFFS:
+        raise ValueError(f"Invalid difficulty: {diff}")
+    xp, gold = diff_xp_gold(diff)
+    if "xp" in data:
+        xp = int(data["xp"])
+    if "gold" in data:
+        gold = int(data["gold"])
+    stats = json.dumps(data.get("stats") or [])
+    repeats = int(data.get("repeats", 1))
+    party_id = data.get("party_id")
+    if party_id is not None:
+        party_id = int(party_id)
+        assert_gm_scope(conn, by_player, party_id)
+    assigned = data.get("assigned_to") or []
+    due = data.get("due")
+    quest_id = data.get("id")
+    n = now_iso()
+    if quest_id:
+        quest_id = int(quest_id)
+        existing = conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone()
+        if not existing:
+            raise ValueError("Quest not found")
+        if existing["party_id"] != party_id:
+            assert_gm_scope(conn, by_player, existing["party_id"])
+        conn.execute(
+            """UPDATE quests SET title=?, diff=?, xp=?, gold=?, stats=?,
+               repeats=?, party_id=?, assigned_to=?, due=?, updated=?
+               WHERE id=?""",
+            (title, diff, xp, gold, stats, repeats, party_id, json.dumps(assigned), due, n, quest_id),
+        )
+    else:
+        cur = conn.execute(
+            """INSERT INTO quests (title, diff, xp, gold, stats, repeats, party_id, assigned_to, due, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, diff, xp, gold, stats, repeats, party_id, json.dumps(assigned), due, n, n),
+        )
+        quest_id = cur.lastrowid
+    return row_to_dict(conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
+
+
+def do_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    quest_id = int(data["quest_id"])
+    player_id = int(data["player_id"])
+    quest = conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone()
+    if not quest:
+        raise ValueError("Quest not found")
+    if not player_visible(conn, by_player, player_id):
+        raise PermissionError("Not allowed to log for this player")
+    d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
+
+    done_this_week = count_done_this_week(conn, quest_id, player_id, "quest", d)
+    if done_this_week >= quest["repeats"]:
+        raise ValueError("Weekly repeats already completed")
+
+    pending = entry_needs_approval(conn, by_player, player_id)
+    lid = add_ledger(
+        conn,
+        "quest",
+        quest_id,
+        player_id,
+        quest["party_id"],
+        quest["xp"],
+        quest["gold"],
+        d,
+        by_player["name"],
+        pending=pending,
+        note=quest["title"],
+    )
+    return {"ledger_id": lid, "pending": pending}
+
+
+def undo_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    done_id = int(data["done_id"])
+    row = conn.execute(
+        "SELECT * FROM ledger WHERE id=? AND kind='quest'", (done_id,)
+    ).fetchone()
+    if not row:
+        raise ValueError("Entry not found")
+    if not player_visible(conn, by_player, row["player_id"]):
+        raise PermissionError("Not allowed to undo this entry")
+    return undo_ledger(conn, done_id, actor_is_gm=bool(by_player["is_gm"]))
+
+
+def delete_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    quest_id = int(data["quest_id"])
+    quest = conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone()
+    if not quest:
+        raise ValueError("Quest not found")
+    assert_gm_scope(conn, by_player, quest["party_id"])
+    conn.execute("DELETE FROM quests WHERE id=?", (quest_id,))
+    return {"deleted": quest_id}
+
+
+# ---------------------------------------------------------------------------
+# Habit ops
+# ---------------------------------------------------------------------------
+
+
+def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    title = (data.get("title") or "").strip()
+    if not title:
+        raise ValueError("Habit title required")
+    stat = data.get("stat", "STR")
+    if stat not in STATS:
+        raise ValueError(f"Invalid stat: {stat}")
+    week_aim = int(data.get("week_aim", 7))
+    party_id = data.get("party_id")
+    if party_id is not None:
+        party_id = int(party_id)
+        assert_gm_scope(conn, by_player, party_id)
+    assigned = data.get("assigned_to") or []
+    trophy_enabled = 1 if data.get("trophy_enabled", True) else 0
+    habit_id = data.get("id")
+    n = now_iso()
+    if habit_id:
+        habit_id = int(habit_id)
+        existing = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
+        if not existing:
+            raise ValueError("Habit not found")
+        if existing["party_id"] != party_id:
+            assert_gm_scope(conn, by_player, existing["party_id"])
+        conn.execute(
+            """UPDATE habits SET title=?, stat=?, week_aim=?, party_id=?,
+               assigned_to=?, trophy_enabled=?, updated=? WHERE id=?""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, n, habit_id),
+        )
+    else:
+        cur = conn.execute(
+            """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, n, n),
+        )
+        habit_id = cur.lastrowid
+    return row_to_dict(conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone())
+
+
+def tick_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    habit_id = int(data["habit_id"])
+    player_id = int(data["player_id"])
+    habit = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
+    if not habit:
+        raise ValueError("Habit not found")
+    if not player_visible(conn, by_player, player_id):
+        raise PermissionError("Not allowed to log for this player")
+    d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
+
+    if count_done_on_date(conn, habit_id, player_id, "habit", d) > 0:
+        raise ValueError("Habit already ticked for this date")
+
+    # Payout: parent/GM-made gives 1 gold, kid-made gives 0 gold. In Phase 1
+    # we can't easily know who authored the habit, so default to parent payout
+    # when a GM logs it, otherwise kid payout for self logs.
+    xp, base_gold = HABIT_PARENT if by_player["is_gm"] else HABIT_KID
+    pending = entry_needs_approval(conn, by_player, player_id)
+    lid = add_ledger(
+        conn,
+        "habit",
+        habit_id,
+        player_id,
+        habit["party_id"],
+        xp,
+        base_gold,
+        d,
+        by_player["name"],
+        pending=pending,
+        note=habit["title"],
+    )
+    return {"ledger_id": lid, "pending": pending}
+
+
+def delete_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    habit_id = int(data["habit_id"])
+    habit = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
+    if not habit:
+        raise ValueError("Habit not found")
+    assert_gm_scope(conn, by_player, habit["party_id"])
+    conn.execute("DELETE FROM habits WHERE id=?", (habit_id,))
+    return {"deleted": habit_id}
+
+
+# ---------------------------------------------------------------------------
+# Goal ops
+# ---------------------------------------------------------------------------
+
+
+def save_goal(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    title = (data.get("title") or "").strip()
+    if not title:
+        raise ValueError("Goal title required")
+    size = data.get("size", "small")
+    if size not in GOAL_SIZES:
+        raise ValueError(f"Invalid goal size: {size}")
+    stat = data.get("stat", "STR")
+    if stat not in STATS:
+        raise ValueError(f"Invalid stat: {stat}")
+    player_id = int(data.get("player_id"))
+    if not player_visible(conn, by_player, player_id):
+        raise PermissionError("Not allowed to set goal for this player")
+    goal_id = data.get("id")
+    n = now_iso()
+    if goal_id:
+        goal_id = int(goal_id)
+        existing = conn.execute("SELECT * FROM goals WHERE id=?", (goal_id,)).fetchone()
+        if not existing:
+            raise ValueError("Goal not found")
+        conn.execute(
+            """UPDATE goals SET title=?, size=?, stat=?, player_id=?, updated=? WHERE id=?""",
+            (title, size, stat, player_id, n, goal_id),
+        )
+    else:
+        proposed = 1 if by_player["is_kid"] else 0
+        cur = conn.execute(
+            """INSERT INTO goals (title, size, stat, player_id, progress, proposed, status, created, updated)
+               VALUES (?, ?, ?, ?, 0, ?, 'active', ?, ?)""",
+            (title, size, stat, player_id, proposed, n, n),
+        )
+        goal_id = cur.lastrowid
+    return row_to_dict(conn.execute("SELECT * FROM goals WHERE id=?", (goal_id,)).fetchone())
+
+
+def progress_goal(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    goal_id = int(data["goal_id"])
+    amount = int(data.get("amount", 1))
+    goal = conn.execute("SELECT * FROM goals WHERE id=?", (goal_id,)).fetchone()
+    if not goal:
+        raise ValueError("Goal not found")
+    if not player_visible(conn, by_player, goal["player_id"]):
+        raise PermissionError("Not allowed to progress this goal")
+    xp, gold = goal_xp_gold(goal["size"])
+    # Full completion pays full reward once; partial progress is logged but no payout yet
+    progress = min(goal["progress"] + amount, 1)  # binary progress in phase 1
+    status = "completed" if progress >= 1 else goal["status"]
+    conn.execute(
+        "UPDATE goals SET progress=?, status=?, updated=? WHERE id=?",
+        (progress, status, now_iso(), goal_id),
+    )
+    d = date.today()
+    if progress >= 1:
+        pending = entry_needs_approval(conn, by_player, goal["player_id"])
+        lid = add_ledger(
+            conn,
+            "goal",
+            goal_id,
+            goal["player_id"],
+            None,
+            xp,
+            gold,
+            d,
+            by_player["name"],
+            pending=pending,
+            note=goal["title"],
+        )
+        return {"ledger_id": lid, "pending": pending}
+    return {"progress": progress}
+
+
+def resolve_goal(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row, approved: bool) -> dict:
+    goal_id = int(data["goal_id"])
+    goal = conn.execute("SELECT * FROM goals WHERE id=?", (goal_id,)).fetchone()
+    if not goal:
+        raise ValueError("Goal not found")
+    assert_gm_scope(conn, by_player)
+    if not approved:
+        conn.execute("UPDATE goals SET status='declined', proposed=0, updated=? WHERE id=?", (now_iso(), goal_id))
+    else:
+        conn.execute("UPDATE goals SET proposed=0, status='active', updated=? WHERE id=?", (now_iso(), goal_id))
+    return {"goal_id": goal_id, "approved": approved}
+
+
+def delete_goal(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    goal_id = int(data["goal_id"])
+    goal = conn.execute("SELECT * FROM goals WHERE id=?", (goal_id,)).fetchone()
+    if not goal:
+        raise ValueError("Goal not found")
+    if by_player["id"] != goal["player_id"]:
+        assert_gm_scope(conn, by_player)
+    conn.execute("DELETE FROM goals WHERE id=?", (goal_id,))
+    return {"deleted": goal_id}
+
+
+# ---------------------------------------------------------------------------
+# Fitness ops
+# ---------------------------------------------------------------------------
+
+
+def log_fitness(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    player_id = int(data["player_id"])
+    minutes = int(data["minutes"])
+    if minutes <= 0:
+        raise ValueError("Minutes must be positive")
+    if not player_visible(conn, by_player, player_id):
+        raise PermissionError("Not allowed to log for this player")
+    d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
+
+    # 1 XP per 3 active minutes, daily cap 60 XP
+    today_minutes = fitness_day_minutes(conn, player_id, d)
+    remaining = max(0, FIT_XP_DAILY_CAP * FIT_MINUTES_PER_XP - today_minutes)
+    credit = min(minutes, remaining)
+    xp = credit // FIT_MINUTES_PER_XP
+    gold = 0
+
+    week_start_d = week_start(d)
+    target_row = conn.execute(
+        "SELECT target FROM fitness_targets WHERE player_id=? AND week=?",
+        (player_id, week_start_d.isoformat()),
+    ).fetchone()
+    target = target_row["target"] if target_row else FIT_DEFAULT_TARGET
+
+    before = fitness_week_minutes(conn, player_id, d)
+    after = before + credit
+    bonus_paid = False
+    if before < target and after >= target:
+        xp += FIT_WEEKLY_BONUS_XP
+        gold += FIT_WEEKLY_BONUS_GOLD
+        bonus_paid = True
+
+    pending = entry_needs_approval(conn, by_player, player_id)
+    lid = add_ledger(
+        conn,
+        "fit",
+        None,
+        player_id,
+        None,
+        xp,
+        gold,
+        d,
+        by_player["name"],
+        pending=pending,
+        amount=credit,
+        note=f"{minutes} min fitness" + (" + weekly bonus" if bonus_paid else ""),
+    )
+    conn.execute(
+        """INSERT INTO fitness_log (player_id, minutes, log_date, ledger_id, by, created, updated)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (player_id, minutes, d.isoformat(), lid, by_player["name"], now_iso(), now_iso()),
+    )
+    return {"ledger_id": lid, "pending": pending, "bonus": bonus_paid, "credited_minutes": credit}
+
+
+def undo_fitness(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    done_id = int(data["done_id"])
+    row = conn.execute(
+        "SELECT * FROM ledger WHERE id=? AND kind='fit'", (done_id,)
+    ).fetchone()
+    if not row:
+        raise ValueError("Entry not found")
+    if not player_visible(conn, by_player, row["player_id"]):
+        raise PermissionError("Not allowed to undo this entry")
+    return undo_ledger(conn, done_id, actor_is_gm=bool(by_player["is_gm"]))
+
+
+def set_fitness_target(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    player_id = int(data["player_id"])
+    target = int(data["target"])
+    if target <= 0:
+        raise ValueError("Target must be positive")
+    if not player_visible(conn, by_player, player_id):
+        raise PermissionError("Not allowed to set target for this player")
+    week = week_start(date.today()).isoformat()
+    conn.execute(
+        """INSERT INTO fitness_targets (player_id, target, week, created, updated)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(player_id, week) DO UPDATE SET target=?, updated=?""",
+        (player_id, target, week, now_iso(), now_iso(), target, now_iso()),
+    )
+    return {"player_id": player_id, "target": target, "week": week}
+
+
+# ---------------------------------------------------------------------------
+# Reward / armory ops
+# ---------------------------------------------------------------------------
+
+
+def save_reward(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row, table: str) -> dict:
+    title = (data.get("title") or "").strip()
+    if not title:
+        raise ValueError("Title required")
+    price = int(data.get("price", 0))
+    if price < 0:
+        raise ValueError("Price cannot be negative")
+    party_id = data.get("party_id")
+    if party_id is not None:
+        party_id = int(party_id)
+        assert_gm_scope(conn, by_player, party_id)
+    item_id = data.get("id")
+    n = now_iso()
+    if item_id:
+        item_id = int(item_id)
+        existing = conn.execute(f"SELECT * FROM {table} WHERE id=?", (item_id,)).fetchone()
+        if not existing:
+            raise ValueError("Item not found")
+        if existing["party_id"] != party_id:
+            assert_gm_scope(conn, by_player, existing["party_id"])
+        conn.execute(
+            f"UPDATE {table} SET title=?, price=?, party_id=?, updated=? WHERE id=?",
+            (title, price, party_id, n, item_id),
+        )
+    else:
+        cur = conn.execute(
+            f"INSERT INTO {table} (title, price, party_id, created, updated) VALUES (?, ?, ?, ?, ?)",
+            (title, price, party_id, n, n),
+        )
+        item_id = cur.lastrowid
+    return row_to_dict(conn.execute(f"SELECT * FROM {table} WHERE id=?", (item_id,)).fetchone())
+
+
+def delete_reward(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row, table: str) -> dict:
+    item_id = int(data.get("id") or data.get("reward_id"))
+    existing = conn.execute(f"SELECT * FROM {table} WHERE id=?", (item_id,)).fetchone()
+    if not existing:
+        raise ValueError("Item not found")
+    assert_gm_scope(conn, by_player, existing["party_id"])
+    conn.execute(f"DELETE FROM {table} WHERE id=?", (item_id,))
+    return {"deleted": item_id}
+
+
+def redeem_reward(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    reward_id = int(data["reward_id"])
+    player_id = int(data["player_id"])
+    reward = conn.execute("SELECT * FROM rewards WHERE id=?", (reward_id,)).fetchone()
+    if not reward:
+        raise ValueError("Reward not found")
+    if not player_visible(conn, by_player, player_id):
+        raise PermissionError("Not allowed to redeem for this player")
+    player = conn.execute("SELECT * FROM players WHERE id=?", (player_id,)).fetchone()
+    if player["gold"] < reward["price"]:
+        raise ValueError("Not enough gold")
+    pending = entry_needs_approval(conn, by_player, player_id)
+    lid = add_ledger(
+        conn,
+        "reward",
+        reward_id,
+        player_id,
+        reward["party_id"],
+        0,
+        -reward["price"],
+        date.today(),
+        by_player["name"],
+        pending=pending,
+        note=reward["title"],
+    )
+    return {"ledger_id": lid, "pending": pending}
+
+
+def resolve_redeem(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row, approved: bool) -> dict:
+    ledger_id = int(data.get("ledger_id") or data.get("done_id"))
+    assert_gm_scope(conn, by_player)
+    row = conn.execute(
+        "SELECT * FROM ledger WHERE id=? AND kind='reward' AND pending=1", (ledger_id,)
+    ).fetchone()
+    if not row:
+        raise ValueError("Pending redeem not found")
+    if approved:
+        approve_ledger(conn, ledger_id, by_player["name"])
+    else:
+        reject_ledger(conn, ledger_id)
+    return {"ledger_id": ledger_id, "approved": approved}
+
+
+# ---------------------------------------------------------------------------
+# GM actions
+# ---------------------------------------------------------------------------
+
+
+def approve_pending(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    ledger_id = int(data.get("ledger_id"))
+    assert_gm_scope(conn, by_player)
+    approve_ledger(conn, ledger_id, by_player["name"])
+    return {"ledger_id": ledger_id, "approved": True}
+
+
+def reject_pending(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    ledger_id = int(data.get("ledger_id"))
+    assert_gm_scope(conn, by_player)
+    reject_ledger(conn, ledger_id)
+    return {"ledger_id": ledger_id, "rejected": True}
+
+
+def give_bonus(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    player_id = int(data["player_id"])
+    xp = int(data.get("xp", 0))
+    gold = int(data.get("gold", 0))
+    reason = data.get("reason", "bonus")
+    if not player_visible(conn, by_player, player_id):
+        raise PermissionError("Not allowed to bonus this player")
+    assert_gm_scope(conn, by_player)
+    lid = add_ledger(
+        conn,
+        "bonus",
+        None,
+        player_id,
+        None,
+        xp,
+        gold,
+        date.today(),
+        by_player["name"],
+        pending=False,
+        note=reason,
+    )
+    return {"ledger_id": lid}
+
+
+def gm_undo(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    done_id = int(data["done_id"])
+    assert_gm_scope(conn, by_player)
+    return undo_ledger(conn, done_id, actor_is_gm=True)
+
+
+# ---------------------------------------------------------------------------
+# Player / party ops
+# ---------------------------------------------------------------------------
+
+
+def save_party(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    assert_gm_scope(conn, by_player)
+    name = (data.get("name") or "").strip()
+    if not name:
+        raise ValueError("Party name required")
+    n = now_iso()
+    try:
+        cur = conn.execute(
+            "INSERT INTO parties (name, created, updated) VALUES (?, ?, ?)",
+            (name, n, n),
+        )
+    except sqlite3.IntegrityError:
+        raise ValueError("Party name already exists")
+    party_id = cur.lastrowid
+    # Auto-assign creating GM to this party
+    conn.execute(
+        "INSERT OR IGNORE INTO gm_parties (player_id, party_id, created) VALUES (?, ?, ?)",
+        (by_player["id"], party_id, n),
+    )
+    return row_to_dict(conn.execute("SELECT * FROM parties WHERE id=?", (party_id,)).fetchone())
+
+
+def save_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    total = conn.execute("SELECT COUNT(*) AS c FROM players").fetchone()["c"]
+    if total > 0:
+        assert_gm_scope(conn, by_player)
+    name = (data.get("name") or "").strip()
+    if not name:
+        raise ValueError("Player name required")
+    party_id = data.get("party_id")
+    if party_id is not None:
+        party_id = int(party_id)
+        assert_gm_scope(conn, by_player, party_id)
+    is_kid = 1 if data.get("is_kid", True) else 0
+    color = data.get("color")
+    pin = data.get("pin")
+    password = data.get("password")
+    pin_hash = _hash_secret(pin) if pin else None
+    password_hash = _hash_secret(password) if password else None
+    n = now_iso()
+
+    if total == 0:
+        is_gm = 1  # first player is auto GM
+    else:
+        is_gm = 1 if data.get("is_gm") else 0
+
+    cur = conn.execute(
+        """INSERT INTO players
+           (name, party_id, color, is_gm, is_kid, xp, gold, pin_hash, password_hash, created, updated)
+           VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)""",
+        (name, party_id, color, is_gm, is_kid, pin_hash, password_hash, n, n),
+    )
+    player_id = cur.lastrowid
+    if is_gm and party_id:
+        conn.execute(
+            "INSERT OR IGNORE INTO gm_parties (player_id, party_id, created) VALUES (?, ?, ?)",
+            (player_id, party_id, n),
+        )
+    return row_to_dict(conn.execute("SELECT * FROM players WHERE id=?", (player_id,)).fetchone())
+
+
+def list_players(conn: sqlite3.Connection, player: sqlite3.Row) -> list[dict]:
+    visible = visible_party_ids(conn, player)
+    out = []
+    for p in conn.execute("SELECT * FROM players ORDER BY name"):
+        if p["id"] == player["id"] or p["party_id"] in visible:
+            out.append(row_to_dict(p))
+    return out
+
+
+def list_parties(conn: sqlite3.Connection, player: sqlite3.Row) -> list[dict]:
+    if player["is_gm"]:
+        visible = gm_party_ids(conn, player["id"])
+        if not visible:
+            return [row_to_dict(r) for r in conn.execute("SELECT * FROM parties ORDER BY name")]
+        return [row_to_dict(r) for r in conn.execute("SELECT * FROM parties WHERE id IN ({}) ORDER BY name".format(",".join(map(str, visible)) or "NULL"))]
+    return []
+
+
+# ---------------------------------------------------------------------------
+# Parse helpers
+# ---------------------------------------------------------------------------
+
+
+def parse_date(value: str | date) -> date:
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(value)
+
+
+def read_body(handler: SimpleHTTPRequestHandler) -> dict:
+    length = int(handler.headers.get("Content-Length", 0))
+    if length == 0:
+        return {}
+    raw = handler.rfile.read(length)
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except Exception as e:
+        raise ValueError(f"Invalid JSON body: {e}")
+
+
+# ---------------------------------------------------------------------------
+# HTTP handler
+# ---------------------------------------------------------------------------
+
+
+class Handler(SimpleHTTPRequestHandler):
+    directory = STATIC_DIR
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=STATIC_DIR, **kwargs)
+
+    def log_message(self, fmt, *args):
+        # short request log line
+        print(f"{self.command} {self.path} {args[1]}")
+
+    def log_error(self, fmt, *args):
+        traceback.print_exc()
+
+    def _send(self, status: int, body: dict):
+        data = json.dumps(body, cls=JSONEncoder).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _ok(self, body: dict | None = None):
+        self._send(200, body if body is not None else {})
+
+    def _err(self, status: int, message: str):
+        self._send(status, {"error": message})
+
+    def _require_player(self) -> sqlite3.Row:
+        p = auth_for_request(self)
+        if not p:
+            raise PermissionError("Authentication required")
+        return p
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        try:
+            if path == "/api/rpg":
+                p = self._require_player()
+                with _db_lock, _conn() as conn:
+                    self._ok(rpg_payload(conn, p))
+                return
+            if path == "/api/payload":
+                p = self._require_player()
+                with _db_lock, _conn() as conn:
+                    self._ok(rpg_payload(conn, p))
+                return
+            if path == "/api/me":
+                p = self._require_player()
+                self._ok(row_to_dict(p))
+                return
+            if path == "/api/players":
+                p = self._require_player()
+                with _db_lock, _conn() as conn:
+                    self._ok({"players": list_players(conn, p)})
+                return
+            if path == "/api/parties":
+                p = self._require_player()
+                with _db_lock, _conn() as conn:
+                    self._ok({"parties": list_parties(conn, p)})
+                return
+            # static files for unmatched paths
+            self.path = "/index.html" if path == "/" else path
+            super().do_GET()
+        except PermissionError as e:
+            self._err(403, str(e))
+        except ValueError as e:
+            self._err(400, str(e))
+        except Exception as e:
+            print("ERROR", self.command, self.path, e)
+            traceback.print_exc()
+            self._err(500, "Server error")
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        try:
+            body = read_body(self)
+
+            # Auth endpoints (no session required)
+            if path == "/api/login":
+                self._handle_login(body)
+                return
+            if path == "/api/logout":
+                self._handle_logout()
+                return
+
+            # Dashboard compatibility layer
+            if path == "/api/rpg":
+                self._handle_rpg_post(body)
+                return
+
+            # Bootstrap: first player can be created without auth and becomes GM.
+            with _db_lock, _conn() as conn:
+                first_player_count = conn.execute("SELECT COUNT(*) AS c FROM players").fetchone()["c"]
+            if path == "/api/players" and first_player_count == 0:
+                with _db_lock, _conn() as conn:
+                    result = save_player(conn, body, {"id": None, "is_gm": 1, "is_kid": 0, "name": "setup"})
+                    self._ok(result)
+                return
+
+            p = self._require_player()
+
+            with _db_lock, _conn() as conn:
+                result = self._dispatch_api(conn, path, body, p)
+                self._ok(result)
+
+        except PermissionError as e:
+            self._err(403, str(e))
+        except ValueError as e:
+            self._err(400, str(e))
+        except Exception as e:
+            print("ERROR", self.command, self.path, e)
+            traceback.print_exc()
+            self._err(500, "Server error")
+
+    def _handle_login(self, body: dict):
+        name = (body.get("name") or "").strip()
+        device = body.get("device")
+        with _db_lock, _conn() as conn:
+            if is_locked(conn, name):
+                self._err(429, "Too many failed attempts. Try again in 10 minutes.")
+                return
+            player = conn.execute(
+                "SELECT * FROM players WHERE name=? COLLATE NOCASE", (name,)
+            ).fetchone()
+            ok = False
+            if player:
+                if body.get("pin") and player["pin_hash"] and _verify_secret(body["pin"], player["pin_hash"]):
+                    ok = True
+                elif body.get("password") and player["password_hash"] and _verify_secret(body["password"], player["password_hash"]):
+                    ok = True
+            if not ok:
+                record_fail(conn, name)
+                self._err(401, "Invalid credentials")
+                return
+            clear_fails(conn, name)
+            token = create_session(conn, player["id"], device)
+            parties = []
+            if player["is_gm"]:
+                parties = [r["party_id"] for r in conn.execute(
+                    "SELECT party_id FROM gm_parties WHERE player_id=?", (player["id"],)
+                )]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Set-Cookie", f"habithero_token={token}; Path=/; HttpOnly; SameSite=Lax")
+            self.end_headers()
+            self.wfile.write(json.dumps({
+                "token": token,
+                "player_id": player["id"],
+                "is_gm": bool(player["is_gm"]),
+                "parties": parties,
+            }).encode("utf-8"))
+
+    def _handle_logout(self):
+        auth = self.headers.get("Authorization", "")
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else None
+        if not token:
+            cookie = self.headers.get("Cookie", "")
+            for part in cookie.split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == "habithero_token":
+                    token = v
+                    break
+        if token:
+            with _db_lock, _conn() as conn:
+                conn.execute("DELETE FROM sessions WHERE token_hash=?", (_hash_token(token),))
+        self._ok({"logged_out": True})
+
+    def _handle_rpg_post(self, body: dict):
+        """Dashboard compatibility: route legacy op values."""
+        p = self._require_player()
+        op = body.get("op")
+        with _db_lock, _conn() as conn:
+            if op == "quest_done":
+                result = do_quest(conn, body, p)
+            elif op == "quest_undo":
+                result = undo_quest(conn, body, p)
+            elif op == "quest_save":
+                result = save_quest(conn, body, p)
+            elif op == "quest_delete":
+                result = delete_quest(conn, body, p)
+            elif op == "habit_save":
+                result = save_habit(conn, body, p)
+            elif op == "habit_delete":
+                result = delete_habit(conn, body, p)
+            elif op == "habit_tick":
+                result = tick_habit(conn, body, p)
+            elif op == "goal_save":
+                result = save_goal(conn, body, p)
+            elif op == "goal_propose":
+                result = save_goal(conn, body, p)
+            elif op == "goal_progress":
+                result = progress_goal(conn, body, p)
+            elif op == "goal_ok":
+                result = resolve_goal(conn, body, p, approved=True)
+            elif op == "goal_notyet":
+                result = resolve_goal(conn, body, p, approved=False)
+            elif op == "goal_decline":
+                result = resolve_goal(conn, body, p, approved=False)
+            elif op == "goal_delete":
+                result = delete_goal(conn, body, p)
+            elif op == "fit_log":
+                result = log_fitness(conn, body, p)
+            elif op == "fit_undo":
+                result = undo_fitness(conn, body, p)
+            elif op == "fit_target":
+                result = set_fitness_target(conn, body, p)
+            elif op == "reward_save":
+                result = save_reward(conn, body, p, "rewards")
+            elif op == "reward_delete":
+                result = delete_reward(conn, body, p, "rewards")
+            elif op == "redeem":
+                result = redeem_reward(conn, body, p)
+            elif op == "redeem_ok":
+                result = resolve_redeem(conn, body, p, approved=True)
+            elif op == "redeem_deny":
+                result = resolve_redeem(conn, body, p, approved=False)
+            elif op == "approve":
+                result = approve_pending(conn, body, p)
+            elif op == "reject":
+                result = reject_pending(conn, body, p)
+            elif op == "bonus":
+                result = give_bonus(conn, body, p)
+            elif op == "undo":
+                result = gm_undo(conn, body, p)
+            elif op == "char_save":
+                # Save player color/avatar (GM or self)
+                result = self._save_character(conn, body, p)
+            elif op == "party_for_kiosk":
+                result = {"parties": list_parties(conn, p)}
+            else:
+                raise ValueError(f"Unknown op: {op}")
+            self._ok(result)
+
+    def _save_character(self, conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+        target_id = int(data.get("player_id", by_player["id"]))
+        if by_player["id"] != target_id and not by_player["is_gm"]:
+            raise PermissionError("Not allowed to edit this character")
+        color = data.get("color")
+        avatar = data.get("avatar")
+        updates = []
+        vals = []
+        if color is not None:
+            updates.append("color=?")
+            vals.append(color)
+        if avatar is not None:
+            updates.append("avatar=?")
+            vals.append(json.dumps(avatar) if not isinstance(avatar, str) else avatar)
+        if not updates:
+            return row_to_dict(conn.execute("SELECT * FROM players WHERE id=?", (target_id,)).fetchone())
+        vals.append(now_iso())
+        vals.append(target_id)
+        conn.execute(f"UPDATE players SET {', '.join(updates)}, updated=? WHERE id=?", vals)
+        return row_to_dict(conn.execute("SELECT * FROM players WHERE id=?", (target_id,)).fetchone())
+
+    def _dispatch_api(self, conn: sqlite3.Connection, path: str, body: dict, p: sqlite3.Row) -> dict:
+        # Players & parties
+        if path == "/api/players":
+            return save_player(conn, body, p)
+        if path == "/api/parties":
+            return save_party(conn, body, p)
+
+        # Quests
+        if path == "/api/quest":
+            return save_quest(conn, body, p)
+        if path == "/api/quest/done":
+            return do_quest(conn, body, p)
+        if path == "/api/quest/undo":
+            return undo_quest(conn, body, p)
+        if path == "/api/quest/delete":
+            return delete_quest(conn, body, p)
+
+        # Habits
+        if path == "/api/habit":
+            return save_habit(conn, body, p)
+        if path == "/api/habit/tick":
+            return tick_habit(conn, body, p)
+        if path == "/api/habit/delete":
+            return delete_habit(conn, body, p)
+
+        # Goals
+        if path == "/api/goal":
+            return save_goal(conn, body, p)
+        if path == "/api/goal/progress":
+            return progress_goal(conn, body, p)
+        if path == "/api/goal/ok":
+            return resolve_goal(conn, body, p, approved=True)
+        if path == "/api/goal/notyet":
+            return resolve_goal(conn, body, p, approved=False)
+        if path == "/api/goal/delete":
+            return delete_goal(conn, body, p)
+
+        # Fitness
+        if path == "/api/fit/log":
+            return log_fitness(conn, body, p)
+        if path == "/api/fit/undo":
+            return undo_fitness(conn, body, p)
+        if path == "/api/fit/target":
+            return set_fitness_target(conn, body, p)
+
+        # Rewards
+        if path == "/api/reward":
+            return save_reward(conn, body, p, "rewards")
+        if path == "/api/reward/redeem":
+            return redeem_reward(conn, body, p)
+        if path == "/api/reward/approve":
+            return resolve_redeem(conn, body, p, approved=True)
+        if path == "/api/reward/deny":
+            return resolve_redeem(conn, body, p, approved=False)
+
+        # GM actions
+        if path == "/api/approve":
+            return approve_pending(conn, body, p)
+        if path == "/api/reject":
+            return reject_pending(conn, body, p)
+        if path == "/api/bonus":
+            return give_bonus(conn, body, p)
+        if path == "/api/undo":
+            return gm_undo(conn, body, p)
+
+        raise ValueError(f"Unknown endpoint: {path}")
+
+
+def serve_static(handler: Handler):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+
+def run():
+    init_db()
+    server = ThreadingHTTPServer(("", PORT), Handler)
+    print(f"Habit Hero serving on http://localhost:{PORT}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down...")
+    finally:
+        server.server_close()
+
+
+# TODO / remaining work (out of Phase 1 scope):
+# - Dashboard shared-key hook-up (Phase 5): verify HABIT_HERO_SHARED_KEY on
+#   /api/rpg requests and record by="dashboard" in ledger.
+# - Picture-password auth option.
+# - Pets, loot/items, trophies, armory shop and avatars (Phases 2-4).
+# - Multi-date batch "log for the party" endpoint if the front-end needs it
+#   beyond repeated single-date calls.
 
 if __name__ == "__main__":
-    print(f"Habit Hero coming soon on port {PORT}")
-    sys.exit(0)
+    run()

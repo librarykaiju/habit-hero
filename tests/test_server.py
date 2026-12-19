@@ -1,0 +1,247 @@
+import glob
+import json
+import os
+import shutil
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from urllib.error import HTTPError
+
+import heroes
+
+
+class TestServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.port = 8197
+        cls.data_dir = tempfile.mkdtemp(prefix="habithero_test_")
+        cls.saved_port = heroes.PORT
+        cls.saved_data_dir = heroes.DATA_DIR
+        cls.saved_db_path = heroes.DB_PATH
+        os.environ["HABIT_HERO_PORT"] = str(cls.port)
+        os.environ["HABIT_HERO_DATA_DIR"] = cls.data_dir
+        heroes.PORT = cls.port
+        heroes.DATA_DIR = cls.data_dir
+        heroes.DB_PATH = os.path.join(cls.data_dir, "habithero.db")
+        heroes.init_db()
+        cls.server = heroes.ThreadingHTTPServer(("", cls.port), heroes.Handler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        for _ in range(50):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/", timeout=0.1)
+                break
+            except Exception:
+                time.sleep(0.05)
+
+    def setUp(self):
+        # reset DB for each test so lockouts/sessions don't leak
+        with heroes._db_lock, heroes._conn() as conn:
+            for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests", "rewards", "armory", "sessions", "gm_parties", "login_fails", "players", "parties", "settings"]:
+                try:
+                    conn.execute(f"DELETE FROM {table}")
+                except Exception:
+                    pass
+            heroes._init_schema(conn)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=2)
+        heroes.PORT = cls.saved_port
+        heroes.DATA_DIR = cls.saved_data_dir
+        heroes.DB_PATH = cls.saved_db_path
+        shutil.rmtree(cls.data_dir, ignore_errors=True)
+
+    def url(self, path):
+        return f"http://127.0.0.1:{self.port}{path}"
+
+    def request(self, method, path, body=None, token=None, expect_json=True):
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(self.url(path), data=data, method=method)
+        req.add_header("Content-Type", "application/json")
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                raw = resp.read()
+                if not expect_json:
+                    return resp.status, raw.decode("utf-8")
+                return resp.status, json.loads(raw.decode("utf-8"))
+        except HTTPError as e:
+            body = e.read().decode("utf-8")
+            try:
+                return e.code, json.loads(body)
+            except Exception:
+                return e.code, {"raw": body}
+
+    def bootstrap(self, name="Mom", password="secret"):
+        status, body = self.request("POST", "/api/players", {
+            "name": name, "is_kid": False, "password": password, "party_id": None,
+        })
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["is_gm"], 1)
+        status, login = self.request("POST", "/api/login", {"name": name, "password": password})
+        self.assertEqual(status, 200, login)
+        return login["token"]
+
+    def test_static_index(self):
+        status, body = self.request("GET", "/", expect_json=False)
+        self.assertEqual(status, 200)
+        self.assertIn("Habit Hero", body)
+
+    def test_bootstrap_and_login(self):
+        token = self.bootstrap()
+        status, me = self.request("GET", "/api/me", token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(me["name"], "Mom")
+        self.assertTrue(me["is_gm"])
+
+    def test_login_failure_lockout(self):
+        self.bootstrap()
+        for i in range(5):
+            status, _ = self.request("POST", "/api/login", {"name": "Mom", "password": "wrong"})
+            self.assertEqual(status, 401, f"attempt {i}")
+        status, body = self.request("POST", "/api/login", {"name": "Mom", "password": "secret"})
+        self.assertEqual(status, 429, body)
+
+    def make_family(self):
+        gm_token = self.bootstrap()
+        status, party = self.request("POST", "/api/parties", {"name": "Family"}, token=gm_token)
+        self.assertEqual(status, 200, party)
+        party_id = party["id"]
+        status, kid = self.request("POST", "/api/players", {
+            "name": "Kid", "is_kid": True, "pin": "1234", "party_id": party_id,
+        }, token=gm_token)
+        self.assertEqual(status, 200, kid)
+        status, body = self.request("GET", "/api/players", token=gm_token)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["players"]), 2)
+        self.gm_token = gm_token
+        self.party_id = party_id
+        self.kid_id = kid["id"]
+
+    def test_party_and_player_crud(self):
+        self.make_family()
+
+    def test_quest_done_and_undo(self):
+        self.make_family()
+        gm_token, party_id, kid_id = self.gm_token, self.party_id, self.kid_id
+        status, quest = self.request("POST", "/api/quest", {
+            "title": "Wash dishes", "diff": "medium", "party_id": party_id,
+            "assigned_to": [kid_id], "repeats": 1,
+        }, token=gm_token)
+        self.assertEqual(status, 200, quest)
+        quest_id = quest["id"]
+
+        status, body = self.request("POST", "/api/quest/done", {
+            "quest_id": quest_id, "player_id": kid_id,
+        }, token=gm_token)
+        self.assertEqual(status, 200, body)
+        self.assertFalse(body["pending"])
+
+        status, kid = self.request("GET", "/api/players", token=gm_token)
+        target = next(p for p in kid["players"] if p["id"] == kid_id)
+        self.assertEqual(target["xp"], 25)
+        self.assertEqual(target["gold"], 5)
+
+        status, undo = self.request("POST", "/api/quest/undo", {"done_id": body["ledger_id"]}, token=gm_token)
+        self.assertEqual(status, 200, undo)
+        status, kid = self.request("GET", "/api/players", token=gm_token)
+        target = next(p for p in kid["players"] if p["id"] == kid_id)
+        self.assertEqual(target["xp"], 0)
+        self.assertEqual(target["gold"], 0)
+
+    def test_kid_backlog_approval(self):
+        self.make_family()
+        gm_token, party_id, kid_id = self.gm_token, self.party_id, self.kid_id
+        status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        self.assertEqual(status, 200, login)
+        kid_token = login["token"]
+
+        status, habit = self.request("POST", "/api/habit", {
+            "title": "Brush teeth", "stat": "CON", "week_aim": 7,
+            "party_id": party_id, "assigned_to": [kid_id],
+        }, token=gm_token)
+        self.assertEqual(status, 200, habit)
+        habit_id = habit["id"]
+
+        from datetime import date, timedelta
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        status, body = self.request("POST", "/api/habit/tick", {
+            "habit_id": habit_id, "player_id": kid_id, "date": yesterday,
+        }, token=kid_token)
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["pending"])
+
+        status, payload = self.request("GET", "/api/payload", token=gm_token)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(payload["pending"]), 1)
+
+        status, _ = self.request("POST", "/api/approve", {"ledger_id": body["ledger_id"]}, token=gm_token)
+        self.assertEqual(status, 200)
+
+        status, kid = self.request("GET", "/api/players", token=gm_token)
+        target = next(p for p in kid["players"] if p["id"] == kid_id)
+        self.assertEqual(target["xp"], 5)
+
+    def test_fitness_cap_and_bonus(self):
+        self.make_family()
+        gm_token, party_id, kid_id = self.gm_token, self.party_id, self.kid_id
+        # 300 minutes should be capped at 180 credited and trigger weekly bonus
+        status, body = self.request("POST", "/api/fit/log", {
+            "player_id": kid_id, "minutes": 300,
+        }, token=gm_token)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["credited_minutes"], 180)
+        self.assertTrue(body["bonus"])
+
+        status, kid = self.request("GET", "/api/players", token=gm_token)
+        target = next(p for p in kid["players"] if p["id"] == kid_id)
+        self.assertEqual(target["xp"], 110)  # 60 + 50 bonus
+        self.assertEqual(target["gold"], 10)
+
+        # another 10 minutes gives no more credit
+        status, body = self.request("POST", "/api/fit/log", {
+            "player_id": kid_id, "minutes": 10,
+        }, token=gm_token)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["credited_minutes"], 0)
+
+    def test_gm_scoping(self):
+        a_token = self.bootstrap("GM_A", "a")
+        _, pa = self.request("POST", "/api/parties", {"name": "A"}, token=a_token)
+        self.request("POST", "/api/players", {
+            "name": "KidA", "is_kid": True, "pin": "1111", "party_id": pa["id"],
+        }, token=a_token)
+
+        # GM_A creates GM_B and assigns to a new party B
+        status, gm_b = self.request("POST", "/api/players", {
+            "name": "GM_B", "is_kid": False, "is_gm": True, "password": "b", "party_id": None,
+        }, token=a_token)
+        self.assertEqual(status, 200, gm_b)
+        status, login = self.request("POST", "/api/login", {"name": "GM_B", "password": "b"})
+        self.assertEqual(status, 200, login)
+        b_token = login["token"]
+        _, pb = self.request("POST", "/api/parties", {"name": "B"}, token=b_token)
+        self.request("POST", "/api/players", {
+            "name": "KidB", "is_kid": True, "pin": "2222", "party_id": pb["id"],
+        }, token=b_token)
+
+        status, body = self.request("GET", "/api/players", token=a_token)
+        self.assertEqual(status, 200)
+        names = {p["name"] for p in body["players"]}
+        self.assertIn("KidA", names)
+        self.assertNotIn("KidB", names)
+
+        status, err = self.request("POST", "/api/quest", {
+            "title": "Spy", "diff": "easy", "party_id": pb["id"], "assigned_to": [],
+        }, token=a_token)
+        self.assertEqual(status, 403, err)
+
+
+if __name__ == "__main__":
+    unittest.main()
