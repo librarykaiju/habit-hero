@@ -6,3 +6,8 @@ __pycache__/
 *.pyc
 .DS_Store
 data_test/
+
+# Homelab notes and scripts, kept local only
+private/
+.env.archive
+compose.archive.yaml

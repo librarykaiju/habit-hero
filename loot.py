@@ -4,7 +4,7 @@ Pure data and dice: no database access here. heroes.py calls these and
 stores the results. Items are cosmetic only; they never change XP, gold or
 stats.
 
-Defaults chosen for the open details in HANDOFF.md:
+Defaults chosen for the open details in the original design notes:
 - Drop chance per completed entry: quests easy 12%, medium 22%, hard 35%,
   epic 60%; habit days 6%; workouts 8%; goals small 50%, big 75%, huge and
   legendary 100%.
