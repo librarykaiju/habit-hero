@@ -230,6 +230,7 @@ def _schema_sql() -> str:
             party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
             assigned_to TEXT NOT NULL,
             due TEXT,
+            hidden INTEGER NOT NULL DEFAULT 0,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
@@ -399,6 +400,7 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str)
 def _migrate(conn: sqlite3.Connection):
     """Additive schema changes for databases created by older versions."""
     _ensure_column(conn, "quests", "stat", "TEXT")
+    _ensure_column(conn, "quests", "hidden", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "habits", "trophy_title", "TEXT")
     _ensure_column(conn, "armory", "item_key", "TEXT")
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
@@ -1623,6 +1625,8 @@ def do_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> di
     d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
 
     done_this_week = count_done_this_week(conn, quest_id, player_id, "quest", d)
+    if quest["hidden"]:
+        raise ValueError("That quest is put away for now")
     if done_this_week >= quest["repeats"]:
         raise ValueError("Weekly repeats already completed")
 
@@ -1663,6 +1667,22 @@ def delete_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -
     assert_gm_scope(conn, by_player, quest["party_id"])
     conn.execute("DELETE FROM quests WHERE id=?", (quest_id,))
     return {"deleted": quest_id}
+
+
+def hide_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    """Put a seasonal quest away (hidden=1) or bring it back (hidden=0).
+
+    A hidden quest keeps its settings and history but leaves the bounty board
+    and the family dashboard until a game master shows it again.
+    """
+    quest_id = int(data["quest_id"])
+    quest = conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone()
+    if not quest:
+        raise ValueError("Quest not found")
+    assert_gm_scope(conn, by_player, quest["party_id"])
+    hidden = 1 if data.get("hidden") else 0
+    conn.execute("UPDATE quests SET hidden=?, updated=? WHERE id=?", (hidden, now_iso(), quest_id))
+    return row_to_dict(conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
 
 
 # ---------------------------------------------------------------------------
@@ -2703,6 +2723,8 @@ class Handler(SimpleHTTPRequestHandler):
             return undo_quest(conn, body, p)
         if path == "/api/quest/delete":
             return delete_quest(conn, body, p)
+        if path == "/api/quest/hide":
+            return hide_quest(conn, body, p)
 
         # Habits
         if path == "/api/habit":

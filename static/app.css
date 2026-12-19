@@ -630,3 +630,6 @@ body[data-view="party"] main { max-width: 1400px; }
   .editor-preview { position: static; }
   .editor-preview .portrait { max-width: 12rem; }
 }
+
+tr.put-away td { opacity: .55; }
+tr.put-away td:last-child { opacity: 1; }

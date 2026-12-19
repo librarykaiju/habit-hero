@@ -213,6 +213,45 @@ class TestServer(unittest.TestCase):
     def test_party_and_player_crud(self):
         self.make_family()
 
+    def test_quest_can_be_put_away_and_brought_back(self):
+        self.make_family()
+        status, quest = self.request("POST", "/api/quest", {
+            "title": "Get out Christmas decorations", "diff": "hard", "party_id": self.party_id,
+            "assigned_to": [], "repeats": 1,
+        }, token=self.gm_token)
+        self.assertEqual(status, 200, quest)
+        self.assertEqual(quest["hidden"], 0)
+        status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        self.kid_token = login["token"]
+
+        status, body = self.request("POST", "/api/quest/hide", {"quest_id": quest["id"], "hidden": True}, token=self.kid_token)
+        self.assertEqual(status, 403, body)
+        status, body = self.request("POST", "/api/quest/hide", {"quest_id": quest["id"], "hidden": True}, token=self.gm_token)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["hidden"], 1)
+
+        # Editing keeps it put away; finishing it is refused.
+        status, body = self.request("POST", "/api/quest", {
+            "id": quest["id"], "title": "Get out the Christmas tree", "diff": "hard",
+            "party_id": self.party_id, "assigned_to": [], "repeats": 1,
+        }, token=self.gm_token)
+        self.assertEqual(body["hidden"], 1)
+        status, body = self.request("POST", "/api/quest/done", {"quest_id": quest["id"], "player_id": self.kid_id}, token=self.kid_token)
+        self.assertEqual(status, 400, body)
+
+        # The family dashboard sees it as inactive.
+        import dashboard_compat
+        with heroes._db_lock, heroes._conn() as conn:
+            gm = conn.execute("SELECT * FROM players WHERE is_gm=1").fetchone()
+            payload = dashboard_compat.dashboard_rpg_payload(conn, gm)
+        row = next(q for q in payload["quests"] if q["id"] == quest["id"])
+        self.assertEqual(row["active"], 0)
+
+        status, body = self.request("POST", "/api/quest/hide", {"quest_id": quest["id"], "hidden": False}, token=self.gm_token)
+        self.assertEqual(body["hidden"], 0)
+        status, body = self.request("POST", "/api/quest/done", {"quest_id": quest["id"], "player_id": self.kid_id}, token=self.kid_token)
+        self.assertEqual(status, 200, body)
+
     def test_quest_done_and_undo(self):
         self.make_family()
         gm_token, party_id, kid_id = self.gm_token, self.party_id, self.kid_id

@@ -129,7 +129,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
             "repeat": "daily" if q["repeats"] else "once",
             "days": 127,
             "who": ",".join(assigned),
-            "active": 1,
+            "active": 0 if q["hidden"] else 1,
             "party_id": q["party_id"],
         })
 
@@ -344,7 +344,7 @@ def dashboard_party_for_kiosk(conn, actor) -> dict:
             "goal": "",
             "photo": "",
         })
-    return {"on": True, "quests": any(payload.get("quests", [])), "members": members}
+    return {"on": True, "quests": any(q.get("active", 1) for q in payload.get("quests", [])), "members": members}
 
 
 # ---------------------------------------------------------------------------
@@ -554,6 +554,8 @@ def _quest_stat(q) -> str:
 
 def _scheduled(q, today) -> bool:
     """Dashboard scheduled() equivalent: a quest is on for today."""
+    if not q.get("active", 1):
+        return False
     if q["repeat"] == "once":
         return True
     if q["repeat"] == "daily":

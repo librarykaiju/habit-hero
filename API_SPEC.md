@@ -60,6 +60,7 @@ robe or plate; colors `hair, eyes, beard, skin, c1, c2` as `#rrggbb`. An empty
 - `POST /api/quest/done` `{quest_id, player_id, date?}`
 - `POST /api/quest/undo` `{done_id}`
 - `POST /api/quest/delete` `{quest_id}` (game master)
+- `POST /api/quest/hide` `{quest_id, hidden}` (game master). Puts a seasonal quest away (`hidden: true`) or brings it back. A hidden quest keeps its history, leaves the bounty board and the dashboard, and cannot be completed.
 
 `diff` is `easy`, `medium`, `hard` or `epic`. `stat` is one of
 `STR CON DEX INT WIS CHA`. A past `date` is allowed inside the backlog window;

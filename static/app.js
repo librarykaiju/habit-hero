@@ -529,7 +529,7 @@
 
   function renderQuests() {
     const week = state.me.week || {};
-    const quests = (state.payload.quests || []).filter(assignedToMe);
+    const quests = (state.payload.quests || []).filter((q) => !q.hidden).filter(assignedToMe);
     const body = quests.length ? `<div class="list">${quests.map((q) => {
       const done = (week.quests || {})[q.id] || 0;
       const full = done >= q.repeats;
@@ -647,7 +647,7 @@
   }
 
   function gmLogForParty() {
-    const quests = (state.payload.quests || []).map((q) => [`quest:${q.id}`, `${q.title} (quest)`]);
+    const quests = (state.payload.quests || []).filter((q) => !q.hidden).map((q) => [`quest:${q.id}`, `${q.title} (quest)`]);
     const habits = (state.payload.habits || []).map((h) => [`habit:${h.id}`, `${h.title} (habit)`]);
     const dates = backlogDates();
     return panel("Log for the party", PILLS[2], "~/gm/batch.txt", `
@@ -687,8 +687,9 @@
   function gmQuests() {
     const quests = state.payload.quests || [];
     const editing = quests.find((q) => q.id === state.edit.quest) || {};
-    const rows = quests.map((q) => `<tr><td>${esc(q.title)}</td><td>${esc(q.diff)}</td><td>${q.repeats}/wk</td><td>${esc(assignedNames(q))}</td>
-      <td><div class="actions"><button class="small" data-act="edit" data-kind="quest" data-id="${q.id}">Edit</button><button class="small danger" data-act="quest-delete" data-id="${q.id}">Delete</button></div></td></tr>`).join("");
+    const sorted = quests.filter((q) => !q.hidden).concat(quests.filter((q) => q.hidden));
+    const rows = sorted.map((q) => `<tr class="${q.hidden ? "put-away" : ""}"><td>${esc(q.title)}${q.hidden ? ` <span class="pill tag">put away</span>` : ""}</td><td>${esc(q.diff)}</td><td>${q.repeats}/wk</td><td>${esc(assignedNames(q))}</td>
+      <td><div class="actions"><button class="small" data-act="edit" data-kind="quest" data-id="${q.id}">Edit</button><button class="small" data-act="quest-hide" data-id="${q.id}" data-hidden="${q.hidden ? 0 : 1}">${q.hidden ? "Bring back" : "Put away"}</button><button class="small danger" data-act="quest-delete" data-id="${q.id}">Delete</button></div></td></tr>`).join("");
     return panel("Quests", PILLS[3], "~/gm/quests.txt", `
       <form class="form" data-form="quest">
         <h4>${editing.id ? "Edit quest" : "Post a quest"}</h4>
@@ -838,6 +839,7 @@
     "goal-ok": (el) => act(() => api("POST", "/goal/ok", { goal_id: +el.dataset.id }), "Goal approved."),
     "goal-no": (el) => act(() => api("POST", "/goal/notyet", { goal_id: +el.dataset.id }), "Goal set aside."),
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
+    "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
     "quest-delete": (el) => confirm("Delete this quest?") && act(() => api("POST", "/quest/delete", { quest_id: +el.dataset.id }), "Quest deleted."),
     "habit-delete": (el) => confirm("Delete this habit?") && act(() => api("POST", "/habit/delete", { habit_id: +el.dataset.id }), "Habit deleted."),
     "reward-delete": (el) => confirm("Delete this reward?") && act(() => api("POST", "/reward/delete", { id: +el.dataset.id }), "Reward deleted."),
