@@ -676,6 +676,7 @@ tr.put-away td:last-child { opacity: 1; }
 .forge-previews figcaption { font-size: .7rem; font-family: var(--display); }
 .forge-tools { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .forge-tools .chip { display: inline-block; width: .8rem; height: .8rem; border: 2px solid var(--ink); margin-right: .3rem; vertical-align: -2px; }
+.forge-tools .tool-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; width: 100%; }
 .workshop-tabs { display: flex; gap: .5rem; margin-bottom: 1rem; border-bottom: 2px solid var(--ink); padding-bottom: .75rem; }
 .workshop .ws-form { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .workshop .ws-side .form-row { flex-wrap: wrap; }

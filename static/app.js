@@ -28,6 +28,7 @@
     { id: "inventory", label: "Inventory", color: PILLS[6] },
     { id: "pet", label: "Pet", color: PILLS[0] },
     { id: "gm", label: "Game master", color: PILLS[2], gm: true },
+    { id: "workshop", label: "Workshop", color: PILLS[7], gm: true },
   ];
 
   const state = {
@@ -408,6 +409,7 @@
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
     if (id === "gm") return renderGM();
+    if (id === "workshop") return state.me.is_gm ? `<div class="workshop">${state.workshop === "look" ? gmModeler() : gmItems()}</div>` : renderCharacter();
     if (id === "settings") return renderSettings();
     return renderCharacter();
   }
@@ -689,7 +691,6 @@
       <div class="stack">${gmApprovals()}${gmLogForParty()}${gmBonus()}${gmGoals()}</div>
       <div class="stack">${gmQuests()}${gmHabits()}${gmRewards()}</div>
     </div>
-    <div class="workshop" style="margin-top:1.5rem">${state.workshop === "look" ? gmModeler() : gmItems()}</div>
     <div class="grid two" style="margin-top:1.5rem">
       <div class="stack">${gmPlayers()}</div>
       <div class="stack">${gmSettings()}${gmParties()}</div>
@@ -879,10 +880,8 @@
         <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, f.rarity)}</select></div>
         <div class="form-row"><label>Main</label><input type="color" name="color" value="${esc(f.color)}"><label style="min-width:auto">Accent</label><input type="color" name="accent" value="${esc(f.accent)}"></div>
         </div><div class="ws-main"><div class="forge-tools">
-          ${FORGE_PAINTS.map(([p, label]) => `<button type="button" class="small ${f.paint === p ? "primary" : ""}" data-act="forge-paint" data-paint="${p}">${label === "Eraser" ? "Eraser" : `<i class="chip" style="background:${(HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {})[p]}"></i>${label}`}</button>`).join("")}
-          <label class="small-text"><input type="checkbox" data-forge="mirror" ${f.mirror ? "checked" : ""}> Mirror left and right</label>
+          <div class="tool-row">${FORGE_PAINTS.map(([p, label]) => `<button type="button" class="small ${f.paint === p ? "primary" : ""}" data-act="forge-paint" data-paint="${p}">${label === "Eraser" ? "Eraser" : `<i class="chip" style="background:${(HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {})[p]}"></i>${label}`}</button>`).join("")}</div>
           ${drawTools("forge")}
-          <button type="button" class="small ghost" data-act="forge-clear">Clear</button>
         </div>
         <div class="forge">
           <svg id="forge-canvas" viewBox="0 0 34 42" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
@@ -909,13 +908,78 @@
     return `<div class="workshop-tabs" role="tablist">${[["gear", "Gear design"], ["look", "Character design"]].map(([k, label]) =>
       `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? "primary" : ""}" data-act="workshop" data-tab="${k}">${label}</button>`).join("")}</div>`;
   }
-  // Dropper, undo and redo for either drawing editor ("forge" or "model").
+  // Drawing tools, undo and redo for either editor ("forge" or "model").
+  const DRAW_TOOLS = [["pen", "Pencil"], ["line", "Line"], ["box", "Box"], ["oval", "Oval"], ["fill", "Fill"], ["pick", "Dropper"]];
   function drawTools(ed) {
-    const st = ed === "forge" ? state.forge : state.model;
-    return `<button type="button" class="small ${st.paint === "pick" ? "primary" : ""}" data-act="${ed}-paint" data-paint="pick" title="Pick a color from the drawing">Dropper</button>
-      <button type="button" class="small" data-act="draw-undo" data-ed="${ed}" title="Undo (Ctrl+Z)">Undo</button>
-      <button type="button" class="small" data-act="draw-redo" data-ed="${ed}" title="Redo (Ctrl+Y)">Redo</button>`;
+    const st = ed === "forge" ? state.forge : state.model, tool = st.tool || "pen";
+    return `<div class="tool-row">${DRAW_TOOLS.map(([t, label]) => `<button type="button" class="small ${t === tool ? "primary" : ""}" data-act="draw-tool" data-ed="${ed}" data-tool="${t}">${label}</button>`).join("")}
+      <label class="small-text"><input type="checkbox" data-draw-filled="${ed}" ${st.filled ? "checked" : ""}> Filled shapes</label></div>
+      <div class="tool-row"><button type="button" class="small" data-act="draw-undo" data-ed="${ed}" title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" class="small" data-act="draw-redo" data-ed="${ed}" title="Redo (Ctrl+Y)">Redo</button>
+      <button type="button" class="small ghost" data-act="${ed}-clear">Clear</button>
+      <label class="small-text"><input type="checkbox" data-${ed}="mirror" ${st.mirror ? "checked" : ""}> Mirror left and right</label>
+      <span class="muted small-text">Hold Shift for straight lines and even shapes.</span></div>`;
   }
+  function setTool(ed, tool) {
+    const s = EDITORS[ed].st();
+    if (tool === "pick" && s.tool !== "pick") s.lastTool = s.tool || "pen";
+    s.tool = tool;
+    document.querySelectorAll(`[data-act=draw-tool][data-ed=${ed}]`).forEach((b) => b.classList.toggle("primary", b.dataset.tool === tool));
+  }
+
+  // Shapes on the 34x42 grid (the same maths as the Pixels editor).
+  function linePts(x0, y0, x1, y1) {
+    const pts = [], dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    for (;;) {
+      pts.push([x0, y0]);
+      if (x0 === x1 && y0 === y1) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+    return pts;
+  }
+  function boxPts(x0, y0, x1, y1, filled) {
+    const pts = [], [ax, bx] = [Math.min(x0, x1), Math.max(x0, x1)], [ay, by] = [Math.min(y0, y1), Math.max(y0, y1)];
+    for (let y = ay; y <= by; y++) for (let x = ax; x <= bx; x++) if (filled || x === ax || x === bx || y === ay || y === by) pts.push([x, y]);
+    return pts;
+  }
+  function ovalPts(x0, y0, x1, y1, filled) {
+    const [ax, bx] = [Math.min(x0, x1), Math.max(x0, x1)], [ay, by] = [Math.min(y0, y1), Math.max(y0, y1)];
+    const cx = (ax + bx + 1) / 2, cy = (ay + by + 1) / 2, rx = (bx - ax + 1) / 2, ry = (by - ay + 1) / 2;
+    const inside = (x, y) => ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1;
+    const pts = [];
+    for (let y = ay; y <= by; y++) for (let x = ax; x <= bx; x++) {
+      if (!inside(x, y)) continue;
+      if (filled || !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) pts.push([x, y]);
+    }
+    return pts;
+  }
+  // Snap the end point: lines to 45 degrees, boxes and ovals to squares.
+  function constrain(tool, [x0, y0], [x1, y1]) {
+    const dx = x1 - x0, dy = y1 - y0;
+    if (tool === "line") {
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      if (ax > 2 * ay) return [x1, y0];
+      if (ay > 2 * ax) return [x0, y1];
+      const d = Math.max(ax, ay);
+      return [x0 + Math.sign(dx) * d, y0 + Math.sign(dy) * d];
+    }
+    const d = Math.max(Math.abs(dx), Math.abs(dy));
+    return [x0 + (Math.sign(dx) || 1) * d, y0 + (Math.sign(dy) || 1) * d];
+  }
+  function floodPts(cells, x, y) {
+    const want = cells.get(`${x},${y}`), seen = new Set(), out = [], todo = [[x, y]];
+    while (todo.length) {
+      const [cx, cy] = todo.pop(), k = `${cx},${cy}`;
+      if (cx < 0 || cy < 0 || cx >= 34 || cy >= 42 || seen.has(k) || cells.get(k) !== want) continue;
+      seen.add(k); out.push([cx, cy]);
+      todo.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+    }
+    return out;
+  }
+
   const EDITORS = {
     forge: { st: () => state.forge, layers: ["px"], cells: (f) => f.px, refresh: () => refreshForge() },
     model: { st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], refresh: () => refreshModel() },
@@ -947,37 +1011,65 @@
     if (!svg || svg.dataset.bound) return;
     svg.dataset.bound = "1";
     const E = EDITORS[ed];
-    let drawing = false;
-    const cellAt = (e) => {
+    let drag = null; // { start, base } while a stroke or shape is being drawn
+    const cellAt = (e, clamp) => {
       const r = svg.getBoundingClientRect();
-      const x = Math.floor((e.clientX - r.left) / r.width * 34), y = Math.floor((e.clientY - r.top) / r.height * 42);
+      let x = Math.floor((e.clientX - r.left) / r.width * 34), y = Math.floor((e.clientY - r.top) / r.height * 42);
+      if (clamp) { x = Math.max(0, Math.min(33, x)); y = Math.max(0, Math.min(41, y)); }
       return x >= 0 && y >= 0 && x < 34 && y < 42 ? [x, y] : null;
     };
-    const put = (e) => {
-      const c = cellAt(e), s = E.st();
+    const plot = (cells, pts, s) => {
+      const all = s.mirror ? pts.concat(pts.map(([x, y]) => [33 - x, y])) : pts;
+      all.forEach(([x, y]) => {
+        if (x < 0 || y < 0 || x > 33 || y > 41) return;
+        if (s.paint) cells.set(`${x},${y}`, s.paint); else cells.delete(`${x},${y}`);
+      });
+    };
+    const shapePts = (tool, a, b, filled) =>
+      tool === "line" ? linePts(a[0], a[1], b[0], b[1]) : tool === "box" ? boxPts(a[0], a[1], b[0], b[1], filled) : ovalPts(a[0], a[1], b[0], b[1], filled);
+    const move = (e) => {
+      if (!drag) return;
+      const s = E.st(), tool = s.tool || "pen";
+      const c = cellAt(e, tool !== "pen");
       if (!c) return;
-      const cells = E.cells(s);
-      (s.mirror ? [c, [33 - c[0], c[1]]] : [c]).forEach(([x, y]) => { if (s.paint) cells.set(`${x},${y}`, s.paint); else cells.delete(`${x},${y}`); });
+      if (tool === "pen") {
+        plot(E.cells(s), linePts(drag.last[0], drag.last[1], c[0], c[1]), s);
+        drag.last = c;
+      } else {
+        // Shapes redraw from the stroke's starting picture each move.
+        const layer = E.layers.length > 1 ? s.layer : "px";
+        s[layer] = new Map(drag.base);
+        const end = e.shiftKey ? constrain(tool, drag.start, c) : c;
+        plot(E.cells(s), shapePts(tool, drag.start, end, !!s.filled), s);
+      }
       E.refresh();
     };
     svg.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      const s = E.st();
-      if (s.paint === "pick") {
-        const c = cellAt(e);
-        if (!c) return;
-        const key = `${c[0]},${c[1]}`;
+      const s = E.st(), tool = s.tool || "pen", c = cellAt(e);
+      if (!c) return;
+      const key = `${c[0]},${c[1]}`;
+      if (tool === "pick") {
         const found = E.cells(s).get(key) || E.layers.map((k) => s[k].get(key)).find(Boolean);
         setPaint(ed, found || "");
+        setTool(ed, s.lastTool || "pen");
         return;
       }
       remember(ed);
-      drawing = true;
+      if (tool === "fill") {
+        const cells = E.cells(s), mirror = [33 - c[0], c[1]];
+        const pts = floodPts(cells, c[0], c[1]);
+        plot(cells, pts, { ...s, mirror: false });
+        if (s.mirror && !pts.some(([x, y]) => x === mirror[0] && y === mirror[1])) plot(cells, floodPts(cells, mirror[0], mirror[1]), { ...s, mirror: false });
+        E.refresh();
+        return;
+      }
+      drag = { start: c, last: c, base: new Map(E.cells(s)) };
       svg.setPointerCapture(e.pointerId);
-      put(e);
+      if (tool === "pen") { plot(E.cells(s), [c], s); E.refresh(); } else move(e);
     });
-    svg.addEventListener("pointermove", (e) => { if (drawing) put(e); });
-    const stop = () => { drawing = false; };
+    svg.addEventListener("pointermove", move);
+    const stop = () => { drag = null; };
     svg.addEventListener("pointerup", stop);
     svg.addEventListener("pointercancel", stop);
   }
@@ -1103,10 +1195,8 @@
           <label><input type="radio" name="layer" value="front" ${m.layer === "front" ? "checked" : ""}> In front</label>
           <label><input type="radio" name="layer" value="back" ${m.layer === "back" ? "checked" : ""}> Behind the body (${m.kind === "race" ? "tails, wings" : "long hair"})</label></div></div>` : ""}
         </div><div class="ws-main"><div class="forge-tools">
-          ${MODEL_PAINTS[m.kind].map(([p, label]) => `<button type="button" class="small ${m.paint === p ? "primary" : ""}" data-act="model-paint" data-paint="${p}">${p ? `<i class="chip" style="background:${pal[p]}"></i>` : ""}${label}</button>`).join("")}
-          <label class="small-text"><input type="checkbox" data-model="mirror" ${m.mirror ? "checked" : ""}> Mirror left and right</label>
+          <div class="tool-row">${MODEL_PAINTS[m.kind].map(([p, label]) => `<button type="button" class="small ${m.paint === p ? "primary" : ""}" data-act="model-paint" data-paint="${p}">${p ? `<i class="chip" style="background:${pal[p]}"></i>` : ""}${label}</button>`).join("")}</div>
           ${drawTools("model")}
-          <button type="button" class="small ghost" data-act="model-clear">Clear</button>
         </div>
         <div class="forge">
           <svg id="model-canvas" class="pixel-canvas" viewBox="0 0 34 42" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
@@ -1239,6 +1329,7 @@
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
     "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
     "forge-paint": (el) => setPaint("forge", el.dataset.paint),
+    "draw-tool": (el) => setTool(el.dataset.ed, el.dataset.tool),
     "draw-undo": (el) => stepHistory(el.dataset.ed, true),
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
@@ -1371,6 +1462,7 @@
     box.innerHTML = heroAvatar({ ...state.me, color: chosen ? chosen.value : state.me.color }, look);
   }
   root.addEventListener("input", (e) => {
+    if (e.target.dataset.drawFilled) { EDITORS[e.target.dataset.drawFilled].st().filled = e.target.checked; return; }
     const mf = e.target.closest('[data-form="look"]');
     if (mf && state.model) {
       const m = state.model, n = e.target.name;
