@@ -1,4 +1,4 @@
-/* Habit Hero — w3bz1n3 Garden theme (Phase 1 functional stub) */
+/* Habit Hero — w3bz1n3 Garden theme (Phase 1 functional UI) */
 :root {
   --paper: #fbf3e6;
   --panel: #fffcf6;
@@ -7,17 +7,27 @@
   --heading: #962c4a;
   --subheading: #226c77;
   --grid: rgba(35, 33, 54, .07);
+  --pill-fuchsia: #f976e4;
+  --pill-rose: #f9769b;
+  --pill-orange: #f99176;
+  --pill-gold: #f9c076;
+  --pill-green: #76f9af;
+  --pill-cyan: #76e9f9;
+  --pill-blue: #76d4f9;
+  --pill-indigo: #7692f9;
   --border: 3px solid var(--ink);
   --shadow: 8px 8px 0 0 var(--ink);
 }
 
 * { box-sizing: border-box; }
+
 body {
   margin: 0;
-  font-family: system-ui, sans-serif;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background-color: var(--paper);
-  background-image: linear-gradient(var(--grid) 1px, transparent 1px),
-                    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 28px 28px;
   color: var(--ink);
 }
@@ -29,4 +39,303 @@ main {
 }
 
 h1, h2 { color: var(--heading); }
-h3, h4 { color: var(--subheading); }
+h3, h4, h5 { color: var(--subheading); }
+p { line-height: 1.5; }
+
+button, input, select, textarea {
+  font: inherit;
+  border: var(--border);
+  background: var(--panel);
+  color: var(--ink);
+  padding: 0.35rem 0.6rem;
+  box-shadow: 3px 3px 0 0 var(--ink);
+}
+
+button:active, input:focus, select:focus, textarea:focus {
+  box-shadow: 1px 1px 0 0 var(--ink);
+  transform: translate(2px, 2px);
+  outline: none;
+}
+
+button {
+  cursor: pointer;
+  background: var(--paper);
+}
+
+button.primary {
+  background: var(--pill-green);
+}
+
+button.danger {
+  background: var(--pill-orange);
+}
+
+button.small {
+  padding: 0.2rem 0.4rem;
+  font-size: 0.85rem;
+}
+
+.panel {
+  background: var(--panel);
+  border: var(--border);
+  box-shadow: var(--shadow);
+  margin: 0 0 1.25rem;
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.75rem;
+  background: var(--pill-green);
+  border-bottom: var(--border);
+  font-weight: 700;
+}
+
+.panel-title .path {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.panel-title .dots {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.panel-title .dot {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--panel);
+}
+
+.panel-body {
+  padding: 0.75rem;
+}
+
+.row {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.col {
+  flex: 1 1 220px;
+}
+
+/* Header */
+header.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+header.app-header h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.player-summary {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+.pill {
+  border: var(--border);
+  box-shadow: 3px 3px 0 0 var(--ink);
+  padding: 0.25rem 0.6rem;
+  background: var(--panel);
+}
+
+.xp-bar {
+  width: 160px;
+  height: 16px;
+  border: var(--border);
+  background: var(--paper);
+  position: relative;
+}
+
+.xp-bar .fill {
+  height: 100%;
+  background: var(--pill-green);
+}
+
+/* Tabs */
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.tab-bar button {
+  border-bottom: none;
+  box-shadow: 3px 0 0 0 var(--ink);
+}
+
+.tab-bar button.active {
+  background: var(--panel);
+  font-weight: 700;
+}
+
+/* Forms */
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
+.form-row label {
+  min-width: 90px;
+  color: var(--muted);
+}
+
+.form-row input[type="checkbox"] {
+  box-shadow: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.inline-form {
+  border: var(--border);
+  box-shadow: var(--shadow);
+  padding: 0.75rem;
+  margin-bottom: 1rem;
+  background: var(--panel);
+}
+
+.inline-form h4 {
+  margin-top: 0;
+}
+
+/* Tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5rem 0 1rem;
+}
+
+th, td {
+  text-align: left;
+  padding: 0.4rem;
+  border-bottom: 2px solid var(--ink);
+}
+
+tr:last-child td {
+  border-bottom: none;
+}
+
+/* Lists */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.card {
+  border: var(--border);
+  box-shadow: 3px 3px 0 0 var(--ink);
+  background: var(--panel);
+  padding: 0.6rem 0.75rem;
+}
+
+.card h5 {
+  margin: 0 0 0.3rem;
+}
+
+.card .meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.card .actions {
+  margin-top: 0.5rem;
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* Character */
+.avatar-placeholder {
+  width: 120px;
+  height: 140px;
+  border: var(--border);
+  box-shadow: 3px 3px 0 0 var(--ink);
+  background: var(--pill-green);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  text-align: center;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 0.75rem;
+}
+
+.stat-box {
+  border: var(--border);
+  box-shadow: 3px 3px 0 0 var(--ink);
+  padding: 0.5rem;
+  text-align: center;
+  background: var(--panel);
+}
+
+.stat-box .score {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.stat-box .mod {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Party view */
+.party-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.party-card {
+  border: var(--border);
+  box-shadow: var(--shadow);
+  background: var(--panel);
+}
+
+.party-card .bar {
+  height: 12px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+}
+
+.party-card .bar .fill {
+  height: 100%;
+  background: var(--pill-green);
+}
+
+/* Misc */
+.muted { color: var(--muted); }
+.error { color: #b00020; font-weight: 700; }
+.success { color: #1a7f37; font-weight: 700; }
+.hidden { display: none !important; }
+
+.date-select {
+  font-size: 0.85rem;
+}
+
+@media (max-width: 600px) {
+  main { padding: 0.5rem; }
+  .player-summary { gap: 0.5rem; }
+}
