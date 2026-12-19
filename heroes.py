@@ -2526,7 +2526,15 @@ class Handler(SimpleHTTPRequestHandler):
                 effective = actor if (not gm_override or actor["is_gm"]) else gm_player
                 if gm_override and not effective["is_gm"]:
                     effective = gm_player
-                result = self._dispatch_api(conn, internal_op, internal_body, effective)
+                # Record who did it as coming through the dashboard (by = "dashboard",
+                # or "Mom (dashboard)" when the dashboard names its user).
+                acting = dict(effective)
+                if gm_override:
+                    named = (body.get("by") or "").strip()
+                    acting["name"] = f"{effective['name']} (dashboard)" if named and named.lower() == effective["name"].lower() else "dashboard"
+                start_events()
+                self._dispatch_api(conn, internal_op, internal_body, acting)
+                drain_events()
                 self._ok(dashboard_rpg_payload(conn, effective))
             return
 

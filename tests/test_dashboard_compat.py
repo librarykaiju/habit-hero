@@ -125,6 +125,10 @@ class TestDashboardCompat(unittest.TestCase):
         linc_char = next(c for c in body["chars"] if c["name"] == "Linc")
         self.assertGreater(linc_char["xp"], 0)
 
+        with heroes._db_lock, heroes._conn() as conn:
+            by = conn.execute("SELECT by FROM ledger WHERE kind='quest' ORDER BY id DESC LIMIT 1").fetchone()["by"]
+        self.assertEqual(by, "Mom (dashboard)")
+
         # Find the done entry in the log
         done_entry = next((e for e in body["log"] if e.get("kind") == "quest"), None)
         self.assertIsNotNone(done_entry)
