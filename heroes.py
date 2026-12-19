@@ -232,6 +232,7 @@ def _schema_sql() -> str:
             due TEXT,
             hidden INTEGER NOT NULL DEFAULT 0,
             bounty INTEGER NOT NULL DEFAULT 0,
+            bounty_since TEXT,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
@@ -416,6 +417,14 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "quests", "stat", "TEXT")
     _ensure_column(conn, "quests", "hidden", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "quests", "bounty", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "quests", "bounty_since", "TEXT")
+    # A quest with no one assigned is a bounty on the board. Recurring chores
+    # that become bounties start fresh, so old completions don't claim them.
+    for q in conn.execute("SELECT id, assigned_to, repeats, bounty FROM quests").fetchall():
+        want = 0 if json.loads(q["assigned_to"] or "[]") else 1
+        if want != q["bounty"]:
+            since = now_iso() if want and q["repeats"] > 1 else None
+            conn.execute("UPDATE quests SET bounty=?, bounty_since=? WHERE id=?", (want, since, q["id"]))
     _ensure_column(conn, "habits", "trophy_title", "TEXT")
     _ensure_column(conn, "habits", "trophy_item", "TEXT")
     _ensure_column(conn, "armory", "item_key", "TEXT")
@@ -1788,11 +1797,14 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     quest_id = data.get("id")
     n = now_iso()
     existing = conn.execute("SELECT * FROM quests WHERE id=?", (int(quest_id),)).fetchone() if quest_id else None
-    # A bounty is one-off and open to anyone: the first to finish it claims it.
-    # Callers that don't send the flag (the family dashboard) keep the current value.
-    bounty = (1 if bounty else 0) if bounty is not None else (existing["bounty"] if existing else 0)
+    # A quest with no one assigned is a bounty: one-off, open to anyone, and the
+    # first to finish it claims it. Assigned quests go on those heroes' sheets.
+    bounty = 0 if assigned else 1
+    bounty_since = existing["bounty_since"] if existing else None
+    if bounty and existing and not existing["bounty"]:
+        bounty_since = now_iso()
     if bounty:
-        repeats, assigned = 1, []
+        repeats = 1
     if quest_id:
         quest_id = int(quest_id)
         if not existing:
@@ -1801,9 +1813,9 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             assert_gm_scope(conn, by_player, existing["party_id"])
         conn.execute(
             """UPDATE quests SET title=?, diff=?, xp=?, gold=?, stats=?, stat=?,
-               repeats=?, party_id=?, assigned_to=?, due=?, bounty=?, updated=?
+               repeats=?, party_id=?, assigned_to=?, due=?, bounty=?, bounty_since=?, updated=?
                WHERE id=?""",
-            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, n, quest_id),
+            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, bounty_since, n, quest_id),
         )
     else:
         cur = conn.execute(
@@ -1819,8 +1831,10 @@ def bounty_claim(conn: sqlite3.Connection, quest_id: int):
     """The ledger row that claimed a one-off bounty, or None while it is open."""
     return conn.execute(
         """SELECT l.*, p.name AS player_name FROM ledger l JOIN players p ON p.id=l.player_id
-           WHERE l.kind='quest' AND l.ref_id=? AND l.undone=0 ORDER BY l.id LIMIT 1""",
-        (quest_id,),
+           WHERE l.kind='quest' AND l.ref_id=? AND l.undone=0
+             AND l.created >= COALESCE((SELECT bounty_since FROM quests WHERE id=?), '')
+           ORDER BY l.id LIMIT 1""",
+        (quest_id, quest_id),
     ).fetchone()
 
 

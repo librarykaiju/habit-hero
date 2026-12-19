@@ -277,10 +277,10 @@ class TestServer(unittest.TestCase):
         kid_token = login["token"]
         status, q = self.request("POST", "/api/quest", {
             "title": "Wash the car", "diff": "medium", "party_id": self.party_id,
-            "assigned_to": [self.kid_id], "repeats": 3, "bounty": True,
+            "assigned_to": [], "repeats": 3,
         }, token=self.gm_token)
         self.assertEqual(status, 200, q)
-        # Bounties are one-off and open to anyone.
+        # A quest with no one assigned is a bounty: one-off and open to anyone.
         self.assertEqual((q["bounty"], q["repeats"], q["assigned_to"], q["claimed_by"]), (1, 1, "[]", None))
 
         status, body = self.request("POST", "/api/quest/done", {"quest_id": q["id"], "player_id": self.kid_id}, token=kid_token)
@@ -303,11 +303,21 @@ class TestServer(unittest.TestCase):
         status, body3 = self.request("POST", "/api/quest/done", {"quest_id": q["id"], "player_id": gm_id}, token=self.gm_token)
         self.assertEqual(status, 200, body3)
 
-        # Saving without the flag (as the family dashboard does) keeps it a bounty.
+        # Assigning it to someone takes it off the board.
         status, q2 = self.request("POST", "/api/quest", {
-            "id": q["id"], "title": "Wash both cars", "diff": "medium", "party_id": self.party_id, "assigned_to": [],
+            "id": q["id"], "title": "Wash both cars", "diff": "medium", "party_id": self.party_id, "assigned_to": [self.kid_id],
         }, token=self.gm_token)
-        self.assertEqual(q2["bounty"], 1)
+        self.assertEqual(q2["bounty"], 0)
+
+        # A recurring chore that turns into a bounty starts unclaimed despite its history.
+        status, chore = self.request("POST", "/api/quest", {
+            "title": "Take out trash", "party_id": self.party_id, "assigned_to": [self.kid_id], "repeats": 7,
+        }, token=self.gm_token)
+        self.request("POST", "/api/quest/done", {"quest_id": chore["id"], "player_id": self.kid_id}, token=self.gm_token)
+        status, chore = self.request("POST", "/api/quest", {
+            "id": chore["id"], "title": "Take out trash", "party_id": self.party_id, "assigned_to": [], "repeats": 7,
+        }, token=self.gm_token)
+        self.assertEqual((chore["bounty"], chore["claimed_by"]), (1, None))
 
     def test_quest_can_be_put_away_and_brought_back(self):
         self.make_family()

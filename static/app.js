@@ -580,7 +580,7 @@
 
   function renderQuests() {
     const week = state.me.week || {};
-    const quests = (state.payload.quests || []).filter((q) => !q.hidden && !q.bounty).filter(assignedToMe);
+    const quests = (state.payload.quests || []).filter((q) => !q.hidden && !q.bounty && jsonList(q.assigned_to).includes(state.me.id));
     const body = quests.length ? `<div class="list">${quests.map((q) => {
       const done = (week.quests || {})[q.id] || 0;
       const full = done >= q.repeats;
@@ -748,10 +748,9 @@
         <div class="form-row"><label>Title</label><input name="title" required value="${esc(editing.title || "")}" placeholder="Empty the dishwasher"></div>
         <div class="form-row"><label>Difficulty</label><select name="diff">${options(Object.keys(DIFFS).map((k) => [k, `${k} (+${DIFFS[k][0]} XP, +${DIFFS[k][1]} gold)`]), editing.diff || "easy")}</select></div>
         <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || jsonList(editing.stats)[0] || "DEX")}</select></div>
-        <div class="form-row"><label>Kind</label><select name="bounty">${options([["0", "Regular: on their character sheet every week"], ["1", "Bounty: one-off, first to finish claims it"]], editing.bounty ? "1" : "0")}</select></div>
-        <div class="form-row"><label>Times a week</label><input type="number" name="repeats" min="1" max="21" value="${editing.repeats || 1}"><span class="muted small-text">regular quests only</span></div>
+        <div class="form-row"><label>Times a week</label><input type="number" name="repeats" min="1" max="21" value="${editing.repeats || 1}"><span class="muted small-text">assigned quests only</span></div>
         ${partySelect("party_id", editing.party_id, true)}
-        <fieldset><legend>For (none ticked = everyone; bounties are always for anyone)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
+        <fieldset><legend>For (tick no one to post it on the bounty board: one-off, first to finish claims it)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
         <div class="actions"><button class="primary" type="submit">Save quest</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="quest" data-id="">Cancel</button>` : ""}</div>
       </form>
       ${quests.length ? `<div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>Quest</th><th>Diff</th><th>Repeats</th><th>For</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`);
@@ -1085,8 +1084,8 @@
     bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, reason: d.reason }), "Bonus given."),
     quest: (f, d) => act(() => api("POST", "/quest", {
       id: intOrNull(d.id), title: d.title, diff: d.diff, stat: d.stat, stats: [d.stat], repeats: parseInt(d.repeats, 10) || 1,
-      party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), bounty: d.bounty === "1",
-    }).then((r) => { state.edit.quest = null; return r; }), d.bounty === "1" ? "Bounty posted." : "Quest saved."),
+      party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),
+    }).then((r) => { state.edit.quest = null; return r; }), (r) => (r && r.bounty ? "Posted on the bounty board." : "Quest saved.")),
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
       trophy_item: d.trophy_item || "", trophy_title: "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),
