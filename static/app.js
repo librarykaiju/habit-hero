@@ -270,7 +270,7 @@
 
   function titleBar(name, color, path) {
     return `<div class="panel-title" style="background:${esc(color)}">
-      <span class="name">${esc(name)}</span><span class="path">${esc(path || "")}</span>
+      <span class="name">${esc(name)}</span>
       <span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
     </div>`;
   }
