@@ -13,7 +13,7 @@ Pure functions; heroes.py owns the database rows.
   to the usual STR, CON, DEX, INT, WIS, CHA order.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 METER_MAX = 100
 METER_FLOOR = 20
@@ -107,4 +107,14 @@ def hatch_line(ticks: list[tuple[str, str]]) -> str:
 
 
 def played_today(last_play: str | None, today: date) -> bool:
-    return bool(last_play) and last_play[:10] == today.isoformat()
+    """last_play is a UTC timestamp; "today" is the server's local day, so
+    compare in local time (in the evening, UTC is already tomorrow)."""
+    if not last_play:
+        return False
+    try:
+        when = datetime.fromisoformat(last_play)
+    except ValueError:
+        return last_play[:10] == today.isoformat()
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.astimezone().date() == today
