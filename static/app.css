@@ -732,6 +732,8 @@ tr.put-away td:last-child { opacity: 1; }
 }
 .room-panel .room-scene { border: 0; border-bottom: var(--border); box-shadow: none; }
 .room-svg { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.room-spot-hit { cursor: pointer; }
+.room-spot-hit:hover > * { fill: rgba(35, 33, 54, .10); }
 .room-pet {
   position: absolute;
   left: 46%;

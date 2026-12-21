@@ -183,6 +183,23 @@
     } else {
       out += `<text x="170" y="81" text-anchor="middle" font-family="Space Mono, monospace" font-size="7" fill="#5d5878">trophy shelf</text>`;
     }
+    // clickable spots: tap any spot to choose what goes there
+    for (const spot of SPOTS) {
+      const label = SPOT_LABELS[spot] || spot;
+      let shape = "";
+      if (BACK_SPOTS.has(spot)) {
+        const [x, y, w, h] = BACK_RECTS[spot];
+        shape = `<polygon points="${backOutlinePoints(x, y, w, h)}" fill="transparent"/>`;
+      } else if (SIDE_SPOTS[spot]) {
+        const pl = sideWallPlacement(SIDE_SPOTS[spot]);
+        const pts = pl.poly.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+        shape = `<polygon points="${pts}" fill="transparent"/>`;
+      } else {
+        const [x, y, w, h] = SPOT_RECTS[spot];
+        shape = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="transparent"/>`;
+      }
+      out += `<g class="room-spot-hit" data-act="room-spot" data-spot="${spot}"><title>${HH.esc(label)}</title>${shape}</g>`;
+    }
     const petHtml = pet && HH.creatureSvg
       ? `<div class="room-pet" title="${HH.esc(pet.name || "Pet")}">${HH.creatureSvg(pet, { mood: pet.mood })}</div>` : "";
     return `<div class="room-scene"><svg class="room-svg" viewBox="0 0 340 276" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(me.name)}'s room" xmlns="http://www.w3.org/2000/svg">${out}</svg>${petHtml}</div>`;
@@ -221,27 +238,9 @@
           ${colorRow("Wallpaper", WALLPAPERS, room.wallpaper, "room-wall")}
           ${colorRow("Floor", FLOORS, room.floor, "room-floor")}
         </div>
-        <p class="muted small-text" style="margin-top:.4rem">Pick furniture below to fill each spot. Your pet wanders around and earned trophies fill the shelf.</p>
+        <p class="muted small-text" style="margin-top:.4rem">Tap a spot in the room to change what goes there. Your pet wanders around and earned trophies fill the shelf.</p>
       </div>
     </section>`;
-
-    const spotCards = SPOTS.map((spot) => {
-      const cur = placed[spot];
-      const needed = spot.startsWith("wall") ? "wall" : spot === "corner2" ? "corner" : spot === "rug2" ? "rug" : spot;
-      const opts = owned.filter((o) => o.slot === needed && (!o.spot || o.spot === spot));
-      return `<div class="card">
-        <div class="card-head"><h5>${SPOT_LABELS[spot]}</h5>${cur ? `<span class="pill tag">${c.esc(cur.name)}</span>` : `<span class="muted small-text">empty</span>`}</div>
-        <form class="actions" data-form="room-place" data-spot="${spot}">
-          <select name="owned_id" aria-label="Piece for ${SPOT_LABELS[spot]}">
-            <option value="">${opts.length ? "Pick furniture..." : "Nothing fits yet"}</option>
-            ${opts.map((o) => `<option value="${o.id}" ${cur && cur.id === o.id ? "selected" : ""}>${c.esc(o.name)}</option>`).join("")}
-          </select>
-          <button class="small primary" type="submit" ${opts.length ? "" : "disabled"}>Place</button>
-          ${cur ? `<button type="button" class="small ghost" data-act="room-remove" data-id="${cur.id}">Put away</button>` : ""}
-        </form>
-      </div>`;
-    }).join("");
-    const spotsPanel = c.panel("Room spots", c.PILLS[3], "", `<div class="list">${spotCards}</div>`);
 
     const ownedGrid = owned.length
       ? `<div class="item-grid">${owned.map((o) => furnitureTile(c, o, {
@@ -266,11 +265,76 @@
       : `<p class="empty">The shop is empty right now.</p>`;
     const shopPanel = c.panel("Furniture shop", c.PILLS[5], "", shopGrid + `<p class="muted small-text" style="margin-top:.6rem">Furniture is just for your room. It never changes XP, gold or stats.</p>`);
 
-    return `<div class="grid two">
-      <div class="stack">${roomPanel}${ownedPanel}</div>
-      <div class="stack">${spotsPanel}${shopPanel}</div>
+    return `<div class="stack">
+      ${roomPanel}
+      <div class="grid two">
+        <div class="stack">${ownedPanel}</div>
+        <div class="stack">${shopPanel}</div>
+      </div>
     </div>`;
   };
+
+  function slotForSpot(spot) {
+    return spot.startsWith("wall") ? "wall" : spot === "corner" || spot === "corner2" ? "corner"
+      : spot === "rug" || spot === "rug2" ? "rug" : spot;
+  }
+
+  // Tap a room spot to choose from the furniture that fits it.
+  function openSpotPicker(spot) {
+    const holder = HH._roomState ? HH._roomState() : null;
+    if (!holder) return;
+    const st = holder.state, me = st.me;
+    const owned = (st.payload.player_furniture || []).filter((o) => o.player_id === me.id);
+    const cur = owned.find((o) => o.spot === spot);
+    const needed = slotForSpot(spot);
+    const fitting = owned.filter((o) => o.slot === needed);
+    document.getElementById("room-picker")?.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "room-picker";
+    wrap.className = "modal-backdrop";
+    const cards = fitting.length ? `<div class="item-grid">${fitting.map((o) => `
+      <div class="item-tile rarity-${HH.esc(o.rarity)} ${o.spot === spot ? "equipped" : ""}">
+        <div class="icon">${HH.furnIcon(o)}</div>
+        <div class="nm">${HH.esc(o.name)}</div>
+        <div class="rar">${HH.esc(SLOT_LABELS[o.slot] || o.slot)}${o.spot ? ` · in ${HH.esc(SPOT_LABELS[o.spot] || o.spot)}` : " · storage"}</div>
+        <div class="actions">${o.spot === spot ? `<span class="pill tag">here</span>` : `<button class="small primary" data-place="${o.id}">Place</button>`}</div>
+      </div>`).join("")}</div>` : `<p class="empty">Nothing in your furniture list fits here yet. Check the Furniture shop below.</p>`;
+    wrap.innerHTML = `
+      <div class="modal panel" role="dialog" aria-modal="true" aria-label="Choose furniture for ${HH.esc(SPOT_LABELS[spot] || spot)}">
+        <div class="panel-title" style="background:#f9c076">
+          <span class="name">${HH.esc(SPOT_LABELS[spot] || spot)}</span>
+          <span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+        </div>
+        <div class="panel-body">
+          ${cards}
+          <div class="actions" style="justify-content:center;margin-top:.8rem">
+            ${cur ? `<button class="small ghost" data-remove="${cur.id}">Put away</button>` : ""}
+            <button class="small" data-close>Close</button>
+          </div>
+        </div>
+      </div>`;
+    const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    wrap.addEventListener("click", (e) => {
+      if (e.target === wrap || e.target.hasAttribute("data-close")) { close(); return; }
+      const place = e.target.closest("[data-place]");
+      if (place) {
+        const ownedId = +place.dataset.place;
+        close();
+        HH.act(() => HH.api("POST", "/room/place", { owned_id: ownedId, spot }), "Placed!");
+        return;
+      }
+      const rem = e.target.closest("[data-remove]");
+      if (rem) {
+        const ownedId = +rem.dataset.remove;
+        close();
+        HH.act(() => HH.api("POST", "/room/remove", { owned_id: ownedId }), "Put away.");
+      }
+    });
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(wrap);
+    wrap.querySelector("[data-close]")?.focus();
+  }
 
   function boot() {
     if (!HH.actions) return setTimeout(boot, 0);
@@ -292,10 +356,7 @@
       return HH.act(() => HH.api("POST", "/furniture/buy", { furniture_id: item.id }), "Bought! It's in your furniture list.");
     };
     HH.actions["room-remove"] = (el) => HH.act(() => HH.api("POST", "/room/remove", { owned_id: +el.dataset.id }), "Put away.");
-    HH.forms["room-place"] = (f, d) => {
-      if (!d.owned_id) return HH.flash("Pick a piece first.", true);
-      return HH.act(() => HH.api("POST", "/room/place", { owned_id: +d.owned_id, spot: f.dataset.spot }), "Placed!");
-    };
+    HH.actions["room-spot"] = (el) => openSpotPicker(el.dataset.spot);
   }
   boot();
 })();

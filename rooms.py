@@ -53,6 +53,24 @@ def _paint(c, pts, p):
             c[(x, y)] = p
 
 
+def _poly(c, pts, p):
+    """Fill a polygon on the 24x24 grid (pixel centers inside the edges)."""
+    n = len(pts)
+    for y in range(H):
+        for x in range(W):
+            px, py = x + 0.5, y + 0.5
+            inside = False
+            j = n - 1
+            for i in range(n):
+                xi, yi = pts[i]
+                xj, yj = pts[j]
+                if (yi > py) != (yj > py) and px < (xj - xi) * (py - yi) / (yj - yi) + xi:
+                    inside = not inside
+                j = i
+            if inside:
+                _put(c, x, y, p)
+
+
 def _cells(c):
     return [[x, y, p] for (x, y), p in sorted(c.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
 
@@ -66,65 +84,73 @@ def _star(c, cx, cy, p, s=2):
 
 
 def _bed_cells(color, accent, starry=False):
-    """Top-down bed, headboard at the top (24x24 grid)."""
+    """3/4 isometric bed with raised headboard and blanket."""
     c = {}
-    _rect(c, 4, 1, 19, 22, "a")
-    _paint(c, [(4, 1), (5, 1), (6, 1), (7, 1)], "w")
-    _rect(c, 5, 4, 18, 21, "w")
-    _rect(c, 7, 5, 16, 8, "w")
-    _paint(c, [(7, 5), (8, 5), (9, 5), (10, 5), (16, 7), (16, 8)], "l")
-    _rect(c, 5, 9, 18, 21, "m")
-    _paint(c, [(6, 12), (12, 12), (17, 12), (6, 16), (12, 16), (17, 16), (6, 20), (12, 20), (17, 20)], "d")
-    _paint(c, [(5, 9), (6, 9), (7, 9), (18, 9)], "l")
+    # frame sides
+    _poly(c, [(4, 12), (13, 16), (13, 21), (4, 17)], "a")
+    _poly(c, [(13, 16), (20, 12), (20, 17), (13, 21)], "a")
+    _paint(c, [(5, 17), (6, 18), (7, 18), (8, 19), (9, 19), (10, 20), (11, 20)], "d")
+    # mattress top
+    _poly(c, [(4, 12), (11, 8), (20, 12), (13, 16)], "l")
+    # headboard along the back-left edge
+    _poly(c, [(4, 12), (11, 8), (11, 3), (4, 7)], "a")
+    _paint(c, [(4, 7), (5, 7), (6, 7), (7, 6), (8, 6), (9, 5), (10, 5), (11, 4)], "w")
+    # pillow
+    _poly(c, [(6, 11), (8.5, 9.6), (11, 11), (8.5, 12.4)], "w")
+    _paint(c, [(7, 11), (8, 10), (9, 11)], "l")
+    # blanket
+    _poly(c, [(8.5, 10), (11, 8), (20, 12), (13, 16), (8.5, 13)], "m")
+    _paint(c, [(9, 10), (10, 9), (11, 9), (12, 10)], "l")
+    _paint(c, [(10, 12), (11, 13), (12, 13), (13, 14), (14, 14), (15, 13), (16, 14), (17, 13), (11, 11), (15, 11)], "d")
     if starry:
-        _star(c, 8, 11, "a", 1)
-        _star(c, 15, 15, "a", 1)
-        _star(c, 10, 19, "a", 1)
-        _put(c, 16, 10, "w")
-        _put(c, 7, 15, "w")
-        _put(c, 15, 20, "w")
+        for (x, y) in [(11, 10), (15, 12), (10, 14), (16, 14), (13, 12)]:
+            if (x, y) in c:
+                c[(x, y)] = "a"
+        _paint(c, [(8, 12), (17, 12)], "w")
     return _cells(c)
 
 
 def _rug_cells(color, accent, star=False):
-    """Top-down rug filling the tile."""
+    """Isometric floor rug (diamond/oval in perspective)."""
     c = {}
     if star:
-        _rect(c, 1, 1, 22, 22, "d")
-        _rect(c, 2, 2, 21, 21, "m")
-        _rect(c, 3, 3, 20, 20, "m")
-        _rect(c, 5, 5, 18, 18, "a")
-        _rect(c, 6, 6, 17, 17, "m")
-        _star(c, 12, 12, "a", 4)
-        _paint(c, [(7, 7), (8, 7), (7, 8), (16, 16), (17, 16)], "w")
+        _poly(c, [(2, 12), (12, 3), (22, 12), (12, 21)], "d")
+        _poly(c, [(3.5, 12), (12, 4.8), (20.5, 12), (12, 19.2)], "m")
+        _poly(c, [(5.5, 12), (12, 6.8), (18.5, 12), (12, 17.2)], "a")
+        _poly(c, [(7, 12), (12, 8.5), (17, 12), (12, 15.5)], "m")
+        _star(c, 12, 12, "a", 2)
+        _paint(c, [(8, 8), (9, 7), (10, 7), (7, 9)], "w")
     else:
-        _ellipse(c, 12, 12, 11.0, 11.0, "d")
-        _ellipse(c, 12, 12, 10.0, 10.0, "m")
-        _ellipse(c, 12, 12, 7.5, 7.5, "a")
-        _ellipse(c, 12, 12, 5.5, 5.5, "m")
-        _ellipse(c, 12, 12, 2.5, 2.5, "a")
-        _paint(c, [(7, 7), (8, 6), (9, 6), (6, 9)], "l")
+        _ellipse(c, 12, 12, 10.5, 8.4, "d")
+        _ellipse(c, 12, 12, 9.4, 7.4, "m")
+        _ellipse(c, 12, 12, 6.8, 5.1, "a")
+        _ellipse(c, 12, 12, 5.0, 3.7, "m")
+        _ellipse(c, 12, 12, 2.2, 1.6, "a")
+        _paint(c, [(7, 8), (8, 7), (9, 7), (6, 9)], "l")
+        _paint(c, [(16, 16), (17, 15), (18, 14)], "d")
     return _cells(c)
 
 
 def _desk_cells():
-    """Top-down desk with a chair, seen from above."""
+    """3/4 isometric desk with drawers and a book on top."""
     c = {}
-    _rect(c, 2, 2, 21, 16, "d")
-    _rect(c, 3, 3, 20, 15, "m")
-    _paint(c, [(3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (3, 4), (3, 5), (3, 6)], "l")
-    _paint(c, [(20, 15), (19, 15), (18, 15), (17, 15), (20, 14), (20, 13), (14, 15)], "d")
-    # drawer line and paper/book on the desk
-    _rect(c, 5, 9, 18, 10, "d")
-    _paint(c, [(5, 9), (6, 9), (7, 9)], "a")
-    _rect(c, 6, 5, 11, 7, "a")
-    _rect(c, 13, 5, 18, 7, "w")
-    _paint(c, [(13, 7), (14, 7), (15, 7), (16, 7)], "l")
-    # chair below the desk
-    _rect(c, 8, 17, 15, 23, "d")
-    _rect(c, 9, 18, 14, 22, "m")
-    _paint(c, [(9, 18), (10, 18), (11, 18), (9, 19)], "l")
-    _paint(c, [(14, 22), (13, 22), (12, 22), (14, 21)], "d")
+    # front faces
+    _poly(c, [(3, 10), (13, 14), (13, 20), (3, 16)], "d")
+    _poly(c, [(13, 14), (21, 10), (21, 16), (13, 20)], "m")
+    # table top
+    _poly(c, [(3, 10), (11, 6), (21, 10), (13, 14)], "m")
+    _paint(c, [(3, 10), (4, 10), (5, 9), (6, 9), (7, 8), (8, 8), (9, 7), (10, 7), (11, 6), (12, 7)], "l")
+    # drawers on the front-left face
+    _paint(c, [(5, 13), (6, 13), (7, 14), (8, 14), (9, 15), (10, 15), (11, 16)], "d")
+    _paint(c, [(7, 15), (8, 15), (10, 16)], "a")
+    # legs
+    _rect(c, 3, 16, 4, 21, "m")
+    _rect(c, 20, 16, 21, 21, "m")
+    _rect(c, 13, 20, 14, 23, "m")
+    # book and paper on top
+    _poly(c, [(8, 8), (11, 7), (14, 9), (11, 10)], "a")
+    _poly(c, [(15, 8), (18, 7), (19, 8), (16, 9)], "w")
+    _paint(c, [(16, 9), (17, 8)], "l")
     return _cells(c)
 
 
@@ -229,46 +255,53 @@ def _mirror_cells():
 
 
 def _potted_plant_cells():
-    """Top-down potted plant."""
+    """3/4 potted plant in a terracotta pot."""
     c = {}
-    _ellipse(c, 12, 12, 8.0, 8.0, "d")
-    _ellipse(c, 12, 12, 7.0, 7.0, "a")
-    _ellipse(c, 12, 12, 5.6, 5.6, "d")
-    _ellipse(c, 12, 11, 5.0, 4.6, "m")
-    _ellipse(c, 7, 10, 3.0, 3.0, "m")
-    _ellipse(c, 17, 10, 3.0, 3.0, "m")
-    _ellipse(c, 12, 16, 3.5, 2.8, "m")
-    _ellipse(c, 9, 7, 2.5, 2.0, "l")
-    _paint(c, [(15, 15), (16, 14), (18, 11), (10, 17)], "d")
-    _put(c, 12, 11, "l")
-    _put(c, 13, 12, "l")
+    _rect(c, 8, 14, 15, 15, "a")
+    _paint(c, [(8, 14), (9, 14)], "w")
+    _rect(c, 8, 16, 15, 18, "a")
+    _rect(c, 9, 19, 14, 21, "a")
+    _paint(c, [(14, 21), (15, 18), (16, 14)], "d")
+    _ellipse(c, 12, 7, 5, 4, "m")
+    _ellipse(c, 7, 10, 3, 2.5, "m")
+    _ellipse(c, 17, 10, 3, 2.5, "m")
+    _ellipse(c, 10, 11, 2.5, 2.2, "m")
+    _ellipse(c, 14, 11, 2.5, 2.2, "m")
+    _paint(c, [(9, 4), (10, 3), (11, 3), (12, 3), (13, 4), (8, 6), (4, 9), (5, 9), (3, 10)], "l")
+    _paint(c, [(15, 9), (16, 10), (17, 10), (19, 11), (14, 12), (11, 12), (15, 6), (16, 5)], "d")
+    _rect(c, 11, 12, 12, 14, "d")
     return _cells(c)
 
 
 def _floor_lamp_cells():
-    """Top-down lamp: round shade with a glowing centre."""
+    """3/4 floor lamp with a tall shade and stand."""
     c = {}
-    _ellipse(c, 12, 12, 9.5, 9.5, "d")
-    _ellipse(c, 12, 12, 8.5, 8.5, "m")
-    _ellipse(c, 12, 12, 5.5, 5.5, "l")
-    _ellipse(c, 12, 12, 2.6, 2.6, "a")
-    _ellipse(c, 12, 12, 1.0, 1.0, "d")
-    _paint(c, [(8, 6), (9, 5), (10, 5)], "w")
-    _paint(c, [(16, 18), (17, 17), (18, 16)], "d")
+    _ellipse(c, 12, 21, 5, 2, "a")
+    _rect(c, 11, 10, 12, 20, "a")
+    _rect(c, 10, 3, 13, 3, "m")
+    _rect(c, 9, 4, 14, 4, "m")
+    _rect(c, 8, 5, 15, 6, "m")
+    _rect(c, 7, 7, 16, 9, "m")
+    _paint(c, [(10, 3), (9, 4), (8, 5), (7, 7), (7, 8), (8, 6)], "l")
+    _paint(c, [(15, 6), (16, 7), (16, 8), (16, 9), (15, 9), (14, 9)], "d")
+    _rect(c, 8, 10, 15, 10, "a")
     return _cells(c)
 
 
 def _small_tree_cells():
-    """Top-down small tree canopy."""
+    """3/4 small tree in a pot."""
     c = {}
-    _ellipse(c, 12, 12, 11.2, 11.2, "d")
-    _ellipse(c, 12, 12, 10.0, 10.0, "m")
-    _ellipse(c, 9, 9, 5.0, 4.6, "l")
-    _ellipse(c, 15, 15, 4.4, 4.0, "d")
-    _ellipse(c, 15, 8, 3.0, 2.8, "m")
-    _ellipse(c, 8, 15, 2.8, 2.6, "m")
-    _paint(c, [(14, 6), (15, 6), (16, 7), (17, 9), (13, 3), (11, 2), (9, 3)], "l")
-    _paint(c, [(17, 13), (18, 15), (17, 16), (15, 18), (13, 18), (11, 17)], "d")
+    _rect(c, 8, 18, 15, 21, "a")
+    _paint(c, [(8, 18), (9, 18)], "w")
+    _paint(c, [(14, 21), (15, 19)], "d")
+    _rect(c, 11, 13, 12, 18, "a")
+    _paint(c, [(12, 13), (12, 14), (12, 15), (12, 16), (12, 17)], "d")
+    _ellipse(c, 12, 7, 8, 6, "m")
+    _ellipse(c, 6, 10, 3, 3, "m")
+    _ellipse(c, 18, 10, 3, 3, "m")
+    _ellipse(c, 12, 11, 5, 2.5, "m")
+    _paint(c, [(8, 3), (9, 2), (10, 2), (11, 2), (12, 2), (13, 3), (7, 5), (8, 4), (5, 8), (4, 9)], "l")
+    _paint(c, [(15, 9), (16, 10), (17, 10), (19, 11), (14, 12), (13, 12), (16, 7), (15, 4)], "d")
     return _cells(c)
 
 
