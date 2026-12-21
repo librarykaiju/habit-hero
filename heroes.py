@@ -61,10 +61,16 @@ GOAL_SIZES = {
 }
 TROPHY_BONUS_XP = 25
 TROPHY_BONUS_GOLD = 5
-HABIT_KID = (5, 0)
+# Every habit tick pays 5 XP and 1 gold, whether a kid or a grown-up logs it.
+HABIT_KID = (5, 1)
 HABIT_PARENT = (5, 1)
+# Once a week, doing habits on 5 different days pays a small gold bonus.
+HABIT_WEEK_BONUS_DAYS = 5
+HABIT_WEEK_BONUS_GOLD = 5
+HABIT_COUNT_MODES = ("tick", "amount")
+ACTIVE_MINUTES_TITLE = "Active minutes"
 
-# Fitness rules
+# Fitness / amount-habit rules
 FIT_MINUTES_PER_XP = 3
 FIT_XP_DAILY_CAP = 60
 FIT_DEFAULT_TARGET = 150
@@ -248,6 +254,9 @@ def _schema_sql() -> str:
             assigned_to TEXT NOT NULL,
             trophy_enabled INTEGER NOT NULL DEFAULT 1,
             template INTEGER NOT NULL DEFAULT 0,
+            count_mode TEXT NOT NULL DEFAULT 'tick',
+            unit TEXT,
+            target INTEGER,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
@@ -387,6 +396,25 @@ def _schema_sql() -> str:
             PRIMARY KEY (player_id, habit_id, week)
         );
 
+        CREATE TABLE IF NOT EXISTS habit_target_weeks (
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+            week TEXT NOT NULL,
+            trigger_ledger_id INTEGER,
+            bonus_ledger_id INTEGER,
+            created TEXT NOT NULL,
+            PRIMARY KEY (player_id, habit_id, week)
+        );
+
+        CREATE TABLE IF NOT EXISTS habit_week_bonus (
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            week TEXT NOT NULL,
+            trigger_ledger_id INTEGER,
+            bonus_ledger_id INTEGER,
+            created TEXT NOT NULL,
+            PRIMARY KEY (player_id, week)
+        );
+
         CREATE TABLE IF NOT EXISTS pets (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -441,6 +469,9 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "habits", "trophy_title", "TEXT")
     _ensure_column(conn, "habits", "trophy_item", "TEXT")
     _ensure_column(conn, "habits", "template", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "habits", "count_mode", "TEXT NOT NULL DEFAULT 'tick'")
+    _ensure_column(conn, "habits", "unit", "TEXT")
+    _ensure_column(conn, "habits", "target", "INTEGER")
     _ensure_column(conn, "armory", "item_key", "TEXT")
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
 
@@ -451,6 +482,7 @@ def init_db():
         _init_schema(conn)
         _repair_imported_players(conn)
         backfill_player_extras(conn)
+        _migrate_fitness_to_habits(conn)
 
 
 DEFAULT_IMPORT_PIN = "0000"
@@ -824,8 +856,10 @@ def week_summary(conn: sqlite3.Connection, player_id: int, today: date | None = 
     quests: dict[str, int] = {}
     habits: dict[str, list[str]] = {}
     pending_habits: dict[str, list[str]] = {}
+    habit_amounts: dict[str, int] = {}
+    pending_habit_amounts: dict[str, int] = {}
     for r in conn.execute(
-        """SELECT kind, ref_id, log_date, pending FROM ledger
+        """SELECT kind, ref_id, log_date, pending, amount FROM ledger
            WHERE player_id=? AND undone=0 AND log_date>=? AND kind IN ('quest','habit')""",
         (player_id, start),
     ):
@@ -835,9 +869,11 @@ def week_summary(conn: sqlite3.Connection, player_id: int, today: date | None = 
         elif r["kind"] == "habit":
             bucket = pending_habits if r["pending"] else habits
             bucket.setdefault(key, []).append(r["log_date"])
-    target_row = conn.execute(
-        "SELECT target FROM fitness_targets WHERE player_id=? AND week=?", (player_id, start)
-    ).fetchone()
+            amt = r["amount"] or 0
+            if amt:
+                sums = pending_habit_amounts if r["pending"] else habit_amounts
+                sums[key] = sums.get(key, 0) + amt
+    fit_habit = active_minutes_habit(conn, player_id)
     done_today = conn.execute(
         """SELECT COUNT(*) AS c FROM ledger WHERE player_id=? AND undone=0 AND pending=0
            AND log_date=? AND kind IN ('quest','habit','fit','goal')""",
@@ -848,8 +884,10 @@ def week_summary(conn: sqlite3.Connection, player_id: int, today: date | None = 
         "quests": quests,
         "habits": habits,
         "pending_habits": pending_habits,
-        "fit_minutes": fitness_week_minutes(conn, player_id, today),
-        "fit_target": target_row["target"] if target_row else FIT_DEFAULT_TARGET,
+        "habit_amounts": habit_amounts,
+        "pending_habit_amounts": pending_habit_amounts,
+        "fit_minutes": _week_amount(conn, fit_habit["id"], player_id, week_start(today)) if fit_habit else 0,
+        "fit_target": (fit_habit["target"] or FIT_DEFAULT_TARGET) if fit_habit else FIT_DEFAULT_TARGET,
         "done_today": done_today,
     }
 
@@ -1047,8 +1085,8 @@ def undo_ledger(conn: sqlite3.Connection, ledger_id: int, actor_is_gm: bool = Tr
     ).fetchone()
     if not row:
         raise ValueError("Entry not found or already undone")
-    if row["kind"] == "trophy":
-        raise ValueError("Trophy bonuses follow their habit days; undo a habit day instead")
+    if row["kind"] in ("trophy", "habit_target", "habit_week"):
+        raise ValueError("Weekly bonuses follow their habit days; undo a habit day instead")
     # Non-GM can only undo their own recent entries (same calendar day)
     if not actor_is_gm:
         if row["log_date"] != date.today().isoformat():
@@ -1203,6 +1241,8 @@ def _habit_day_applied(conn, row):
         conn.execute("UPDATE players SET treats=COALESCE(treats,0)+1 WHERE id=?", (pid,))
     maybe_hatch(conn, pid)
     _check_trophy(conn, row)
+    _check_habit_target_bonus(conn, row)
+    _check_habit_week_bonus(conn, row)
 
 
 def _week_count(conn, habit_id: int, player_id: int, week: date) -> int:
@@ -1214,13 +1254,46 @@ def _week_count(conn, habit_id: int, player_id: int, week: date) -> int:
     ).fetchone()["c"]
 
 
+def _week_amount(conn, habit_id: int, player_id: int, week: date) -> int:
+    end = week + timedelta(days=6)
+    row = conn.execute(
+        """SELECT COALESCE(SUM(amount),0) AS total FROM ledger WHERE kind='habit' AND ref_id=? AND player_id=?
+           AND pending=0 AND undone=0 AND log_date>=? AND log_date<=?""",
+        (habit_id, player_id, week.isoformat(), end.isoformat()),
+    ).fetchone()
+    return int(row["total"] or 0)
+
+
+def _habit_amount_on_date(conn, habit_id: int, player_id: int, log_date: str) -> int:
+    """Credited units on a date, including pending logs so they reserve cap."""
+    row = conn.execute(
+        """SELECT COALESCE(SUM(amount),0) AS total FROM ledger WHERE kind='habit' AND ref_id=?
+           AND player_id=? AND log_date=? AND undone=0""",
+        (habit_id, player_id, log_date),
+    ).fetchone()
+    return int(row["total"] or 0)
+
+
+def _habit_days_this_week(conn, player_id: int, week: date) -> int:
+    end = week + timedelta(days=6)
+    return conn.execute(
+        """SELECT COUNT(DISTINCT log_date) AS c FROM ledger WHERE player_id=? AND kind='habit'
+           AND pending=0 AND undone=0 AND log_date>=? AND log_date<=?""",
+        (player_id, week.isoformat(), end.isoformat()),
+    ).fetchone()["c"]
+
+
 def _check_trophy(conn, row):
     habit = conn.execute("SELECT * FROM habits WHERE id=?", (row["ref_id"],)).fetchone()
     if not habit:
         return
     pid = row["player_id"]
     week = week_start(parse_date(row["log_date"]))
-    if _week_count(conn, habit["id"], pid, week) < habit["week_aim"]:
+    if (habit["count_mode"] or "tick") == "amount":
+        target = habit["target"] or 0
+        if target <= 0 or _week_amount(conn, habit["id"], pid, week) < target:
+            return
+    elif _week_count(conn, habit["id"], pid, week) < habit["week_aim"]:
         return
     if conn.execute(
         "SELECT 1 FROM trophy_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week.isoformat())
@@ -1234,6 +1307,60 @@ def _check_trophy(conn, row):
         (pid, habit["id"], week.isoformat(), row["id"], bonus_id, now_iso()),
     )
     _sync_trophy_item(conn, pid, habit, announce=True)
+
+
+def _check_habit_target_bonus(conn, row):
+    """Amount habits pay the old fitness weekly bonus when their target is reached."""
+    habit = conn.execute("SELECT * FROM habits WHERE id=?", (row["ref_id"],)).fetchone()
+    if not habit or (habit["count_mode"] or "tick") != "amount":
+        return
+    target = habit["target"] or 0
+    if target <= 0:
+        return
+    pid = row["player_id"]
+    week = week_start(parse_date(row["log_date"])).isoformat()
+    if _week_amount(conn, habit["id"], pid, parse_date(week)) < target:
+        return
+    if conn.execute(
+        "SELECT 1 FROM habit_target_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week)
+    ).fetchone():
+        return
+    bonus_id = add_ledger(
+        conn, "habit_target", habit["id"], pid, habit["party_id"], FIT_WEEKLY_BONUS_XP, FIT_WEEKLY_BONUS_GOLD,
+        parse_date(row["log_date"]), row["by"], note=f"Weekly target: {habit['title']}",
+    )
+    conn.execute(
+        """INSERT INTO habit_target_weeks (player_id, habit_id, week, trigger_ledger_id, bonus_ledger_id, created)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (pid, habit["id"], week, row["id"], bonus_id, now_iso()),
+    )
+    emit({"type": "bonus", "player_id": pid,
+          "message": f"Weekly target reached for {habit['title']}: +{FIT_WEEKLY_BONUS_XP} XP, +{FIT_WEEKLY_BONUS_GOLD} gold"})
+
+
+def _check_habit_week_bonus(conn, row):
+    """Once a week, habit days on 5 different days pay a small gold bonus."""
+    pid = row["player_id"]
+    week = week_start(parse_date(row["log_date"]))
+    if _habit_days_this_week(conn, pid, week) < HABIT_WEEK_BONUS_DAYS:
+        return
+    if conn.execute(
+        "SELECT 1 FROM habit_week_bonus WHERE player_id=? AND week=?", (pid, week.isoformat())
+    ).fetchone():
+        return
+    owner = conn.execute("SELECT party_id FROM players WHERE id=?", (pid,)).fetchone()
+    bonus_id = add_ledger(
+        conn, "habit_week", None, pid, owner["party_id"] if owner else None, 0, HABIT_WEEK_BONUS_GOLD,
+        parse_date(row["log_date"]), row["by"],
+        note=f"Habit bonus: {HABIT_WEEK_BONUS_DAYS} days this week",
+    )
+    conn.execute(
+        """INSERT INTO habit_week_bonus (player_id, week, trigger_ledger_id, bonus_ledger_id, created)
+           VALUES (?, ?, ?, ?, ?)""",
+        (pid, week.isoformat(), row["id"], bonus_id, now_iso()),
+    )
+    emit({"type": "bonus", "player_id": pid,
+          "message": f"Habit bonus: {HABIT_WEEK_BONUS_DAYS} days this week, +{HABIT_WEEK_BONUS_GOLD} gold"})
 
 
 def _sync_trophy_item(conn, player_id: int, habit, announce: bool = False):
@@ -1283,18 +1410,52 @@ def on_entry_reverted(conn, row):
     if not habit:
         return
     week = week_start(parse_date(row["log_date"]))
-    tw = conn.execute(
-        "SELECT * FROM trophy_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week.isoformat())
+    week_s = week.isoformat()
+    is_amount = (habit["count_mode"] or "tick") == "amount"
+    # Amount-habit weekly target bonus.
+    ttw = conn.execute(
+        "SELECT * FROM habit_target_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week_s)
     ).fetchone()
-    if tw and _week_count(conn, habit["id"], pid, week) < habit["week_aim"]:
-        bonus = conn.execute("SELECT * FROM ledger WHERE id=? AND undone=0", (tw["bonus_ledger_id"],)).fetchone()
+    if ttw and is_amount and _week_amount(conn, habit["id"], pid, week) < (habit["target"] or 0):
+        bonus = conn.execute(
+            "SELECT * FROM ledger WHERE id=? AND undone=0", (ttw["bonus_ledger_id"],)
+        ).fetchone() if ttw["bonus_ledger_id"] else None
         if bonus:
             _deduct_xp_gold(conn, pid, bonus["xp"], bonus["gold"])
             conn.execute("UPDATE ledger SET undone=1, updated=? WHERE id=?", (now_iso(), bonus["id"]))
         conn.execute(
-            "DELETE FROM trophy_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week.isoformat())
+            "DELETE FROM habit_target_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week_s)
+        )
+    # Trophy week.
+    tw = conn.execute(
+        "SELECT * FROM trophy_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week_s)
+    ).fetchone()
+    still_met = (_week_amount(conn, habit["id"], pid, week) >= (habit["target"] or 0)) if is_amount else (
+        _week_count(conn, habit["id"], pid, week) >= habit["week_aim"]
+    )
+    if tw and not still_met:
+        bonus = conn.execute(
+            "SELECT * FROM ledger WHERE id=? AND undone=0", (tw["bonus_ledger_id"],)
+        ).fetchone() if tw["bonus_ledger_id"] else None
+        if bonus:
+            _deduct_xp_gold(conn, pid, bonus["xp"], bonus["gold"])
+            conn.execute("UPDATE ledger SET undone=1, updated=? WHERE id=?", (now_iso(), bonus["id"]))
+        conn.execute(
+            "DELETE FROM trophy_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], week_s)
         )
         _sync_trophy_item(conn, pid, habit)
+    # Weekly 5-day habit bonus.
+    hwb = conn.execute(
+        "SELECT * FROM habit_week_bonus WHERE player_id=? AND week=?", (pid, week_s)
+    ).fetchone()
+    if hwb and _habit_days_this_week(conn, pid, week) < HABIT_WEEK_BONUS_DAYS:
+        bonus = conn.execute(
+            "SELECT * FROM ledger WHERE id=? AND undone=0", (hwb["bonus_ledger_id"],)
+        ).fetchone() if hwb["bonus_ledger_id"] else None
+        if bonus:
+            _deduct_xp_gold(conn, pid, bonus["xp"], bonus["gold"])
+            conn.execute("UPDATE ledger SET undone=1, updated=? WHERE id=?", (now_iso(), bonus["id"]))
+        conn.execute("DELETE FROM habit_week_bonus WHERE player_id=? AND week=?", (pid, week_s))
 
 
 def equip_item(conn, data: dict, by_player) -> dict:
@@ -1860,26 +2021,22 @@ def count_done_this_week(conn: sqlite3.Connection, ref_id: int, player_id: int, 
 
 
 def fitness_week_minutes(conn: sqlite3.Connection, player_id: int, d: date) -> int:
-    start = week_start(d)
-    rows = conn.execute(
-        """SELECT COALESCE(SUM(l.amount),0) AS total FROM ledger l
-           JOIN fitness_log f ON f.ledger_id=l.id
-           WHERE l.player_id=? AND l.kind='fit' AND l.undone=0 AND l.pending=0
-           AND l.log_date>=? AND l.log_date<=?""",
-        (player_id, start.isoformat(), d.isoformat()),
-    ).fetchall()
-    return rows[0]["total"] or 0
+    habit = active_minutes_habit(conn, player_id)
+    if not habit:
+        return 0
+    return _week_amount(conn, habit["id"], player_id, week_start(d))
 
 
 def fitness_day_minutes(conn: sqlite3.Connection, player_id: int, d: date) -> int:
-    rows = conn.execute(
-        """SELECT COALESCE(SUM(l.amount),0) AS total FROM ledger l
-           JOIN fitness_log f ON f.ledger_id=l.id
-           WHERE l.player_id=? AND l.kind='fit' AND l.undone=0 AND l.pending=0
-           AND l.log_date=?""",
-        (player_id, d.isoformat()),
-    ).fetchall()
-    return rows[0]["total"] or 0
+    habit = active_minutes_habit(conn, player_id)
+    if not habit:
+        return 0
+    row = conn.execute(
+        """SELECT COALESCE(SUM(amount),0) AS total FROM ledger
+           WHERE player_id=? AND kind='habit' AND ref_id=? AND undone=0 AND pending=0 AND log_date=?""",
+        (player_id, habit["id"], d.isoformat()),
+    ).fetchone()
+    return int(row["total"] or 0)
 
 
 # ---------------------------------------------------------------------------
@@ -2065,7 +2222,21 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     stat = data.get("stat", "STR")
     if stat not in STATS:
         raise ValueError(f"Invalid stat: {stat}")
+    count_mode = data.get("count_mode") or "tick"
+    if count_mode not in HABIT_COUNT_MODES:
+        raise ValueError("Counts must be once a day or an amount")
     week_aim = int(data.get("week_aim", 7))
+    if count_mode == "amount":
+        unit = (str(data.get("unit") or "minutes")).strip()[:20] or "minutes"
+        try:
+            target = int(data.get("target") or 0)
+        except (TypeError, ValueError):
+            target = 0
+        if target <= 0:
+            raise ValueError("Weekly target must be positive")
+    else:
+        unit = None
+        target = None
     party_id = data.get("party_id")
     if party_id is not None:
         party_id = int(party_id)
@@ -2092,8 +2263,10 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             assert_gm_scope(conn, by_player, existing["party_id"])
         conn.execute(
             """UPDATE habits SET title=?, stat=?, week_aim=?, party_id=?,
-               assigned_to=?, trophy_enabled=?, trophy_title=?, trophy_item=?, template=?, updated=? WHERE id=?""",
-            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item, template, n, habit_id),
+               assigned_to=?, trophy_enabled=?, trophy_title=?, trophy_item=?, template=?,
+               count_mode=?, unit=?, target=?, updated=? WHERE id=?""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item,
+             template, count_mode, unit, target, n, habit_id),
         )
         # Renamed or switched-off trophies update the items heroes already hold.
         habit_row = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
@@ -2101,9 +2274,11 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             _sync_trophy_item(conn, r["player_id"], habit_row)
     else:
         cur = conn.execute(
-            """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title, trophy_item, template, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item, template, n, n),
+            """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title,
+                                   trophy_item, template, count_mode, unit, target, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item,
+             template, count_mode, unit, target, n, n),
         )
         habit_id = cur.lastrowid
     return row_to_dict(conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone())
@@ -2117,6 +2292,8 @@ def tick_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         raise ValueError("Habit not found")
     if habit["template"]:
         raise ValueError("That habit is a template. Assign it to a hero first")
+    if (habit["count_mode"] or "tick") == "amount":
+        raise ValueError("This habit counts an amount. Log an amount instead")
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to log for this player")
     d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
@@ -2124,10 +2301,8 @@ def tick_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     if count_done_on_date(conn, habit_id, player_id, "habit", d) > 0:
         raise ValueError("Habit already ticked for this date")
 
-    # Payout: parent/GM-made gives 1 gold, kid-made gives 0 gold. In Phase 1
-    # we can't easily know who authored the habit, so default to parent payout
-    # when a GM logs it, otherwise kid payout for self logs.
-    xp, base_gold = HABIT_PARENT if by_player["is_gm"] else HABIT_KID
+    # Every habit tick pays 5 XP and 1 gold.
+    xp, base_gold = HABIT_KID
     pending = entry_needs_approval(conn, by_player, player_id)
     lid = add_ledger(
         conn,
@@ -2143,6 +2318,53 @@ def tick_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         note=habit["title"],
     )
     return {"ledger_id": lid, "pending": pending, "xp": xp, "gold": base_gold}
+
+
+def log_habit_amount(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    """Log an amount (minutes, pages...) toward an amount habit."""
+    habit_id = int(data["habit_id"])
+    player_id = int(data["player_id"])
+    try:
+        amount = int(data["amount"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Enter an amount")
+    if amount <= 0:
+        raise ValueError("Amount must be positive")
+    habit = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
+    if not habit:
+        raise ValueError("Habit not found")
+    if habit["template"]:
+        raise ValueError("That habit is a template. Assign it to a hero first")
+    if (habit["count_mode"] or "tick") != "amount":
+        raise ValueError("This habit counts once a day. Tick it instead")
+    if not player_visible(conn, by_player, player_id):
+        raise PermissionError("Not allowed to log for this player")
+    d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
+
+    # 1 XP per 3 units, daily cap 60 XP (180 units).
+    cap_units = FIT_XP_DAILY_CAP * FIT_MINUTES_PER_XP
+    already = _habit_amount_on_date(conn, habit_id, player_id, d.isoformat())
+    remaining = max(0, cap_units - already)
+    if remaining <= 0:
+        raise ValueError("Daily cap reached for this habit")
+    credit = min(amount, remaining)
+    xp = credit // FIT_MINUTES_PER_XP
+    week_s = week_start(d).isoformat()
+    had_bonus = conn.execute(
+        "SELECT 1 FROM habit_target_weeks WHERE player_id=? AND habit_id=? AND week=?", (player_id, habit_id, week_s)
+    ).fetchone() is not None
+    pending = entry_needs_approval(conn, by_player, player_id)
+    lid = add_ledger(
+        conn, "habit", habit_id, player_id, habit["party_id"], xp, 0, d, by_player["name"],
+        pending=pending, amount=credit, note=habit["title"],
+    )
+    has_bonus = conn.execute(
+        "SELECT 1 FROM habit_target_weeks WHERE player_id=? AND habit_id=? AND week=?", (player_id, habit_id, week_s)
+    ).fetchone() is not None
+    return {
+        "ledger_id": lid, "pending": pending, "xp": xp, "gold": 0,
+        "credited": credit, "amount": credit, "bonus": (not had_bonus) and has_bonus,
+    }
 
 
 def delete_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
@@ -2260,7 +2482,114 @@ def delete_goal(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
 # ---------------------------------------------------------------------------
 
 
+def _habit_assigned_ids(raw) -> list[int]:
+    try:
+        lst = json.loads(raw or "[]")
+    except Exception:
+        return []
+    out = []
+    if isinstance(lst, list):
+        for x in lst:
+            try:
+                out.append(int(x))
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def active_minutes_habit(conn: sqlite3.Connection, player_id: int, create: bool = False):
+    """The hero's 'Active minutes' amount habit (one per hero)."""
+    rows = conn.execute(
+        "SELECT * FROM habits WHERE title=? AND count_mode='amount' ORDER BY id", (ACTIVE_MINUTES_TITLE,)
+    ).fetchall()
+    for h in rows:
+        if player_id in _habit_assigned_ids(h["assigned_to"]):
+            return h
+    if not create:
+        return None
+    player = conn.execute("SELECT * FROM players WHERE id=?", (player_id,)).fetchone()
+    if not player:
+        raise ValueError("Player not found")
+    tr = conn.execute(
+        "SELECT target FROM fitness_targets WHERE player_id=? ORDER BY week DESC, id DESC LIMIT 1", (player_id,)
+    ).fetchone()
+    target = int(tr["target"]) if tr and tr["target"] else FIT_DEFAULT_TARGET
+    if target <= 0:
+        target = FIT_DEFAULT_TARGET
+    n = now_iso()
+    hid = conn.execute(
+        """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title,
+                               trophy_item, template, count_mode, unit, target, created, updated)
+           VALUES (?, 'STR', 7, ?, ?, 1, NULL, 'gloves', 0, 'amount', 'minutes', ?, ?, ?)""",
+        (ACTIVE_MINUTES_TITLE, player["party_id"], json.dumps([player_id]), target, n, n),
+    ).lastrowid
+    return conn.execute("SELECT * FROM habits WHERE id=?", (hid,)).fetchone()
+
+
+def _migrate_fitness_to_habits(conn: sqlite3.Connection):
+    """Move older fitness logs and targets into an 'Active minutes' amount habit
+    for each hero who has fitness history or targets. Safe to run repeatedly."""
+    player_ids = set()
+    for sql in (
+        "SELECT DISTINCT player_id FROM fitness_log",
+        "SELECT DISTINCT player_id FROM fitness_targets",
+        "SELECT DISTINCT player_id FROM ledger WHERE kind IN ('fit', 'fitness')",
+    ):
+        for r in conn.execute(sql):
+            if r["player_id"] is not None:
+                player_ids.add(r["player_id"])
+    if not player_ids:
+        return
+    n = now_iso()
+    for pid in sorted(player_ids):
+        player = conn.execute("SELECT * FROM players WHERE id=?", (pid,)).fetchone()
+        if not player:
+            continue
+        habit = active_minutes_habit(conn, pid)
+        if not habit:
+            tr = conn.execute(
+                "SELECT target FROM fitness_targets WHERE player_id=? ORDER BY week DESC, id DESC LIMIT 1", (pid,)
+            ).fetchone()
+            target = int(tr["target"]) if tr and tr["target"] else FIT_DEFAULT_TARGET
+            if target <= 0:
+                target = FIT_DEFAULT_TARGET
+            hid = conn.execute(
+                """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title,
+                                       trophy_item, template, count_mode, unit, target, created, updated)
+                   VALUES (?, 'STR', 7, ?, ?, 1, NULL, 'gloves', 0, 'amount', 'minutes', ?, ?, ?)""",
+                (ACTIVE_MINUTES_TITLE, player["party_id"], json.dumps([pid]), target, n, n),
+            ).lastrowid
+            habit = conn.execute("SELECT * FROM habits WHERE id=?", (hid,)).fetchone()
+        conn.execute(
+            "UPDATE ledger SET kind='habit', ref_id=?, updated=? WHERE kind IN ('fit', 'fitness') AND player_id=?",
+            (habit["id"], n, pid),
+        )
+        # Count past weeks that met the target toward trophies (no extra XP/gold).
+        rows = conn.execute(
+            """SELECT id, log_date, amount FROM ledger WHERE kind='habit' AND ref_id=? AND player_id=?
+               AND pending=0 AND undone=0 AND amount IS NOT NULL ORDER BY id""",
+            (habit["id"], pid),
+        ).fetchall()
+        sums, first = {}, {}
+        for r in rows:
+            wk = week_start(parse_date(r["log_date"])).isoformat()
+            sums[wk] = sums.get(wk, 0) + max(0, int(r["amount"] or 0))
+            first.setdefault(wk, r["id"])
+        target = habit["target"] or FIT_DEFAULT_TARGET
+        for wk, total in sums.items():
+            if total >= target and not conn.execute(
+                "SELECT 1 FROM trophy_weeks WHERE player_id=? AND habit_id=? AND week=?", (pid, habit["id"], wk)
+            ).fetchone():
+                conn.execute(
+                    """INSERT INTO trophy_weeks (player_id, habit_id, week, trigger_ledger_id, bonus_ledger_id, created)
+                       VALUES (?, ?, ?, ?, NULL, ?)""",
+                    (pid, habit["id"], wk, first[wk], n),
+                )
+        _sync_trophy_item(conn, pid, habit)
+
+
 def log_fitness(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    """Compatibility endpoint: logs minutes to the hero's Active minutes habit."""
     player_id = int(data["player_id"])
     minutes = int(data["minutes"])
     if minutes <= 0:
@@ -2268,56 +2597,20 @@ def log_fitness(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to log for this player")
     d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
-
-    # 1 XP per 3 active minutes, daily cap 60 XP
-    today_minutes = fitness_day_minutes(conn, player_id, d)
-    remaining = max(0, FIT_XP_DAILY_CAP * FIT_MINUTES_PER_XP - today_minutes)
-    credit = min(minutes, remaining)
-    xp = credit // FIT_MINUTES_PER_XP
-    gold = 0
-
-    week_start_d = week_start(d)
-    target_row = conn.execute(
-        "SELECT target FROM fitness_targets WHERE player_id=? AND week=?",
-        (player_id, week_start_d.isoformat()),
-    ).fetchone()
-    target = target_row["target"] if target_row else FIT_DEFAULT_TARGET
-
-    before = fitness_week_minutes(conn, player_id, d)
-    after = before + credit
-    bonus_paid = False
-    if before < target and after >= target:
-        xp += FIT_WEEKLY_BONUS_XP
-        gold += FIT_WEEKLY_BONUS_GOLD
-        bonus_paid = True
-
-    pending = entry_needs_approval(conn, by_player, player_id)
-    lid = add_ledger(
-        conn,
-        "fit",
-        None,
-        player_id,
-        None,
-        xp,
-        gold,
-        d,
-        by_player["name"],
-        pending=pending,
-        amount=credit,
-        note=f"{minutes} min fitness" + (" + weekly bonus" if bonus_paid else ""),
+    habit = active_minutes_habit(conn, player_id, create=True)
+    res = log_habit_amount(
+        conn, {"habit_id": habit["id"], "player_id": player_id, "amount": minutes, "date": d.isoformat()}, by_player
     )
-    conn.execute(
-        """INSERT INTO fitness_log (player_id, minutes, log_date, ledger_id, by, created, updated)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (player_id, minutes, d.isoformat(), lid, by_player["name"], now_iso(), now_iso()),
-    )
-    return {"ledger_id": lid, "pending": pending, "bonus": bonus_paid, "credited_minutes": credit}
+    return {
+        "ledger_id": res["ledger_id"], "pending": res["pending"], "bonus": res["bonus"],
+        "credited_minutes": res["credited"],
+    }
 
 
 def undo_fitness(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
-    done_id = int(data["done_id"])
+    done_id = int(data.get("done_id") or data.get("log_id"))
     row = conn.execute(
-        "SELECT * FROM ledger WHERE id=? AND kind='fit'", (done_id,)
+        "SELECT * FROM ledger WHERE id=? AND kind IN ('fit', 'habit')", (done_id,)
     ).fetchone()
     if not row:
         raise ValueError("Entry not found")
@@ -2328,11 +2621,16 @@ def undo_fitness(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -
 
 def set_fitness_target(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
     player_id = int(data["player_id"])
-    target = int(data["target"])
+    raw_target = data.get("target")
+    if raw_target in (None, ""):
+        raw_target = data.get("minutes")
+    target = int(raw_target or 0)
     if target <= 0:
         raise ValueError("Target must be positive")
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to set target for this player")
+    habit = active_minutes_habit(conn, player_id, create=True)
+    conn.execute("UPDATE habits SET target=?, updated=? WHERE id=?", (target, now_iso(), habit["id"]))
     week = week_start(date.today()).isoformat()
     conn.execute(
         """INSERT INTO fitness_targets (player_id, target, week, created, updated)
@@ -2340,7 +2638,7 @@ def set_fitness_target(conn: sqlite3.Connection, data: dict, by_player: sqlite3.
            ON CONFLICT(player_id, week) DO UPDATE SET target=?, updated=?""",
         (player_id, target, week, now_iso(), now_iso(), target, now_iso()),
     )
-    return {"player_id": player_id, "target": target, "week": week}
+    return {"player_id": player_id, "target": target, "week": week, "habit_id": habit["id"]}
 
 
 # ---------------------------------------------------------------------------
@@ -3131,6 +3429,8 @@ class Handler(SimpleHTTPRequestHandler):
             return save_habit(conn, body, p)
         if path == "/api/habit/tick":
             return tick_habit(conn, body, p)
+        if path == "/api/habit/log":
+            return log_habit_amount(conn, body, p)
         if path == "/api/habit/delete":
             return delete_habit(conn, body, p)
 

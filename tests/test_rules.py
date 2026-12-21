@@ -59,8 +59,9 @@ class TestDiffsAndGoalSizes(unittest.TestCase):
         self.assertEqual(heroes.goal_xp_gold("legendary"), (600, 120))
 
     def test_habit_payouts(self):
-        self.assertEqual(heroes.HABIT_KID, (5, 0))
+        self.assertEqual(heroes.HABIT_KID, (5, 1))
         self.assertEqual(heroes.HABIT_PARENT, (5, 1))
+        self.assertEqual((heroes.HABIT_WEEK_BONUS_DAYS, heroes.HABIT_WEEK_BONUS_GOLD), (5, 5))
 
 
 class TestFitnessRules(unittest.TestCase):

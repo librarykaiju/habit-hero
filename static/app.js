@@ -502,7 +502,7 @@
       </div>
       <div class="grid two" style="margin-top:1.5rem">
         <div class="stack">${renderQuests()}${renderGoals()}</div>
-        <div class="stack">${renderHabits()}${renderFitness()}</div>
+        <div class="stack">${renderHabits()}</div>
       </div>
       <div style="margin-top:1.5rem">
         ${panel("Recent activity", PILLS[1], "~/heroes/log.txt", renderMyLog())}
@@ -624,6 +624,25 @@
       const done = new Set((week.habits || {})[h.id] || []);
       const wait = new Set((week.pending_habits || {})[h.id] || []);
       const trophy = (state.payload.trophies || []).find((x) => x.habit_id === h.id && x.player_id === state.me.id);
+      if ((h.count_mode || "tick") === "amount") {
+        const total = (week.habit_amounts || {})[String(h.id)] || 0;
+        const waiting = (week.pending_habit_amounts || {})[String(h.id)] || 0;
+        const target = h.target || 0;
+        const pct = target ? Math.min(100, Math.round(total / target * 100)) : 0;
+        const unit = h.unit || "units";
+        return `<div class="card">
+          <div class="card-head"><h5>${esc(h.title)}</h5><span class="pill tag">${esc(h.stat)}</span></div>
+          <div class="meta"><span>${total}/${target} ${esc(unit)} this week${target && total >= target ? ", target met" : ""}</span>${waiting ? `· <span>${waiting} ${esc(unit)} waiting</span>` : ""}${trophy ? `· <span>trophy: ${esc(trophy.material)}, ${plural(trophy.weeks, "week")}</span>` : ""}</div>
+          ${bar(pct, PILLS[4], true)}
+          <form class="actions" data-form="habit-amount" data-id="${h.id}" style="margin-top:.5rem">
+            <input type="number" name="amount" min="1" max="600" value="${unit === "minutes" ? 30 : 10}" aria-label="Amount in ${esc(unit)}">
+            <span class="muted small-text">${esc(unit)}</span>
+            ${dateSelect("date")}
+            <button class="small primary" type="submit">Log</button>
+          </form>
+          <p class="muted small-text" style="margin-top:.35rem">1 XP per 3 ${esc(unit)}, up to 60 XP a day. Reach ${target} ${esc(unit)} in a week for +50 XP and +10 gold.</p>
+        </div>`;
+      }
       return `<div class="card">
         <div class="card-head"><h5>${esc(h.title)}</h5><span class="pill tag">${esc(h.stat)}</span></div>
         <div class="meta"><span>${done.size >= h.week_aim ? `${done.size} days this week, aim met` : `${done.size}/${h.week_aim} days this week`}</span>${trophy ? `· <span>trophy: ${esc(trophy.material)}, ${plural(trophy.weeks, "week")}</span>` : ""}</div>
@@ -659,20 +678,6 @@
           <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), "INT")}</select></div>
           <div class="actions"><button class="primary" type="submit">${state.me.is_gm ? "Add goal" : "Send to game master"}</button></div>
         </form></details>`);
-  }
-
-  function renderFitness() {
-    const week = state.me.week || {};
-    const mins = week.fit_minutes || 0, target = week.fit_target || 150;
-    const pct = Math.min(100, Math.round(mins / target * 100));
-    return panel("Fitness", PILLS[1], `~/heroes/${slug(state.me.name)}.fitness`, `
-      <div>${bar(pct, PILLS[1])}<div class="bar-label">${mins} / ${target} active minutes this week${mins >= target ? " · weekly bonus earned!" : ""}</div></div>
-      <form class="actions" data-form="fit" style="margin-top:.75rem">
-        <input type="number" name="minutes" min="1" max="600" value="30" aria-label="Minutes"> <span>min</span>
-        ${dateSelect("date")}
-        <button class="small primary" type="submit">Log workout</button>
-      </form>
-      <p class="muted small-text" style="margin-top:.5rem">1 XP per 3 minutes, up to 60 XP a day. Hit the weekly target for +50 XP and +10 gold.</p>`);
   }
 
   function renderShop() {
@@ -714,12 +719,13 @@
 
   function gmLogForParty() {
     const quests = (state.payload.quests || []).filter((q) => !q.hidden && !q.template).map((q) => [`quest:${q.id}`, `${q.title} (quest)`]);
-    const habits = (state.payload.habits || []).filter((h) => !h.template).map((h) => [`habit:${h.id}`, `${h.title} (habit)`]);
+    const habits = (state.payload.habits || []).filter((h) => !h.template && (h.count_mode || "tick") !== "amount").map((h) => [`habit:${h.id}`, `${h.title} (habit)`]);
+    const amounts = (state.payload.habits || []).filter((h) => !h.template && (h.count_mode || "tick") === "amount").map((h) => [`amount:${h.id}`, `${h.title} (amount in ${h.unit || "units"})`]);
     const dates = backlogDates();
     return panel("Log for the party", PILLS[2], "~/gm/batch.txt", `
       <form class="form" data-form="batch">
-        <div class="form-row"><label>What</label><select name="what">${options(habits.concat(quests).concat([["fit", "Workout (minutes)"]]))}</select></div>
-        <div class="form-row"><label>Minutes</label><input type="number" name="minutes" value="30" min="1"><span class="muted small-text">workouts only</span></div>
+        <div class="form-row"><label>What</label><select name="what">${options(habits.concat(quests).concat(amounts))}</select></div>
+        <div class="form-row"><label>Amount</label><input type="number" name="amount" value="30" min="1"><span class="muted small-text">for amount habits</span></div>
         <fieldset><legend>Who</legend>${playerChecks("players")}</fieldset>
         <fieldset><legend>Which days</legend><div class="checks">${dates.map((d, i) => `<label><input type="checkbox" name="dates" value="${d}" ${i === 0 ? "checked" : ""}> ${i === 0 ? "Today" : esc(fmtDay(d))}</label>`).join("")}</div></fieldset>
         <div class="actions"><button class="primary" type="submit">Log it</button></div>
@@ -775,16 +781,19 @@
   function gmHabits() {
     const habits = state.payload.habits || [];
     const editing = habits.find((h) => h.id === state.edit.habit) || {};
-    const rows = habits.map((h) => `<tr><td>${esc(h.title)}${h.template ? ` <span class="pill tag">template</span>` : ""}</td><td>${esc(h.stat)}</td><td>${h.week_aim}/wk</td><td>${h.template && !jsonList(h.assigned_to).length ? "nobody yet" : esc(assignedNames(h))}</td>
+    const rows = habits.map((h) => `<tr><td>${esc(h.title)}${h.template ? ` <span class="pill tag">template</span>` : ""}${(h.count_mode || "tick") === "amount" ? ` <span class="pill tag">amount</span>` : ""}</td><td>${esc(h.stat)}</td><td>${(h.count_mode || "tick") === "amount" ? `${h.target || 0} ${esc(h.unit || "")}/wk` : `${h.week_aim}/wk`}</td><td>${h.template && !jsonList(h.assigned_to).length ? "nobody yet" : esc(assignedNames(h))}</td>
       <td><div class="actions"><button class="small" data-act="edit" data-kind="habit" data-id="${h.id}">Edit</button><button class="small danger" data-act="habit-delete" data-id="${h.id}">Delete</button></div></td></tr>`).join("");
     const trophyOn = editing.id ? !!editing.trophy_enabled : true;
+    const countMode = editing.count_mode || "tick";
     return panel("Habits", PILLS[4], "~/gm/habits.txt", `
       <form class="form" data-form="habit">
         <h4>${editing.id ? "Edit habit" : "Add a habit"}</h4>
         <input type="hidden" name="id" value="${editing.id || ""}">
         <div class="form-row"><label>Title</label><input name="title" required value="${esc(editing.title || "")}" placeholder="Brush teeth"></div>
         <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || "CON")}</select></div>
-        <div class="form-row"><label>Weekly aim</label><input type="number" name="week_aim" min="1" max="7" value="${editing.week_aim || 5}"><span class="muted small-text">days a week for a trophy</span></div>
+        <div class="form-row"><label>Counts</label><select name="count_mode">${options([["tick", "Once a day (tick)"], ["amount", "An amount (minutes, pages...)"]], countMode)}</select></div>
+        <div class="form-row"><label>Weekly aim</label><input type="number" name="week_aim" min="1" max="7" value="${editing.week_aim || 5}"><span class="muted small-text">days a week (once a day habits)</span></div>
+        <div class="form-row"><label>Unit</label><input name="unit" maxlength="20" value="${esc(editing.unit || "minutes")}" placeholder="minutes or pages"><label style="min-width:auto">Weekly target</label><input type="number" name="target" min="1" value="${editing.target || 150}"><span class="muted small-text">amount habits</span></div>
         <div class="form-row"><label>Trophy</label><label><input type="checkbox" name="trophy_enabled" ${trophyOn ? "checked" : ""}> award a trophy item</label></div>
         <div class="form-row"><label>Trophy item</label><select name="trophy_item">${trophyOptions(editing.trophy_item || "")}</select></div>
         <p class="muted small-text" style="margin:-.25rem 0 .5rem">It starts as leather and upgrades to iron, golden, crystal and flame as the weeks add up. Upload your own in the Item library.</p>
@@ -1411,8 +1420,9 @@
     "quest-done": (f, d) => act(() => api("POST", "/quest/done", { quest_id: +f.dataset.id, player_id: state.me.id, date: d.date || today() }),
       (r) => (r && r.pending ? `Logged. ${earned(r)} once a game master approves.` : `Quest done! ${earned(r)}`)),
     "goal-new": (f, d) => act(() => api("POST", "/goal", { title: d.title, size: d.size, stat: d.stat, player_id: state.me.id }), state.me.is_gm ? "Goal added." : "Sent to your game master."),
-    fit: (f, d) => act(() => api("POST", "/fit/log", { player_id: state.me.id, minutes: parseInt(d.minutes, 10), date: d.date || today() }),
-      (r) => (r && r.pending ? "Logged. Waiting for a game master." : r && r.bonus ? "Workout logged. Weekly bonus!" : "Workout logged.")),
+    "habit-amount": (f, d) => act(() => api("POST", "/habit/log", {
+      habit_id: +f.dataset.id, player_id: state.me.id, amount: parseInt(d.amount, 10) || 0, date: d.date || today(),
+    }), (r) => (r && r.pending ? "Logged. Waiting for a game master." : `Logged! ${earned(r)}${r && r.bonus ? " Weekly target bonus!" : ""}`)),
     batch: async (f, d) => {
       const players = ids(d.players), dates = [].concat(d.dates || []);
       if (!players.length || !dates.length) return flash("Pick at least one hero and one day.", true);
@@ -1421,13 +1431,11 @@
       for (const pid of players) {
         for (const day of dates) {
           try {
-            if (d.what === "fit") results.push(await api("POST", "/fit/log", { player_id: pid, minutes: parseInt(d.minutes, 10), date: day }));
-            else {
-              const [kind, id] = d.what.split(":");
-              results.push(kind === "quest"
-                ? await api("POST", "/quest/done", { quest_id: +id, player_id: pid, date: day })
-                : await api("POST", "/habit/tick", { habit_id: +id, player_id: pid, date: day }));
-            }
+            const [kind, id] = d.what.split(":");
+            if (kind === "amount") results.push(await api("POST", "/habit/log", { habit_id: +id, player_id: pid, amount: parseInt(d.amount, 10) || 0, date: day }));
+            else results.push(kind === "quest"
+              ? await api("POST", "/quest/done", { quest_id: +id, player_id: pid, date: day })
+              : await api("POST", "/habit/tick", { habit_id: +id, player_id: pid, date: day }));
             ok++;
           } catch (e) { skipped++; }
         }
@@ -1451,6 +1459,7 @@
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
       trophy_item: d.trophy_item || "", trophy_title: "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
+      count_mode: d.count_mode || "tick", unit: d.unit || "", target: d.target === "" || d.target == null ? null : parseInt(d.target, 10),
     }).then((r) => { state.edit.habit = null; return r; }), "Habit saved."),
     reward: (f, d) => act(() => api("POST", "/reward", { title: d.title, price: parseInt(d.price, 10) || 0, party_id: intOrNull(d.party_id) }), "Reward added."),
     armory: (f, d) => act(() => api("POST", "/armory", { item_key: d.item_key, price: d.price === "" ? null : parseInt(d.price, 10), party_id: intOrNull(d.party_id) }), "Stocked."),

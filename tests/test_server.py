@@ -39,7 +39,7 @@ class TestServer(unittest.TestCase):
     def setUp(self):
         # reset DB for each test so lockouts/sessions don't leak
         with heroes._db_lock, heroes._conn() as conn:
-            for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests", "rewards", "armory", "inventory", "custom_items", "custom_looks", "pets", "level_chests", "trophy_weeks", "sessions", "gm_parties", "login_fails", "players", "parties", "settings"]:
+            for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests", "rewards", "armory", "inventory", "custom_items", "custom_looks", "pets", "level_chests", "trophy_weeks", "habit_target_weeks", "habit_week_bonus", "sessions", "gm_parties", "login_fails", "players", "parties", "settings"]:
                 try:
                     conn.execute(f"DELETE FROM {table}")
                 except Exception:
@@ -114,6 +114,8 @@ class TestServer(unittest.TestCase):
         # Templates are unassigned and only game masters see them.
         self.assertEqual(len(payload["habits"]), 10)
         self.assertTrue(all(h["template"] == 1 and h["assigned_to"] == "[]" for h in payload["habits"]))
+        active_minutes = next(h for h in payload["habits"] if h["title"] == "Active minutes")
+        self.assertEqual((active_minutes["count_mode"], active_minutes["unit"], active_minutes["target"]), ("amount", "minutes", 150))
         self.assertEqual([h["title"] for h in payload["habits"] if "Brush teeth" in h["title"]], ["Brush teeth morning and night"])
         weekly = [q for q in payload["quests"] if q["template"]]
         bounties = [q for q in payload["quests"] if q["bounty"]]
@@ -147,7 +149,7 @@ class TestServer(unittest.TestCase):
         self.assertEqual(kid_payload["habits"], [])
         self.assertFalse(any(q["template"] for q in kid_payload["quests"]))
         self.assertEqual(sum(1 for q in kid_payload["quests"] if q["bounty"] and not q["hidden"]), 9)
-        h0 = payload["habits"][0]
+        h0 = next(h for h in payload["habits"] if h["title"] == "Brush teeth morning and night")
         q0 = weekly[0]
         status, err = self.request("POST", "/api/habit/tick", {"habit_id": h0["id"], "player_id": kid_id}, token=kid_token)
         self.assertEqual(status, 400, err)
@@ -219,6 +221,34 @@ class TestServer(unittest.TestCase):
         self.assertEqual((pack["added_total"], pack["skipped_total"]), (0, 74))
         status, payload = self.request("GET", "/api/payload", token=token)
         self.assertEqual([r["price"] for r in payload["rewards"] if r["title"] == "sleepover"], [999])
+
+    def test_amount_habit_logging(self):
+        self.make_family()
+        status, h = self.request("POST", "/api/habit", {
+            "title": "Read pages", "stat": "INT", "count_mode": "amount", "unit": "pages", "target": 20,
+            "party_id": self.party_id, "assigned_to": [self.kid_id],
+        }, token=self.gm_token)
+        self.assertEqual(status, 200, h)
+        self.assertEqual((h["count_mode"], h["unit"], h["target"]), ("amount", "pages", 20))
+        status, err = self.request("POST", "/api/habit/tick", {"habit_id": h["id"], "player_id": self.kid_id}, token=self.gm_token)
+        self.assertEqual(status, 400, err)
+        status, r1 = self.request("POST", "/api/habit/log", {"habit_id": h["id"], "player_id": self.kid_id, "amount": 12}, token=self.gm_token)
+        self.assertEqual(status, 200, r1)
+        self.assertEqual((r1["credited"], r1["xp"], r1["bonus"]), (12, 4, False))
+        status, r2 = self.request("POST", "/api/habit/log", {"habit_id": h["id"], "player_id": self.kid_id, "amount": 12}, token=self.gm_token)
+        self.assertEqual(status, 200, r2)
+        self.assertEqual((r2["credited"], r2["xp"], r2["bonus"]), (12, 4, True))
+        status, payload = self.request("GET", "/api/payload", token=self.gm_token)
+        kid = next(p for p in payload["players"] if p["id"] == self.kid_id)
+        self.assertEqual(kid["week"]["habit_amounts"][str(h["id"])], 24)
+        self.assertEqual((kid["xp"], kid["gold"]), (8 + 50 + 25, 10 + 5))
+        self.assertTrue(any(t["habit_id"] == h["id"] for t in payload["trophies"]))
+        # invalid amounts and unknown habits are refused
+        for bad in ({"habit_id": h["id"], "player_id": self.kid_id, "amount": 0},
+                    {"habit_id": h["id"], "player_id": self.kid_id, "amount": "lots"},
+                    {"habit_id": 9999, "player_id": self.kid_id, "amount": 5}):
+            status, err = self.request("POST", "/api/habit/log", bad, token=self.gm_token)
+            self.assertEqual(status, 400, (bad, err))
 
     def test_static_index(self):
         status, body = self.request("GET", "/", expect_json=False)
@@ -614,15 +644,20 @@ class TestServer(unittest.TestCase):
 
         status, kid = self.request("GET", "/api/players", token=gm_token)
         target = next(p for p in kid["players"] if p["id"] == kid_id)
-        self.assertEqual(target["xp"], 110)  # 60 + 50 bonus
-        self.assertEqual(target["gold"], 10)
+        self.assertEqual(target["xp"], 135)  # 60 daily + 50 target bonus + 25 trophy bonus
+        self.assertEqual(target["gold"], 15)  # 10 target bonus + 5 trophy bonus
+
+        # Active minutes is now an amount habit for the hero.
+        status, payload = self.request("GET", "/api/payload", token=gm_token)
+        active = next(h for h in payload["habits"] if h["title"] == "Active minutes")
+        self.assertEqual((active["count_mode"], active["unit"], active["target"]), ("amount", "minutes", 150))
+        self.assertEqual(active["assigned_to"], f"[{kid_id}]")
 
         # another 10 minutes gives no more credit
         status, body = self.request("POST", "/api/fit/log", {
             "player_id": kid_id, "minutes": 10,
         }, token=gm_token)
-        self.assertEqual(status, 200, body)
-        self.assertEqual(body["credited_minutes"], 0)
+        self.assertEqual(status, 400, body)
 
     def test_payload_enriches_me_with_cls_and_look(self):
         gm_token = self.bootstrap()

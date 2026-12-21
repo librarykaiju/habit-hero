@@ -1,4 +1,5 @@
 """Phase 4: loot, level chests, trophies, armory, equipping and pets."""
+import json
 import random
 import sqlite3
 import unittest
@@ -233,6 +234,110 @@ class TestTrophies(EngineCase):
         bonus = self.conn.execute("SELECT id FROM ledger WHERE kind='trophy'").fetchone()
         with self.assertRaises(ValueError):
             heroes.undo_ledger(self.conn, bonus["id"])
+
+
+class TestAmountHabitsAndGold(EngineCase):
+    def last_monday(self):
+        return heroes.week_start(date.today()) - timedelta(days=7)
+
+    def amount_habit(self, target=30, title="Pages", unit="pages"):
+        return heroes.save_habit(self.conn, {
+            "title": title, "stat": "INT", "count_mode": "amount", "unit": unit, "target": target,
+            "assigned_to": [self.kid_id], "trophy_enabled": True,
+        }, self.gm)
+
+    def log_amount(self, habit_id, amount, d, by=None):
+        return heroes.log_habit_amount(self.conn, {
+            "habit_id": habit_id, "player_id": self.kid_id, "amount": amount, "date": d.isoformat(),
+        }, by or self.gm)
+
+    def test_amount_habit_xp_cap_target_bonus_trophy_and_undo(self):
+        h = self.amount_habit(target=100)
+        self.assertEqual((h["count_mode"], h["unit"], h["target"]), ("amount", "pages", 100))
+        with self.assertRaises(ValueError):
+            heroes.tick_habit(self.conn, {"habit_id": h["id"], "player_id": self.kid_id}, self.gm)
+        monday = self.last_monday()
+        r1 = self.log_amount(h["id"], 30, monday)
+        self.assertEqual((r1["credited"], r1["xp"], r1["bonus"]), (30, 10, False))
+        # daily cap is 60 XP = 180 units; the second log credits only the remaining 150
+        r2 = self.log_amount(h["id"], 200, monday)
+        self.assertEqual((r2["credited"], r2["xp"], r2["bonus"]), (150, 50, True))
+        with self.assertRaises(ValueError):
+            self.log_amount(h["id"], 5, monday)
+        # 60 daily XP + 50 target bonus + 25 trophy bonus; 10 target gold + 5 trophy gold
+        kid = self.player()
+        self.assertEqual((kid["xp"], kid["gold"]), (135, 15))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM trophy_weeks").fetchone()["c"], 1)
+        trophy = self.conn.execute("SELECT * FROM inventory WHERE source='trophy'").fetchone()
+        self.assertEqual(trophy["material"], "leather")
+        # undoing the second log drops the week below the target: both bonuses and the trophy go
+        heroes.undo_ledger(self.conn, r2["ledger_id"])
+        kid = self.player()
+        self.assertEqual((kid["xp"], kid["gold"]), (10, 0))
+        self.assertIsNone(self.conn.execute("SELECT * FROM inventory WHERE source='trophy'").fetchone())
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM habit_target_weeks").fetchone()["c"], 0)
+
+    def test_kid_habit_ticks_pay_gold_and_five_day_bonus(self):
+        heroes.save_settings(self.conn, {"kid_approval": False}, self.gm)
+        kid = self.player()
+        h = heroes.save_habit(self.conn, {
+            "title": "Make bed", "stat": "DEX", "week_aim": 7, "assigned_to": [self.kid_id],
+        }, self.gm)
+        monday = self.last_monday()
+        for i in range(4):
+            heroes.tick_habit(self.conn, {"habit_id": h["id"], "player_id": self.kid_id, "date": (monday + timedelta(days=i)).isoformat()}, kid)
+        kid = self.player()
+        self.assertEqual((kid["xp"], kid["gold"]), (4 * 5, 4 * 1))  # 1 gold per day, no bonus yet
+        r5 = heroes.tick_habit(self.conn, {"habit_id": h["id"], "player_id": self.kid_id, "date": (monday + timedelta(days=4)).isoformat()}, kid)
+        kid = self.player()
+        self.assertEqual((kid["xp"], kid["gold"]), (5 * 5, 5 * 1 + heroes.HABIT_WEEK_BONUS_GOLD))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM habit_week_bonus").fetchone()["c"], 1)
+        # a 6th day pays the daily gold but not a second weekly bonus
+        r6 = heroes.tick_habit(self.conn, {"habit_id": h["id"], "player_id": self.kid_id, "date": (monday + timedelta(days=5)).isoformat()}, kid)
+        kid = self.player()
+        self.assertEqual((kid["xp"], kid["gold"]), (6 * 5, 6 * 1 + heroes.HABIT_WEEK_BONUS_GOLD))
+        # undoing down to 4 days removes the bonus but keeps the reward for completed days
+        heroes.undo_ledger(self.conn, r6["ledger_id"])
+        heroes.undo_ledger(self.conn, r5["ledger_id"])
+        kid = self.player()
+        self.assertEqual((kid["xp"], kid["gold"]), (4 * 5, 4 * 1))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM habit_week_bonus").fetchone()["c"], 0)
+
+    def test_migration_moves_fitness_logs_and_targets(self):
+        monday = self.last_monday()
+        n = heroes.now_iso()
+        self.conn.execute(
+            "INSERT INTO fitness_targets (player_id, target, week, created, updated) VALUES (?, 120, ?, ?, ?)",
+            (self.kid_id, monday.isoformat(), n, n),
+        )
+        for kind, amount in (("fitness", 60), ("fit", 60)):
+            lid = self.conn.execute(
+                """INSERT INTO ledger (kind, ref_id, player_id, party_id, xp, gold, amount, note, log_date, by,
+                                       pending, undone, created, updated)
+                   VALUES (?, NULL, ?, ?, ?, 0, ?, 'old workout', ?, 'GM', 0, 0, ?, ?)""",
+                (kind, self.kid_id, self.party, amount // 3, amount, monday.isoformat(), n, n),
+            ).lastrowid
+            self.conn.execute(
+                """INSERT INTO fitness_log (player_id, minutes, log_date, ledger_id, by, created, updated)
+                   VALUES (?, ?, ?, ?, 'GM', ?, ?)""",
+                (self.kid_id, amount, monday.isoformat(), lid, n, n),
+            )
+        heroes._migrate_fitness_to_habits(self.conn)
+        habit = heroes.active_minutes_habit(self.conn, self.kid_id)
+        self.assertIsNotNone(habit)
+        self.assertEqual((habit["title"], habit["count_mode"], habit["unit"], habit["target"]), ("Active minutes", "amount", "minutes", 120))
+        self.assertEqual(json.loads(habit["assigned_to"]), [self.kid_id])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM ledger WHERE kind IN ('fit','fitness')").fetchone()["c"], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM ledger WHERE kind='habit' AND ref_id=?", (habit["id"],)).fetchone()["c"], 2)
+        week = heroes.week_summary(self.conn, self.kid_id, monday + timedelta(days=6))
+        self.assertEqual((week["fit_minutes"], week["fit_target"]), (120, 120))
+        # past week that met the target counts toward the habit trophy
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM trophy_weeks").fetchone()["c"], 1)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM inventory WHERE source='trophy'").fetchone()["c"], 1)
+        # running the migration again changes nothing
+        heroes._migrate_fitness_to_habits(self.conn)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM habits WHERE title='Active minutes'").fetchone()["c"], 1)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM trophy_weeks").fetchone()["c"], 1)
 
 
 class TestPets(EngineCase):

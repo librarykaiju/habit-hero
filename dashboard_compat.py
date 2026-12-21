@@ -79,7 +79,7 @@ def require_actor(conn, body: dict, parent: bool):
 
 def dashboard_rpg_payload(conn, actor) -> dict:
     """Return the dashboard-shaped payload the existing front end expects."""
-    from heroes import visible_party_ids
+    from heroes import visible_party_ids, active_minutes_habit
 
     today = date.today()
     day = today.isoformat()
@@ -200,7 +200,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
     ):
         hlog[(r["habit_id"], r["log_date"])] = r["n"]
     for h in conn.execute("SELECT * FROM habits ORDER BY id"):
-        if h["template"]:
+        if h["template"] or (h["count_mode"] or "tick") == "amount":
             continue
         if h["party_id"] is not None and h["party_id"] not in visible:
             continue
@@ -245,24 +245,33 @@ def dashboard_rpg_payload(conn, actor) -> dict:
             "active": 1,
         })
 
-    # Fitness
-    targets = {r["player_id"]: r["target"] for r in conn.execute("SELECT * FROM fitness_targets")}
+    # Fitness: read weekly minutes from each hero's Active minutes amount habit.
     fitness = {}
     week_days = _week_days(monday)
     for p in players:
         pid = p["id"]
-        wk = [dict(r) for r in conn.execute(
-            "SELECT * FROM fitness_log WHERE player_id=? AND log_date>=? ORDER BY created DESC",
-            (pid, monday.isoformat()),
-        )]
+        habit = active_minutes_habit(conn, pid)
+        if habit:
+            wk = [dict(r) for r in conn.execute(
+                """SELECT id, player_id, log_date, amount AS minutes, by, created, updated
+                   FROM ledger WHERE kind='habit' AND ref_id=? AND player_id=? AND pending=0 AND undone=0
+                   AND amount IS NOT NULL AND log_date>=? ORDER BY created DESC""",
+                (habit["id"], pid, monday.isoformat()),
+            )]
+            target = habit["target"] or FIT_DEFAULT_TARGET
+        else:
+            wk = []
+            target = FIT_DEFAULT_TARGET
         for r in wk:
             r["day"] = r["log_date"]
+            r["ledger_id"] = r["id"]
+        week_total = sum(int(r["minutes"] or 0) for r in wk)
         fitness[p["name"]] = {
-            "target": targets.get(pid, FIT_DEFAULT_TARGET),
-            "week": sum(r["minutes"] for r in wk),
-            "today": sum(r["minutes"] for r in wk if r["day"] == day),
-            "by_day": [sum(r["minutes"] for r in wk if r["day"] == d) for d in week_days],
-            "bonus": False,
+            "target": target,
+            "week": week_total,
+            "today": sum(int(r["minutes"] or 0) for r in wk if r["day"] == day),
+            "by_day": [sum(int(r["minutes"] or 0) for r in wk if r["day"] == d) for d in week_days],
+            "bonus": bool(target and week_total >= target),
             "recent": wk[:10],
         }
 
@@ -497,7 +506,7 @@ def translate_dashboard_op(conn, op: str, body: dict, parent: bool):
     if op == "fit_target":
         return "/api/fit/target", {
             "player_id": pid(target),
-            "minutes": int(body.get("minutes") or FIT_DEFAULT_TARGET),
+            "target": int(body.get("minutes") or body.get("target") or FIT_DEFAULT_TARGET),
         }, actor, target_name, gm
 
     if op == "char_save":

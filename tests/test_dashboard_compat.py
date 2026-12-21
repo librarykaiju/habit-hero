@@ -51,7 +51,7 @@ class TestDashboardCompat(unittest.TestCase):
 
     def setUp(self):
         with heroes._db_lock, heroes._conn() as conn:
-            for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests", "rewards", "armory", "inventory", "custom_items", "custom_looks", "pets", "level_chests", "trophy_weeks", "sessions", "gm_parties", "login_fails", "players", "parties", "settings"]:
+            for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests", "rewards", "armory", "inventory", "custom_items", "custom_looks", "pets", "level_chests", "trophy_weeks", "habit_target_weeks", "habit_week_bonus", "sessions", "gm_parties", "login_fails", "players", "parties", "settings"]:
                 try:
                     conn.execute(f"DELETE FROM {table}")
                 except Exception:
@@ -140,6 +140,42 @@ class TestDashboardCompat(unittest.TestCase):
         self.assertEqual(status, 200, body)
         linc_char = next(c for c in body["chars"] if c["name"] == "Linc")
         self.assertEqual(linc_char["xp"], 0)
+
+
+    def test_dashboard_fitness_reads_active_minutes_habit(self):
+        token = self.bootstrap("Mom", "secret")
+        status, party = self.request("POST", "/api/parties", {"name": "Family"}, token=token)
+        self.assertEqual(status, 200, party)
+        status, linc = self.request("POST", "/api/players", {
+            "name": "Linc", "is_kid": True, "pin": "1234", "party_id": party["id"], "color": "#e22400",
+        }, token=token)
+        self.assertEqual(status, 200, linc)
+        status, body = self.request("POST", "/api/rpg", {
+            "op": "fit_target", "person": "Linc", "minutes": 90, "by": "Mom",
+        }, shared_key="dashboard-secret", parent=True)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["fitness"]["Linc"]["target"], 90)
+        status, body = self.request("POST", "/api/rpg", {
+            "op": "fit_log", "person": "Linc", "minutes": 60, "by": "Mom",
+        }, shared_key="dashboard-secret", parent=True)
+        self.assertEqual(status, 200, body)
+        fit = body["fitness"]["Linc"]
+        self.assertEqual((fit["target"], fit["week"], fit["today"]), (90, 60, 60))
+        self.assertTrue(fit["recent"])
+        # The Active minutes habit exists for Linc and is not also shown as a tick habit.
+        with heroes._db_lock, heroes._conn() as conn:
+            habit = heroes.active_minutes_habit(conn, linc["id"])
+        self.assertIsNotNone(habit)
+        self.assertEqual((habit["unit"], habit["target"]), ("minutes", 90))
+        self.assertFalse(any(h["title"] == "Active minutes" for h in body["habits"]))
+        # Finishing the target pays the fitness bonus and the habit trophy.
+        status, body = self.request("POST", "/api/rpg", {
+            "op": "fit_log", "person": "Linc", "minutes": 30, "by": "Mom",
+        }, shared_key="dashboard-secret", parent=True)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["fitness"]["Linc"]["week"], 90)
+        linc_char = next(c for c in body["chars"] if c["name"] == "Linc")
+        self.assertEqual((linc_char["xp"], linc_char["gold"]), (30 + 50 + 25, 10 + 5))
 
 
 if __name__ == "__main__":

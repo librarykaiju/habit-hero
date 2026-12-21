@@ -43,6 +43,8 @@ minutes. A game master resetting the PIN lifts the lock.
 `GET /api/payload` returns everything the web app needs:
 `me, players, parties, quests, habits, goals, rewards, armory, ledger,
 pending, settings, inventory, pets, trophies, catalog, pet_lines`.
+Each hero's `week` includes `habit_amounts` and `pending_habit_amounts` keyed
+by habit id for amount habits.
 Game masters see every party they run. Other players see their own party.
 
 ## Players and parties (game master)
@@ -73,8 +75,10 @@ kids' backlog entries wait for approval when that setting is on.
 
 ## Habits
 
-- `POST /api/habit` `{id?, title, stat, week_aim, trophy_title?, party_id?, assigned_to: [ids], template?}` (game master). `template: true` with nobody assigned hides it from heroes until the GM assigns it.
-- `POST /api/habit/tick` `{habit_id, player_id, date?}`: ticking a ticked day unticks it
+- `POST /api/habit` `{id?, title, stat, week_aim, count_mode?, unit?, target?, trophy_title?, party_id?, assigned_to: [ids], template?}` (game master). `count_mode` is `tick` (once a day, the default) or `amount` (counts a number such as minutes or pages; sends `unit` and a weekly `target`). `template: true` with nobody assigned hides it until the GM assigns it.
+- `POST /api/habit/tick` `{habit_id, player_id, date?}`: ticks a once-a-day habit. Every tick pays 5 XP and 1 gold. Ticking an already ticked day is refused; undo the entry instead.
+- `POST /api/habit/log` `{habit_id, player_id, amount, date?}`: logs an amount toward an `amount` habit. Pays 1 XP per 3 units, up to 60 XP a day (180 units), and the week's total counts toward the weekly target. Reaching the target pays +50 XP and +10 gold and counts as a trophy week. Returns `{ledger_id, pending, xp, gold, credited, bonus}`.
+- Once a week, habit entries (ticks or amount logs) on 5 different days pay a +5 gold bonus.
 - `POST /api/habit/delete` `{habit_id}` (game master)
 
 ## Goals
@@ -86,9 +90,11 @@ kids' backlog entries wait for approval when that setting is on.
 
 ## Fitness
 
+Fitness is now the hero's "Active minutes" amount habit (unit `minutes`, default weekly target 150). These older endpoints still work and map to that habit:
+
 - `POST /api/fit/log` `{player_id, minutes, date?}`
-- `POST /api/fit/undo` `{done_id}`
-- `POST /api/fit/target` `{player_id, target}`
+- `POST /api/fit/undo` `{done_id | log_id}`
+- `POST /api/fit/target` `{player_id, target | minutes}`
 
 ## Rewards
 

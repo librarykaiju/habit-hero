@@ -20,17 +20,17 @@ import json
 # ---------------------------------------------------------------------------
 
 STARTER_HABITS = [
-    # title, stat, times a week, trophy item
-    ("Move your body for 30 minutes", "STR", 5, "gloves"),
-    ("Brush teeth morning and night", "CON", 7, "circlet"),
-    ("Eat a fruit or vegetable with every meal", "CON", 5, "circlet"),
-    ("In bed on time", "CON", 5, "cape"),
-    ("Make your bed", "DEX", 7, "broom"),
-    ("Read for 20 minutes", "INT", 5, "tome"),
-    ("Practice something (instrument, sport, skill)", "INT", 3, "tome"),
-    ("Quiet time: draw, journal or rest without screens", "WIS", 3, "cape"),
-    ("Do something kind without being asked", "CHA", 3, "boots"),
-    ("Say thank you to someone", "CHA", 5, "boots"),
+    # title, stat, times a week, trophy item, count mode, unit, weekly target
+    ("Active minutes", "STR", 7, "gloves", "amount", "minutes", 150),
+    ("Brush teeth morning and night", "CON", 7, "circlet", "tick", None, None),
+    ("Eat a fruit or vegetable with every meal", "CON", 5, "circlet", "tick", None, None),
+    ("In bed on time", "CON", 5, "cape", "tick", None, None),
+    ("Make your bed", "DEX", 7, "broom", "tick", None, None),
+    ("Read for 20 minutes", "INT", 5, "tome", "tick", None, None),
+    ("Practice something (instrument, sport, skill)", "INT", 3, "tome", "tick", None, None),
+    ("Quiet time: draw, journal or rest without screens", "WIS", 3, "cape", "tick", None, None),
+    ("Do something kind without being asked", "CHA", 3, "boots", "tick", None, None),
+    ("Say thank you to someone", "CHA", 5, "boots", "tick", None, None),
 ]
 
 STARTER_QUESTS = [
@@ -686,15 +686,16 @@ def add_starter_pack(conn, by_player) -> dict:
         return row is not None
 
     # Habits (unassigned templates)
-    for title, stat, aim, trophy_item in STARTER_HABITS:
+    for title, stat, aim, trophy_item, count_mode, unit, target in STARTER_HABITS:
         if exists("habits", "title", title):
             skipped["habits"] += 1
             continue
         conn.execute(
             """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled,
-                                   trophy_title, trophy_item, template, created, updated)
-               VALUES (?, ?, ?, NULL, '[]', 1, NULL, ?, 1, ?, ?)""",
-            (title, stat, aim, trophy_item, n, n),
+                                   trophy_title, trophy_item, template, count_mode, unit, target,
+                                   created, updated)
+               VALUES (?, ?, ?, NULL, '[]', 1, NULL, ?, 1, ?, ?, ?, ?, ?)""",
+            (title, stat, aim, trophy_item, count_mode, unit, target, n, n),
         )
         added["habits"] += 1
 
