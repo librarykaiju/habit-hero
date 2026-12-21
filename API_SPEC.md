@@ -24,7 +24,11 @@ celebrating that happened during that request, and the web app shows it as a
 `GET /api/setup` returns `{needs_setup}`. It is true until the first account exists.
 
 `POST /api/players` with no players yet creates the first game master.
-Body: `{name, pin? | password?, party_name}`. Later calls need a game master.
+Body: `{name, pin? | password?, party_name, starter_pack?}`. Later calls need a game master.
+Pass `starter_pack: true` to load the starter pack (10 habits, 9 weekly quest
+templates, 12 bounties, 12 rewards, 10 armory items and pre-drawn Workshop
+gear, hair, beards and races) in the same request; the reply includes a
+`starter_pack` summary.
 
 `POST /api/login` body `{name, pin? | password?, device?}` returns
 `{token, player_id, is_gm, parties}`. Five failures lock that name for ten
@@ -56,7 +60,7 @@ robe or plate; colors `hair, eyes, beard, skin, c1, c2` as `#rrggbb`. An empty
 
 ## Quests
 
-- `POST /api/quest` `{id?, title, diff, stat, repeats?, party_id?, assigned_to: [ids]}` (game master)
+- `POST /api/quest` `{id?, title, diff, stat, repeats?, party_id?, assigned_to: [ids], template?}` (game master). `template: true` with nobody assigned keeps it as an unassigned weekly quest template: off the bounty board and off heroes' sheets until someone is assigned.
 - `POST /api/quest/done` `{quest_id, player_id, date?}`
 - `POST /api/quest/undo` `{done_id}`
 - `POST /api/quest/delete` `{quest_id}` (game master)
@@ -69,7 +73,7 @@ kids' backlog entries wait for approval when that setting is on.
 
 ## Habits
 
-- `POST /api/habit` `{id?, title, stat, week_aim, trophy_title?, party_id?, assigned_to: [ids]}` (game master)
+- `POST /api/habit` `{id?, title, stat, week_aim, trophy_title?, party_id?, assigned_to: [ids], template?}` (game master). `template: true` with nobody assigned hides it from heroes until the GM assigns it.
 - `POST /api/habit/tick` `{habit_id, player_id, date?}`: ticking a ticked day unticks it
 - `POST /api/habit/delete` `{habit_id}` (game master)
 
@@ -116,6 +120,7 @@ Gear is cosmetic. It never changes XP, gold or stats.
 - `POST /api/bonus` `{player_id, xp?, gold?, reason}`
 - `POST /api/undo` `{done_id}`: game masters can undo anything in their parties; players can undo their own entries from today
 - `POST /api/settings` `{backlog_days?, kid_approval?, pet_drawings?}`
+- `POST /api/starter-pack` `{}` (game master): add the starter pack to an existing game. Anything with the same name as something already there is skipped. Returns `{added, skipped, added_total, skipped_total}` with counts by category.
 
 ## Family dashboard bridge
 

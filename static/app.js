@@ -327,6 +327,8 @@
             <div class="form-row"><label for="f-name">Name</label><input id="f-name" name="name" autocomplete="username" required autofocus></div>
             <div class="form-row"><label for="f-secret">${firstRun ? "Password" : "PIN or password"}</label><input id="f-secret" name="secret" type="password" autocomplete="${firstRun ? "new-password" : "current-password"}" required></div>
             ${firstRun ? `<div class="form-row"><label for="f-party">Party name</label><input id="f-party" name="party_name" placeholder="The Smith family" required></div>` : ""}
+            ${firstRun ? `<div class="form-row"><label>Starter pack</label><label><input type="checkbox" name="starter_pack" checked> Start with the starter pack</label></div>
+            <p class="muted small-text" style="margin:-.25rem 0 .5rem">10 habits, 9 weekly quests, 12 bounties, 12 rewards, armory gear and Workshop designs. You can edit or delete any of it later.</p>` : ""}
             <div class="actions"><button class="primary" type="submit">${firstRun ? "Start the game" : "Log in"}</button></div>
             ${error ? `<p class="error">${esc(error)}</p>` : ""}
           </form>`)}
@@ -337,7 +339,7 @@
     const d = formData(form);
     try {
       const res = firstRun
-        ? await api("POST", "/players", { name: d.name.trim(), pin: d.secret, party_name: d.party_name, is_kid: false, color: PILLS[4], device: navigator.userAgent.slice(0, 60) })
+        ? await api("POST", "/players", { name: d.name.trim(), pin: d.secret, party_name: d.party_name, is_kid: false, color: PILLS[4], device: navigator.userAgent.slice(0, 60), starter_pack: !!d.starter_pack })
         : await api("POST", "/login", { name: d.name.trim(), pin: d.secret, device: navigator.userAgent.slice(0, 60) });
       state.token = res.token;
       localStorage.setItem(TOKEN_KEY, res.token);
@@ -345,6 +347,7 @@
       await loadPayload();
       if (firstRun) state.tab = "gm";
       render();
+      if (res.starter_pack) flash(`Starter pack added: ${plural(res.starter_pack.added_total, "item")}. Edit or delete any of it in Game master.`);
       checkLevelUp();
     } catch (err) {
       showLogin(firstRun, err.message);
@@ -613,7 +616,7 @@
 
   function renderHabits() {
     const week = state.me.week || {};
-    const habits = (state.payload.habits || []).filter(assignedToMe);
+    const habits = (state.payload.habits || []).filter((h) => assignedToMe(h) && !h.template);
     const days = weekDays();
     const t = today();
     const earliest = addDays(t, -backlogDays());
@@ -710,8 +713,8 @@
   }
 
   function gmLogForParty() {
-    const quests = (state.payload.quests || []).filter((q) => !q.hidden).map((q) => [`quest:${q.id}`, `${q.title} (quest)`]);
-    const habits = (state.payload.habits || []).map((h) => [`habit:${h.id}`, `${h.title} (habit)`]);
+    const quests = (state.payload.quests || []).filter((q) => !q.hidden && !q.template).map((q) => [`quest:${q.id}`, `${q.title} (quest)`]);
+    const habits = (state.payload.habits || []).filter((h) => !h.template).map((h) => [`habit:${h.id}`, `${h.title} (habit)`]);
     const dates = backlogDates();
     return panel("Log for the party", PILLS[2], "~/gm/batch.txt", `
       <form class="form" data-form="batch">
@@ -751,7 +754,7 @@
     const quests = state.payload.quests || [];
     const editing = quests.find((q) => q.id === state.edit.quest) || {};
     const sorted = quests.filter((q) => !q.hidden).concat(quests.filter((q) => q.hidden));
-    const rows = sorted.map((q) => `<tr class="${q.hidden ? "put-away" : ""}"><td>${esc(q.title)}${q.hidden ? ` <span class="pill tag">put away</span>` : ""}</td><td>${esc(q.diff)}</td><td>${q.bounty ? (q.claimed_by ? `bounty, claimed by ${esc(q.claimed_by)}` : "bounty, open") : `${q.repeats}/wk`}</td><td>${q.bounty ? "anyone" : esc(assignedNames(q))}</td>
+    const rows = sorted.map((q) => `<tr class="${q.hidden ? "put-away" : ""}"><td>${esc(q.title)}${q.hidden ? ` <span class="pill tag">put away</span>` : ""}${q.template ? ` <span class="pill tag">template</span>` : ""}</td><td>${esc(q.diff)}</td><td>${q.bounty ? (q.claimed_by ? `bounty, claimed by ${esc(q.claimed_by)}` : "bounty, open") : q.template ? `template, ${q.repeats}/wk` : `${q.repeats}/wk`}</td><td>${q.bounty ? "anyone" : q.template && !jsonList(q.assigned_to).length ? "nobody yet" : esc(assignedNames(q))}</td>
       <td><div class="actions"><button class="small" data-act="edit" data-kind="quest" data-id="${q.id}">Edit</button><button class="small" data-act="quest-hide" data-id="${q.id}" data-hidden="${q.hidden ? 0 : 1}">${q.hidden ? "Bring back" : "Put away"}</button><button class="small danger" data-act="quest-delete" data-id="${q.id}">Delete</button></div></td></tr>`).join("");
     return panel("Quests", PILLS[3], "~/gm/quests.txt", `
       <form class="form" data-form="quest">
@@ -762,7 +765,8 @@
         <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || jsonList(editing.stats)[0] || "DEX")}</select></div>
         <div class="form-row"><label>Times a week</label><input type="number" name="repeats" min="1" max="21" value="${editing.repeats || 1}"><span class="muted small-text">assigned quests only</span></div>
         ${partySelect("party_id", editing.party_id, true)}
-        <fieldset><legend>For (tick no one to post it on the bounty board: one-off, first to finish claims it)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
+        <div class="form-row"><label>Template</label><label><input type="checkbox" name="template" ${editing.template ? "checked" : ""}> keep unassigned until I assign it to a hero</label></div>
+        <fieldset><legend>For (tick no one to post it on the bounty board: one-off, first to finish claims it, unless it's a template)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
         <div class="actions"><button class="primary" type="submit">Save quest</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="quest" data-id="">Cancel</button>` : ""}</div>
       </form>
       ${quests.length ? `<div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>Quest</th><th>Diff</th><th>Repeats</th><th>For</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`);
@@ -771,7 +775,7 @@
   function gmHabits() {
     const habits = state.payload.habits || [];
     const editing = habits.find((h) => h.id === state.edit.habit) || {};
-    const rows = habits.map((h) => `<tr><td>${esc(h.title)}</td><td>${esc(h.stat)}</td><td>${h.week_aim}/wk</td><td>${esc(assignedNames(h))}</td>
+    const rows = habits.map((h) => `<tr><td>${esc(h.title)}${h.template ? ` <span class="pill tag">template</span>` : ""}</td><td>${esc(h.stat)}</td><td>${h.week_aim}/wk</td><td>${h.template && !jsonList(h.assigned_to).length ? "nobody yet" : esc(assignedNames(h))}</td>
       <td><div class="actions"><button class="small" data-act="edit" data-kind="habit" data-id="${h.id}">Edit</button><button class="small danger" data-act="habit-delete" data-id="${h.id}">Delete</button></div></td></tr>`).join("");
     const trophyOn = editing.id ? !!editing.trophy_enabled : true;
     return panel("Habits", PILLS[4], "~/gm/habits.txt", `
@@ -785,7 +789,8 @@
         <div class="form-row"><label>Trophy item</label><select name="trophy_item">${trophyOptions(editing.trophy_item || "")}</select></div>
         <p class="muted small-text" style="margin:-.25rem 0 .5rem">It starts as leather and upgrades to iron, golden, crystal and flame as the weeks add up. Upload your own in the Item library.</p>
         ${partySelect("party_id", editing.party_id, true)}
-        <fieldset><legend>For (none ticked = everyone)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
+        <div class="form-row"><label>Template</label><label><input type="checkbox" name="template" ${editing.template ? "checked" : ""}> keep unassigned until I assign it to a hero</label></div>
+        <fieldset><legend>For (none ticked = everyone, unless it's a template)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
         <div class="actions"><button class="primary" type="submit">Save habit</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="habit" data-id="">Cancel</button>` : ""}</div>
       </form>
       ${habits.length ? `<div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>Habit</th><th>Stat</th><th>Aim</th><th>For</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`);
@@ -1312,7 +1317,10 @@
         <div class="form-row"><label>Approvals</label><label><input type="checkbox" name="kid_approval" ${kidApproval ? "checked" : ""}> kids' entries wait for a game master</label></div>
         ${hasDrawings ? `<div class="form-row"><label>Pets</label><label><input type="checkbox" name="pet_drawings" ${drawings ? "checked" : ""}> let kids' drawings become pets</label></div>` : ""}
         <div class="actions"><button class="primary" type="submit">Save settings</button></div>
-      </form>`);
+      </form>
+      <div class="section-head" style="margin-top:1rem"><h4>Starter pack</h4></div>
+      <p class="muted small-text">Add the ready-made habits, weekly quests, bounties, rewards, armory gear and Workshop designs. Anything with the same name as something you already have is skipped.</p>
+      <div class="actions"><button class="small" data-act="starter-pack">Add starter pack</button></div>`);
   }
 
   function gmParties() {
@@ -1387,6 +1395,8 @@
     "reward-delete": (el) => confirm("Delete this reward?") && act(() => api("POST", "/reward/delete", { id: +el.dataset.id }), "Reward deleted."),
     "armory-delete": (el) => confirm("Remove this from the armory?") && act(() => api("POST", "/armory/delete", { id: +el.dataset.id }), "Removed."),
     "player-delete": (el) => confirm(`Remove ${nameOf(+el.dataset.id)} and all their history? This cannot be undone.`) && act(() => api("POST", "/player/delete", { id: +el.dataset.id }), "Player removed."),
+    "starter-pack": () => confirm("Add the starter pack? Anything with the same name as something you already have is skipped.") &&
+      act(() => api("POST", "/starter-pack", {}), (r) => `Starter pack: ${plural((r && r.added_total) || 0, "item")} added${r && r.skipped_total ? `, ${r.skipped_total} already there` : ""}.`),
   };
 
   const forms = {
@@ -1436,11 +1446,11 @@
     bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, reason: d.reason }), "Bonus given."),
     quest: (f, d) => act(() => api("POST", "/quest", {
       id: intOrNull(d.id), title: d.title, diff: d.diff, stat: d.stat, stats: [d.stat], repeats: parseInt(d.repeats, 10) || 1,
-      party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),
+      party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
     }).then((r) => { state.edit.quest = null; return r; }), (r) => (r && r.bounty ? "Posted on the bounty board." : "Quest saved.")),
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
-      trophy_item: d.trophy_item || "", trophy_title: "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to),
+      trophy_item: d.trophy_item || "", trophy_title: "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
     }).then((r) => { state.edit.habit = null; return r; }), "Habit saved."),
     reward: (f, d) => act(() => api("POST", "/reward", { title: d.title, price: parseInt(d.price, 10) || 0, party_id: intOrNull(d.party_id) }), "Reward added."),
     armory: (f, d) => act(() => api("POST", "/armory", { item_key: d.item_key, price: d.price === "" ? null : parseInt(d.price, 10), party_id: intOrNull(d.party_id) }), "Stocked."),
@@ -1572,7 +1582,7 @@
       state.me = payload.me;
       if (HH.setCustomLooks) HH.setCustomLooks(payload.custom_looks);
       const players = (payload.players || []).slice().sort((a, b) => (b.xp || 0) - (a.xp || 0));
-      const habits = payload.habits || [];
+      const habits = (payload.habits || []).filter((h) => !h.template);
       const now = new Date();
       root.innerHTML = `
         <div class="party-head">

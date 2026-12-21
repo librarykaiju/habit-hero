@@ -114,9 +114,11 @@ def dashboard_rpg_payload(conn, actor) -> dict:
     # Quests, in dashboard shape
     quests = []
     for q in conn.execute("SELECT * FROM quests ORDER BY id"):
+        if q["template"]:
+            continue
         if q["party_id"] is not None and q["party_id"] not in visible:
             continue
-        assigned = _json_list(q["assigned_to"])
+        assigned = _assigned_names(conn, q["assigned_to"])
         quests.append({
             "id": q["id"],
             "title": q["title"],
@@ -198,8 +200,11 @@ def dashboard_rpg_payload(conn, actor) -> dict:
     ):
         hlog[(r["habit_id"], r["log_date"])] = r["n"]
     for h in conn.execute("SELECT * FROM habits ORDER BY id"):
+        if h["template"]:
+            continue
         if h["party_id"] is not None and h["party_id"] not in visible:
             continue
+        assigned_people = _assigned_names(conn, h["assigned_to"])
         habits.append({
             "id": h["id"],
             "title": h["title"],
@@ -209,7 +214,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
             "xp": 5,
             "gold": 0,
             "active": 1,
-            "person": (h["assigned_to"] or "").split(",")[0] if h["assigned_to"] else "",
+            "person": assigned_people[0] if assigned_people else "",
         })
     for h in habits:
         h["today"] = hlog.get((h["id"], day), 0)
@@ -523,6 +528,21 @@ def _json_list(value) -> list:
         return v if isinstance(v, list) else []
     except Exception:
         return []
+
+
+def _assigned_names(conn, raw) -> list:
+    """assigned_to is stored either as player ids (the app) or names (the
+    dashboard / import). Return names for the dashboard payload."""
+    out = []
+    for v in _json_list(raw):
+        if isinstance(v, bool):
+            continue
+        if isinstance(v, int) or (isinstance(v, str) and v.strip().isdigit()):
+            row = conn.execute("SELECT name FROM players WHERE id=?", (int(v),)).fetchone()
+            out.append(row["name"] if row else str(v))
+        elif v not in (None, ""):
+            out.append(str(v))
+    return out
 
 
 def _who_list(value) -> list:

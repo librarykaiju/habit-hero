@@ -39,7 +39,7 @@ class TestServer(unittest.TestCase):
     def setUp(self):
         # reset DB for each test so lockouts/sessions don't leak
         with heroes._db_lock, heroes._conn() as conn:
-            for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests", "rewards", "armory", "sessions", "gm_parties", "login_fails", "players", "parties", "settings"]:
+            for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests", "rewards", "armory", "inventory", "custom_items", "custom_looks", "pets", "level_chests", "trophy_weeks", "sessions", "gm_parties", "login_fails", "players", "parties", "settings"]:
                 try:
                     conn.execute(f"DELETE FROM {table}")
                 except Exception:
@@ -87,6 +87,138 @@ class TestServer(unittest.TestCase):
         self.assertIn("token", body)
         # The bootstrap endpoint now returns a token directly.
         return body["token"]
+
+    def test_first_run_starter_pack(self):
+        # A new family can start with the whole pack in one step.
+        status, body = self.request("POST", "/api/players", {
+            "name": "Dad", "pin": "pw", "is_kid": False, "party_name": "Family", "starter_pack": True,
+        })
+        self.assertEqual(status, 200, body)
+        pack = body["starter_pack"]
+        self.assertEqual(pack["added"], {
+            "habits": 10, "quests": 9, "bounties": 12, "rewards": 12, "armory": 10,
+            "gear": 10, "hair": 6, "beards": 3, "races": 4,
+        })
+        self.assertEqual(pack["added_total"], 76)
+        self.assertEqual(pack["skipped_total"], 0)
+        gm_token = body["token"]
+        status, payload = self.request("GET", "/api/payload", token=gm_token)
+        self.assertEqual(status, 200)
+        party_id = payload["parties"][0]["id"]
+        status, kid = self.request("POST", "/api/players", {
+            "name": "Kid", "is_kid": True, "pin": "1234", "party_id": party_id,
+        }, token=gm_token)
+        self.assertEqual(status, 200, kid)
+        kid_id = kid["id"]
+
+        # Templates are unassigned and only game masters see them.
+        self.assertEqual(len(payload["habits"]), 10)
+        self.assertTrue(all(h["template"] == 1 and h["assigned_to"] == "[]" for h in payload["habits"]))
+        self.assertEqual([h["title"] for h in payload["habits"] if "Brush teeth" in h["title"]], ["Brush teeth morning and night"])
+        weekly = [q for q in payload["quests"] if q["template"]]
+        bounties = [q for q in payload["quests"] if q["bounty"]]
+        self.assertEqual((len(weekly), len(bounties)), (9, 12))
+        self.assertTrue(all(q["assigned_to"] == "[]" and q["bounty"] == 0 for q in weekly))
+        self.assertTrue(all(q["assigned_to"] == "[]" for q in bounties))
+        self.assertEqual(sorted(q["title"] for q in bounties if q["hidden"]), [
+            "Put up or take down holiday decorations", "Rake the leaves", "Shovel the walk",
+        ])
+        self.assertEqual(len(payload["rewards"]), 12)
+        self.assertEqual(len(payload["armory"]), 10)
+        self.assertEqual(len(payload["custom_items"]), 10)
+        looks = payload["custom_looks"]
+        self.assertEqual({k: sum(1 for c in looks if c["kind"] == k) for k in ("hair", "beard", "race")},
+                         {"hair": 6, "beard": 3, "race": 4})
+        self.assertEqual({c["name"] for c in looks if c["kind"] == "race"}, {"Dwarf", "Lizardfolk", "Fairy", "Robot"})
+        self.assertEqual({i["name"] for i in payload["custom_items"]},
+                         {"Party Hat", "Chef Hat", "Wizard Hat", "Headphones", "Backpack",
+                          "Dumbbell", "Paintbrush", "Soccer Ball", "Fairy Wings", "Superhero Mask"})
+        # Armory stock is real catalog gear at the catalog prices.
+        catalog = {c["key"]: c for c in payload["catalog"]}
+        for a in payload["armory"]:
+            self.assertIn(a["item_key"], catalog, a)
+            self.assertEqual(a["price"], catalog[a["item_key"]]["price"], a)
+        self.assertEqual({a["title"]: a["price"] for a in payload["armory"]}["Crystal Sword"], 250)
+
+        # Heroes don't get templates on their sheets, and templates can't be logged.
+        status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        kid_token = login["token"]
+        status, kid_payload = self.request("GET", "/api/payload", token=kid_token)
+        self.assertEqual(kid_payload["habits"], [])
+        self.assertFalse(any(q["template"] for q in kid_payload["quests"]))
+        self.assertEqual(sum(1 for q in kid_payload["quests"] if q["bounty"] and not q["hidden"]), 9)
+        h0 = payload["habits"][0]
+        q0 = weekly[0]
+        status, err = self.request("POST", "/api/habit/tick", {"habit_id": h0["id"], "player_id": kid_id}, token=kid_token)
+        self.assertEqual(status, 400, err)
+        status, err = self.request("POST", "/api/quest/done", {"quest_id": q0["id"], "player_id": kid_id}, token=kid_token)
+        self.assertEqual(status, 400, err)
+
+        # Assigning a template to a hero turns it into a normal habit / quest.
+        status, h = self.request("POST", "/api/habit", {
+            "id": h0["id"], "title": h0["title"], "stat": h0["stat"], "week_aim": h0["week_aim"],
+            "assigned_to": [kid_id], "trophy_item": h0["trophy_item"], "template": True,
+        }, token=gm_token)
+        self.assertEqual((status, h["template"], h["assigned_to"]), (200, 0, f"[{kid_id}]"))
+        status, q = self.request("POST", "/api/quest", {
+            "id": q0["id"], "title": q0["title"], "diff": q0["diff"], "stat": q0["stat"],
+            "repeats": q0["repeats"], "assigned_to": [kid_id], "template": True,
+        }, token=gm_token)
+        self.assertEqual((status, q["template"], q["bounty"]), (200, 0, 0))
+        status, res = self.request("POST", "/api/habit/tick", {"habit_id": h0["id"], "player_id": kid_id}, token=gm_token)
+        self.assertEqual(status, 200, res)
+        status, res = self.request("POST", "/api/quest/done", {"quest_id": q0["id"], "player_id": kid_id}, token=gm_token)
+        self.assertEqual(status, 200, res)
+
+        # The dashboard never sees templates.
+        import dashboard_compat
+        with heroes._db_lock, heroes._conn() as conn:
+            gm = conn.execute("SELECT * FROM players WHERE is_gm=1").fetchone()
+            dash = dashboard_compat.dashboard_rpg_payload(conn, gm)
+        # The assigned q0/h0 now show up; the other 8 weekly templates and 9 habit templates stay hidden.
+        self.assertEqual([h["title"] for h in dash["habits"]], [h0["title"]])
+        self.assertEqual(len(dash["quests"]), 13)  # 12 bounties + 1 assigned weekly quest
+        self.assertIn(q0["title"], {q["title"] for q in dash["quests"]})
+        self.assertNotIn("Tidy your room", {q["title"] for q in dash["quests"]})
+
+    def test_starter_pack_button_and_idempotency(self):
+        token = self.bootstrap()
+        # Without the starter_pack flag, first run starts empty (the API default).
+        status, payload = self.request("GET", "/api/payload", token=token)
+        self.assertEqual((payload["habits"], payload["quests"], payload["rewards"]), ([], [], []))
+        # A game master can add it from Game master settings.
+        status, pack = self.request("POST", "/api/starter-pack", {}, token=token)
+        self.assertEqual(status, 200, pack)
+        self.assertEqual(pack["added_total"], 76)
+        status, again = self.request("POST", "/api/starter-pack", {}, token=token)
+        self.assertEqual((again["added_total"], again["skipped_total"]), (0, 76))
+        status, payload = self.request("GET", "/api/payload", token=token)
+        self.assertEqual(len(payload["habits"]), 10)
+        self.assertEqual(len(payload["rewards"]), 12)
+        self.assertEqual(len(payload["armory"]), 10)
+        self.assertEqual(len(payload["custom_items"]), 10)
+        self.assertEqual(len(payload["custom_looks"]), 13)
+
+        # Kids can't add it; anything with the same name is skipped.
+        status, party = self.request("POST", "/api/parties", {"name": "Family"}, token=token)
+        status, kid = self.request("POST", "/api/players", {
+            "name": "Kid", "is_kid": True, "pin": "1234", "party_id": party["id"],
+        }, token=token)
+        status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        status, err = self.request("POST", "/api/starter-pack", {}, token=login["token"])
+        self.assertEqual(status, 403, err)
+
+        # Remove one reward and replace it with a same-name custom one, then add again.
+        status, payload = self.request("GET", "/api/payload", token=token)
+        sleepover = next(r for r in payload["rewards"] if r["title"] == "Sleepover")
+        status, _ = self.request("POST", "/api/reward/delete", {"id": sleepover["id"]}, token=token)
+        self.assertEqual(status, 200)
+        status, custom = self.request("POST", "/api/reward", {"title": "sleepover", "price": 999}, token=token)
+        self.assertEqual(status, 200)
+        status, pack = self.request("POST", "/api/starter-pack", {}, token=token)
+        self.assertEqual((pack["added_total"], pack["skipped_total"]), (0, 76))
+        status, payload = self.request("GET", "/api/payload", token=token)
+        self.assertEqual([r["price"] for r in payload["rewards"] if r["title"] == "sleepover"], [999])
 
     def test_static_index(self):
         status, body = self.request("GET", "/", expect_json=False)

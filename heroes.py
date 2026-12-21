@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlparse
 
 import loot
 import pets as petrules
+import starter_pack
 
 PORT = int(os.environ.get("HABIT_HERO_PORT", "8097"))
 DATA_DIR = os.environ.get("HABIT_HERO_DATA_DIR", os.path.join(os.path.dirname(__file__), "data"))
@@ -233,6 +234,7 @@ def _schema_sql() -> str:
             hidden INTEGER NOT NULL DEFAULT 0,
             bounty INTEGER NOT NULL DEFAULT 0,
             bounty_since TEXT,
+            template INTEGER NOT NULL DEFAULT 0,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
@@ -245,6 +247,7 @@ def _schema_sql() -> str:
             party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
             assigned_to TEXT NOT NULL,
             trophy_enabled INTEGER NOT NULL DEFAULT 1,
+            template INTEGER NOT NULL DEFAULT 0,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
@@ -427,6 +430,7 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "quests", "hidden", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "quests", "bounty", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "quests", "bounty_since", "TEXT")
+    _ensure_column(conn, "quests", "template", "INTEGER NOT NULL DEFAULT 0")
     # A quest with no one assigned is a bounty on the board. Recurring chores
     # that become bounties start fresh, so old completions don't claim them.
     for q in conn.execute("SELECT id, assigned_to, repeats, bounty FROM quests").fetchall():
@@ -436,6 +440,7 @@ def _migrate(conn: sqlite3.Connection):
             conn.execute("UPDATE quests SET bounty=?, bounty_since=? WHERE id=?", (want, since, q["id"]))
     _ensure_column(conn, "habits", "trophy_title", "TEXT")
     _ensure_column(conn, "habits", "trophy_item", "TEXT")
+    _ensure_column(conn, "habits", "template", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "armory", "item_key", "TEXT")
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
 
@@ -882,8 +887,11 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
     def in_visible(party_id):
         return party_id is None or party_id in visible
 
-    quests = [quest_with_claim(conn, r) for r in conn.execute("SELECT * FROM quests ORDER BY title") if in_visible(r["party_id"])]
-    habits = [row_to_dict(r) for r in conn.execute("SELECT * FROM habits ORDER BY title") if in_visible(r["party_id"])]
+    # Templates (unassigned starter habits and weekly quests) are only for game masters.
+    quests = [quest_with_claim(conn, r) for r in conn.execute("SELECT * FROM quests ORDER BY title")
+              if in_visible(r["party_id"]) and (player["is_gm"] or not r["template"])]
+    habits = [row_to_dict(r) for r in conn.execute("SELECT * FROM habits ORDER BY title")
+              if in_visible(r["party_id"]) and (player["is_gm"] or not r["template"])]
     visible_ids = {p["id"] for p in players}
     goals = [row_to_dict(r) for r in conn.execute("SELECT * FROM goals ORDER BY title") if r["player_id"] in visible_ids]
     rewards = [row_to_dict(r) for r in conn.execute("SELECT * FROM rewards ORDER BY title") if in_visible(r["party_id"])]
@@ -1908,12 +1916,22 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     existing = conn.execute("SELECT * FROM quests WHERE id=?", (int(quest_id),)).fetchone() if quest_id else None
     # A quest with no one assigned is a bounty: one-off, open to anyone, and the
     # first to finish it claims it. Assigned quests go on those heroes' sheets.
-    bounty = 0 if assigned else 1
+    # An unassigned quest marked template is a weekly chore the GM assigns
+    # later: it stays off the bounty board and off every hero's sheet.
+    want_template = bool(data.get("template"))
+    if assigned:
+        template = 0
+        bounty = 0
+    elif want_template:
+        template = 1
+        bounty = 0
+    else:
+        template = 0
+        bounty = 1
+        repeats = 1
     bounty_since = existing["bounty_since"] if existing else None
     if bounty and existing and not existing["bounty"]:
         bounty_since = now_iso()
-    if bounty:
-        repeats = 1
     if quest_id:
         quest_id = int(quest_id)
         if not existing:
@@ -1922,15 +1940,15 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             assert_gm_scope(conn, by_player, existing["party_id"])
         conn.execute(
             """UPDATE quests SET title=?, diff=?, xp=?, gold=?, stats=?, stat=?,
-               repeats=?, party_id=?, assigned_to=?, due=?, bounty=?, bounty_since=?, updated=?
+               repeats=?, party_id=?, assigned_to=?, due=?, bounty=?, bounty_since=?, template=?, updated=?
                WHERE id=?""",
-            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, bounty_since, n, quest_id),
+            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, bounty_since, template, n, quest_id),
         )
     else:
         cur = conn.execute(
-            """INSERT INTO quests (title, diff, xp, gold, stats, stat, repeats, party_id, assigned_to, due, bounty, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, n, n),
+            """INSERT INTO quests (title, diff, xp, gold, stats, stat, repeats, party_id, assigned_to, due, bounty, template, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, template, n, n),
         )
         quest_id = cur.lastrowid
     return quest_with_claim(conn, conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
@@ -1971,6 +1989,8 @@ def do_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> di
     done_this_week = count_done_this_week(conn, quest_id, player_id, "quest", d)
     if quest["hidden"]:
         raise ValueError("That quest is put away for now")
+    if quest["template"]:
+        raise ValueError("That quest is a template. Assign it to a hero first")
     if quest["bounty"]:
         claim = bounty_claim(conn, quest_id)
         if claim:
@@ -2051,6 +2071,9 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         party_id = int(party_id)
         assert_gm_scope(conn, by_player, party_id)
     assigned = data.get("assigned_to") or []
+    # Unassigned habits normally show for everyone; a template is hidden from
+    # heroes until the GM assigns it to someone.
+    template = 1 if (data.get("template") and not assigned) else 0
     trophy_enabled = 1 if data.get("trophy_enabled", True) else 0
     trophy_title = (data.get("trophy_title") or "").strip()[:40] or None
     trophy_item = data.get("trophy_item") or None
@@ -2069,8 +2092,8 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             assert_gm_scope(conn, by_player, existing["party_id"])
         conn.execute(
             """UPDATE habits SET title=?, stat=?, week_aim=?, party_id=?,
-               assigned_to=?, trophy_enabled=?, trophy_title=?, trophy_item=?, updated=? WHERE id=?""",
-            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item, n, habit_id),
+               assigned_to=?, trophy_enabled=?, trophy_title=?, trophy_item=?, template=?, updated=? WHERE id=?""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item, template, n, habit_id),
         )
         # Renamed or switched-off trophies update the items heroes already hold.
         habit_row = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
@@ -2078,9 +2101,9 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             _sync_trophy_item(conn, r["player_id"], habit_row)
     else:
         cur = conn.execute(
-            """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title, trophy_item, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item, n, n),
+            """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title, trophy_item, template, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item, template, n, n),
         )
         habit_id = cur.lastrowid
     return row_to_dict(conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone())
@@ -2092,6 +2115,8 @@ def tick_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     habit = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
     if not habit:
         raise ValueError("Habit not found")
+    if habit["template"]:
+        raise ValueError("That habit is a template. Assign it to a hero first")
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to log for this player")
     d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
@@ -2820,18 +2845,24 @@ class Handler(SimpleHTTPRequestHandler):
                         body = {**body, "party_id": cur.lastrowid}
                     result = save_player(conn, body, {"id": None, "is_gm": 1, "is_kid": 0, "name": "setup"})
                     clear_fails(conn, result["name"])
+                    pack = None
+                    if body.get("starter_pack"):
+                        pack = starter_pack.add_starter_pack(conn, result)
                     token = create_session(conn, result["id"], body.get("device"))
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Set-Cookie", f"habithero_token={token}; Path=/; HttpOnly; SameSite=Lax")
                     self.end_headers()
-                    self.wfile.write(json.dumps({
+                    reply = {
                         "token": token,
                         "player_id": result["id"],
                         "is_gm": bool(result["is_gm"]),
                         "parties": [],
                         "player": result,
-                    }).encode("utf-8"))
+                    }
+                    if pack is not None:
+                        reply["starter_pack"] = pack
+                    self.wfile.write(json.dumps(reply).encode("utf-8"))
                 return
 
             p = self._require_player()
@@ -3155,6 +3186,8 @@ class Handler(SimpleHTTPRequestHandler):
             return delete_reward(conn, body, p, "armory")
         if path == "/api/settings":
             return save_settings(conn, body, p)
+        if path == "/api/starter-pack":
+            return starter_pack.add_starter_pack(conn, p)
 
         # GM actions
         if path == "/api/approve":
