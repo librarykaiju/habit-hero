@@ -8,10 +8,18 @@
     bed: "Bed", desk: "Desk", rug: "Rug", window: "Window",
     wall1: "Wall spot 1", wall2: "Wall spot 2", corner: "Corner",
   };
-  const SPOT_POS = {
-    bed: [8, 112], desk: [104, 116], rug: [54, 128], window: [104, 8],
-    wall1: [24, 18], wall2: [184, 18], corner: [196, 112],
+  // Top-down square room. Wall items draw on the tapered back wall strip.
+  const WALL_SPOTS = new Set(["window", "wall1", "wall2"]);
+  const SPOT_RECTS = {
+    wall1: [42, 18, 40, 36],
+    window: [148, 18, 46, 36],
+    wall2: [218, 18, 42, 36],
+    rug: [70, 110, 188, 136],
+    bed: [42, 74, 112, 112],
+    desk: [170, 76, 96, 96],
+    corner: [228, 214, 64, 64],
   };
+  const DRAW_ORDER = ["rug", "bed", "desk", "corner", "wall1", "window", "wall2"];
   const SLOT_LABELS = { bed: "Bed", desk: "Desk", rug: "Rug", window: "Window", wall: "Wall decor", corner: "Corner" };
   const WALLPAPERS = ["#fbf3e6", "#f9e0c0", "#f9c0d0", "#c8e8f9", "#c9f2d4", "#e6d4f9", "#f6e6a8", "#d9d4cc"];
   const FLOORS = ["#e8d8bf", "#c9a77c", "#a8743e", "#8f5a2f", "#b9c6d9", "#9fd6c4", "#e0b6a8", "#5d5878"];
@@ -24,7 +32,7 @@
 
   function palette(f) {
     const m = f.color || "#8f5a2f", a = f.accent || "#f9c076";
-    return { m, l: mix(m, "#ffffff", 0.4), d: mix(m, INK, 0.35), a, k: m, w: "#fffcf6" };
+    return { m, l: mix(m, "#ffffff", 0.4), d: mix(m, INK, 0.35), a, k: INK, w: "#fffcf6" };
   }
 
   function pixelRects(f, pal) {
@@ -36,6 +44,24 @@
   function furnAt(f, x, y, w, h) {
     const pal = palette(f);
     return `<svg x="${x}" y="${y}" width="${w || 48}" height="${h || 48}" viewBox="0 0 24 24" shape-rendering="crispEdges" overflow="visible">${pixelRects(f, pal)}</svg>`;
+  }
+
+  // Wall-mounted pieces taper slightly toward the top for perspective.
+  function wallArtRects(f, x, y, w, h) {
+    const pal = palette(f);
+    const topScale = 0.90, bottomScale = 1.0;
+    let out = "";
+    for (const [px, py, p] of (f.pixels || [])) {
+      const t = (py + 0.5) / 24;
+      const sc = topScale + (bottomScale - topScale) * t;
+      const localCenter = 12 + ((px + 0.5) - 12) * sc;
+      const left = localCenter - 0.5 * sc;
+      const rx = x + (left / 24) * w;
+      const rw = Math.max(0.1, (sc / 24) * w);
+      const ry = y + (py / 24) * h;
+      out += `<rect x="${rx.toFixed(2)}" y="${ry.toFixed(2)}" width="${rw.toFixed(2)}" height="${(h / 24).toFixed(2)}" fill="${pal[p] || pal.m}"/>`;
+    }
+    return out;
   }
 
   function furnIcon(f) {
@@ -52,48 +78,51 @@
     const wall = room.wallpaper || DEFAULT_WALL;
     const floor = room.floor || DEFAULT_FLOOR;
     const pid = "room-wall-" + me.id;
-    let out = `<defs><pattern id="${pid}" width="16" height="16" patternUnits="userSpaceOnUse">
-      <rect width="16" height="16" fill="${HH.esc(wall)}"/>
-      <path d="M0 8h16M8 0v16" stroke="rgba(35,33,54,.06)" stroke-width="1"/>
+    let out = `<defs><pattern id="${pid}" width="14" height="14" patternUnits="userSpaceOnUse">
+      <rect width="14" height="14" fill="${HH.esc(wall)}"/>
+      <path d="M0 7h14M7 0v14" stroke="rgba(35,33,54,.055)" stroke-width="1"/>
     </pattern></defs>
-    <rect x="0" y="0" width="256" height="112" fill="url(#${pid})"/>
-    <rect x="0" y="112" width="256" height="64" fill="${HH.esc(floor)}"/>`;
-    // floor boards and baseboard
-    for (let y = 124; y < 176; y += 13) out += `<path d="M0 ${y}H256" stroke="rgba(35,33,54,.12)" stroke-width="1"/>`;
-    for (let x = 22; x < 256; x += 38) out += `<path d="M${x} 112V176" stroke="rgba(35,33,54,.08)" stroke-width="1"/>`;
-    out += `<rect x="0" y="108" width="256" height="5" fill="#5d5878"/>`;
+    <path d="M36 14 H284 L300 30 V286 H20 V30 Z" fill="#c4e3f4" stroke="${INK}" stroke-width="3"/>
+    <polygon points="36,16 284,16 296,58 24,58" fill="url(#${pid})"/>
+    <rect x="24" y="58" width="272" height="226" fill="${HH.esc(floor)}" stroke="${INK}" stroke-width="3"/>`;
+    for (let y = 94; y < 284; y += 36) out += `<path d="M24 ${y}H296" stroke="rgba(35,33,54,.12)" stroke-width="1"/>`;
+    for (let x = 58; x < 296; x += 36) out += `<path d="M${x} 58V284" stroke="rgba(35,33,54,.09)" stroke-width="1"/>`;
     // empty spot outlines
     for (const spot of SPOTS) {
       if (placed[spot]) continue;
-      const [x, y] = SPOT_POS[spot];
+      const [x, y, w, h] = SPOT_RECTS[spot];
       const label = spot.startsWith("wall") ? "wall spot" : spot;
-      out += `<g opacity=".38"><rect x="${x}" y="${y}" width="48" height="48" fill="none" stroke="#5d5878" stroke-width="1.5" stroke-dasharray="4 4"/>
-        <text x="${x + 24}" y="${y + 27}" text-anchor="middle" font-family="Space Mono, monospace" font-size="7" fill="#5d5878">${label}</text></g>`;
+      const poly = WALL_SPOTS.has(spot)
+        ? `points="${x + w * 0.05},${y} ${x + w * 0.95},${y} ${x + w},${y + h} ${x},${y + h}"`
+        : null;
+      out += `<g opacity=".38">${poly
+        ? `<polygon ${poly} fill="none" stroke="#5d5878" stroke-width="1.5" stroke-dasharray="4 4"/>`
+        : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#5d5878" stroke-width="1.5" stroke-dasharray="4 4"/>`}
+        <text x="${x + w / 2}" y="${y + h / 2 + 3}" text-anchor="middle" font-family="Space Mono, monospace" font-size="8" fill="#5d5878">${label}</text></g>`;
     }
-    // rug first (lies on floor), then walls, then floor furniture
-    const drawOrder = ["rug", "window", "wall1", "wall2", "bed", "desk", "corner"];
-    for (const spot of drawOrder) {
+    // floor items first (rug under the rest), then the back-wall items
+    for (const spot of DRAW_ORDER) {
       const item = placed[spot];
       if (!item) continue;
-      const [x, y] = SPOT_POS[spot];
-      out += furnAt(item, x, y, 48, 48);
+      const [x, y, w, h] = SPOT_RECTS[spot];
+      if (WALL_SPOTS.has(spot)) out += wallArtRects(item, x, y, w, h);
+      else out += furnAt(item, x, y, w, h);
     }
-    // automatic trophy shelf (under the window)
-    out += `<rect x="86" y="96" width="84" height="6" fill="#8f5a2f" stroke="${INK}" stroke-width="1.5"/>`;
+    // automatic trophy shelf on the back wall
+    out += `<polygon points="88,47 140,47 144,52 84,52" fill="#8f5a2f" stroke="${INK}" stroke-width="1.5"/>`;
     const trophies = inventory.filter((i) => i.player_id === me.id && i.source === "trophy");
     if (trophies.length && HH.itemSvg) {
       trophies.slice(0, 6).forEach((t, i) => {
         const svg = HH.itemSvg(t);
-        const placedSvg = svg.replace("<svg ", `<svg x="${90 + i * 12}" y="82" width="12" height="12" `);
-        out += placedSvg;
+        out += svg.replace("<svg ", `<svg x="${86 + i * 10}" y="34" width="10" height="13" `);
       });
-      if (trophies.length > 6) out += `<text x="162" y="92" text-anchor="end" font-family="Space Mono, monospace" font-size="7" fill="${INK}">+${trophies.length - 6}</text>`;
+      if (trophies.length > 6) out += `<text x="144" y="45" text-anchor="end" font-family="Space Mono, monospace" font-size="7" fill="${INK}">+${trophies.length - 6}</text>`;
     } else {
-      out += `<text x="128" y="90" text-anchor="middle" font-family="Space Mono, monospace" font-size="7" fill="#5d5878">trophy shelf</text>`;
+      out += `<text x="114" y="43" text-anchor="middle" font-family="Space Mono, monospace" font-size="7" fill="#5d5878">trophy shelf</text>`;
     }
     const petHtml = pet && HH.creatureSvg
       ? `<div class="room-pet" title="${HH.esc(pet.name || "Pet")}">${HH.creatureSvg(pet, { mood: pet.mood })}</div>` : "";
-    return `<div class="room-scene"><svg class="room-svg" viewBox="0 0 256 176" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(me.name)}'s room" xmlns="http://www.w3.org/2000/svg">${out}</svg>${petHtml}</div>`;
+    return `<div class="room-scene"><svg class="room-svg" viewBox="0 0 320 300" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(me.name)}'s room" xmlns="http://www.w3.org/2000/svg">${out}</svg>${petHtml}</div>`;
   }
 
   function furnitureTile(c, f, opts) {
