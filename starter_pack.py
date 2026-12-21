@@ -209,17 +209,17 @@ def _chef_hat():
 
 def _wizard_hat():
     c = {}
-    # tall, bent, pointed cone that widens to cover the whole top of the head
+    # tall, straight, pointed cone that widens to cover the whole top of the head
     cone = {
-        0: (20, 22), 1: (19, 22), 2: (18, 22), 3: (17, 21), 4: (15, 21), 5: (13, 22),
-        6: (11, 23), 7: (10, 24), 8: (8, 25), 9: (8, 25), 10: (8, 25),
+        0: (16, 17), 1: (15, 18), 2: (14, 19), 3: (13, 20), 4: (12, 21), 5: (11, 22),
+        6: (10, 23), 7: (9, 24), 8: (8, 25), 9: (8, 25), 10: (8, 25),
     }
     for y, (x0, x1) in cone.items():
         _rect(c, x0, y, x1, y, "m")
         _put(c, x0, y, "l")
         _put(c, x1, y, "d")
     # gold stars on the cone
-    _paint(c, [(20, 2), (17, 3), (18, 5), (14, 7), (20, 7), (16, 9), (19, 10), (13, 10)], "a")
+    _paint(c, [(15, 2), (18, 3), (14, 4), (19, 5), (16, 6), (12, 7), (21, 7), (14, 9), (20, 9)], "a")
     # gold band at the base of the cone
     _rect(c, 8, 11, 25, 11, "a")
     _paint(c, [(8, 11), (9, 11), (10, 11)], "l")
