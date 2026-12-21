@@ -345,6 +345,76 @@ class TestAmountHabitsAndGold(EngineCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM trophy_weeks").fetchone()["c"], 1)
 
 
+class TestRooms(EngineCase):
+    def setUp(self):
+        super().setUp()
+        heroes.rooms.ensure_starter_furniture(self.conn)
+        self.heroes = self.conn.execute("SELECT * FROM players WHERE id=?", (self.kid_id,)).fetchone()
+
+    def test_starter_furniture_and_shop_and_placement(self):
+        import rooms
+        furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
+        self.assertEqual(len(furn), 15)
+        self.assertTrue(all(f["official"] == 1 and f["artist"] == "Habit Hero" for f in furn))
+        self.assertTrue(all(0 <= p[0] < 24 and 0 <= p[1] < 24 for f in furn for p in json.loads(f["pixels"])))
+        bed = next(f for f in furn if f["slot"] == "bed")
+        heroes._apply_xp_gold(self.conn, self.kid_id, 0, 50)
+        res = rooms.buy_furniture(self.conn, {"furniture_id": bed["id"]}, self.heroes)
+        self.assertEqual(self.player()["gold"], 50 - bed["price"])
+        with self.assertRaises(ValueError):
+            rooms.buy_furniture(self.conn, {"furniture_id": bed["id"]}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": res["owned_id"], "spot": "bed"}, self.heroes)
+        owned = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (res["owned_id"],)).fetchone()
+        self.assertEqual(owned["spot"], "bed")
+        with self.assertRaises(ValueError):
+            rooms.place_furniture(self.conn, {"owned_id": res["owned_id"], "spot": "desk"}, self.heroes)
+        rooms.remove_furniture(self.conn, {"owned_id": res["owned_id"]}, self.heroes)
+        self.assertIsNone(self.conn.execute("SELECT spot FROM player_furniture WHERE id=?", (res["owned_id"],)).fetchone()["spot"])
+        # room colors
+        r = rooms.set_room_colors(self.conn, {"wallpaper": "#f9e0c0", "floor": "#c9a77c"}, self.heroes)
+        self.assertEqual((r["wallpaper"], r["floor"]), ("#f9e0c0", "#c9a77c"))
+        with self.assertRaises(ValueError):
+            rooms.set_room_colors(self.conn, {"wallpaper": "pink"}, self.heroes)
+
+    def test_wall_spots_and_furniture_loot_drop_and_undo(self):
+        import rooms
+        furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
+        wall = next(f for f in furn if f["slot"] == "wall")
+        heroes._apply_xp_gold(self.conn, self.kid_id, 0, 100)
+        a = rooms.buy_furniture(self.conn, {"furniture_id": wall["id"]}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "wall1"}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "wall2"}, self.heroes)
+        self.assertEqual(self.conn.execute("SELECT spot FROM player_furniture WHERE id=?", (a["owned_id"],)).fetchone()["spot"], "wall2")
+        # a furniture drop from loot is granted and undone with its ledger entry
+        item = rooms.roll_furniture_drop(self.conn, AlwaysDrop(), self.kid_id, 999)
+        self.assertIsNotNone(item)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM player_furniture WHERE ledger_id=999").fetchone()["c"], 1)
+        heroes.on_entry_reverted(self.conn, {"id": 999, "kind": "quest", "player_id": self.kid_id, "log_date": "2026-12-21"})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM player_furniture WHERE ledger_id=999").fetchone()["c"], 0)
+
+    def test_gm_furniture_draw_and_official_protection(self):
+        import rooms
+        data = {"name": "Test Lamp", "slot": "corner", "rarity": "common", "color": "#f9c076",
+                "accent": "#5d5878", "pixels": [[1, 1, "m"], [2, 2, "a"]]}
+        item = rooms.save_custom_furniture(self.conn, data, self.gm)
+        self.assertEqual((item["slot"], item["price"], item["official"]), ("corner", 20, 0))
+        owned = self.conn.execute("SELECT * FROM custom_furniture WHERE id=?", (item["id"],)).fetchone()
+        rooms.give_furniture(self.conn, self.kid_id, item["id"])
+        with self.assertRaises(ValueError):
+            rooms.delete_custom_furniture(self.conn, {"id": item["id"]}, self.gm)
+        official = self.conn.execute("SELECT * FROM custom_furniture WHERE official=1 LIMIT 1").fetchone()
+        with self.assertRaises(ValueError):
+            rooms.save_custom_furniture(self.conn, {"id": official["id"], "name": "X", "slot": "bed",
+                                                    "pixels": [[1, 1, "m"]]}, self.gm)
+        with self.assertRaises(ValueError):
+            rooms.delete_custom_furniture(self.conn, {"id": official["id"]}, self.gm)
+        for bad in ({"name": "Bad", "slot": "sofa", "pixels": [[1, 1, "m"]]},
+                    {"name": "Bad", "slot": "bed", "pixels": [[30, 1, "m"]]},
+                    {"name": "Bad", "slot": "bed", "pixels": []}):
+            with self.assertRaises(ValueError):
+                rooms.save_custom_furniture(self.conn, bad, self.gm)
+
+
 class TestOfficialArt(EngineCase):
     def test_official_packs_are_credited_and_protected(self):
         folder = tempfile.mkdtemp(prefix="habithero_official_")
@@ -362,7 +432,7 @@ class TestOfficialArt(EngineCase):
             with open(os.path.join(folder, "test.json"), "w", encoding="utf-8") as f:
                 json.dump(pack, f)
             res = official_art.sync_official_packs(self.conn, self.gm, folder=folder)
-            self.assertEqual(res["added"], {"gear": 1, "hair": 1, "beards": 0, "races": 0})
+            self.assertEqual(res["added"], {"gear": 1, "hair": 1, "beards": 0, "races": 0, "furniture": 0})
             item = self.conn.execute("SELECT * FROM custom_items WHERE name='Test Blade'").fetchone()
             self.assertEqual((item["official"], item["artist"], item["license"], item["credit_url"]),
                              (1, "Ada", "CC-BY-4.0", "https://example.com/ada"))

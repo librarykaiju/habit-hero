@@ -27,6 +27,7 @@
     { id: "shop", label: "Reward shop", color: PILLS[5] },
     { id: "inventory", label: "Inventory", color: PILLS[6] },
     { id: "pet", label: "Pet", color: PILLS[0] },
+    { id: "room", label: "Room", color: PILLS[1] },
     { id: "gm", label: "Game master", color: PILLS[2], gm: true },
     { id: "workshop", label: "Workshop", color: PILLS[7], gm: true },
   ];
@@ -411,15 +412,16 @@
     if (id === "shop") return `<div class="grid two"><div class="stack">${renderShop()}</div></div>`;
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
+    if (id === "room") return HH.renderRoom ? HH.renderRoom(ctx()) : panel("Room", PILLS[1], "", `<p class="empty">Your room is getting ready.</p>`);
     if (id === "gm") return renderGM();
-    if (id === "workshop") return state.me.is_gm ? `<div class="workshop">${state.workshop === "look" ? gmModeler() : gmItems()}</div>` : renderCharacter();
+    if (id === "workshop") return state.me.is_gm ? `<div class="workshop">${state.workshop === "look" ? gmModeler() : state.workshop === "furniture" ? gmFurniture() : gmItems()}</div>` : renderCharacter();
     if (id === "settings") return renderSettings();
     return renderCharacter();
   }
 
-  // Shared helpers handed to the inventory / pet renderers in items.js and creatures.js.
+  // Shared helpers handed to the inventory / pet / room renderers.
   function ctx() {
-    return { state, esc, panel, titleBar, bar, options, PILLS, STATS, STAT_NAMES, fmtDay, today, plural, nameOf, setting, slug };
+    return { state, esc, panel, titleBar, bar, options, PILLS, STATS, STAT_NAMES, fmtDay, today, plural, nameOf, setting, slug, heroColor };
   }
 
   // ------------------------------------------------------------------ character sheet
@@ -878,6 +880,76 @@
     if (prev) prev.innerHTML = forgePreviews(f);
   }
 
+  // ------------------------------------------------------------------ furniture forge (24x24)
+  const FURN_SLOTS = [["bed", "Bed"], ["desk", "Desk"], ["rug", "Rug"], ["window", "Window"], ["wall", "Wall decor"], ["corner", "Corner"]];
+  const FURN_PRICES = { common: 20, uncommon: 40, rare: 80, epic: 150, legendary: 300 };
+
+  function furnState() {
+    const items = state.payload.furniture || [];
+    const editing = items.find((i) => i.id === state.edit.furniture);
+    const f = state.furn;
+    if (!f || (editing && f.id !== editing.id) || (!editing && f.id)) {
+      state.furn = {
+        id: editing ? editing.id : null,
+        name: editing ? editing.name : "", slot: editing ? editing.slot : "bed",
+        rarity: editing ? editing.rarity : "common", price: editing ? String(editing.price) : "",
+        color: editing ? editing.color : "#8f5a2f", accent: editing ? editing.accent : "#f9c076",
+        px: new Map(((editing && editing.pixels) || []).map(([x, y, p]) => [`${x},${y}`, p])),
+        paint: "m", mirror: true,
+      };
+    }
+    return state.furn;
+  }
+  function furnLayer(f) {
+    const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
+    return forgePixels(f).map(([x, y, p]) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${pal[p]}"/>`).join("");
+  }
+  function furnPreview(f) { return { name: f.name || "Furniture", pixels: forgePixels(f), color: f.color, accent: f.accent }; }
+  function refreshFurn() {
+    const f = state.furn, layer = document.getElementById("furn-px"), prev = document.getElementById("furn-preview");
+    if (layer) layer.innerHTML = furnLayer(f);
+    if (prev) prev.innerHTML = HH.furnIcon ? HH.furnIcon(furnPreview(f)) : "";
+  }
+
+  function gmFurniture() {
+    const items = state.payload.furniture || [];
+    const f = furnState();
+    const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
+    const tile = (i, isOfficial) => `
+      <div class="item-tile rarity-${esc(i.rarity)}">
+        <div class="icon">${HH.furnIcon ? HH.furnIcon(i) : ""}</div>
+        <div class="nm">${esc(i.name)}</div>
+        <div class="rar">${esc((FURN_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1])} · ${esc(i.rarity)} · ${i.price} g${isOfficial ? ` · by ${esc(i.artist || "Unknown artist")}` : ""}</div>
+        ${isOfficial
+          ? `<div class="actions"><span class="pill tag">official</span></div>`
+          : `<div class="actions"><button class="small" data-act="edit" data-kind="furniture" data-id="${i.id}">Edit</button><button class="small" data-act="submit-furniture" data-id="${i.id}">Submit as official</button><button class="small danger" data-act="furniture-delete" data-id="${i.id}">Delete</button></div>`}
+      </div>`;
+    const official = items.filter((i) => i.official);
+    const mine = items.filter((i) => !i.official);
+    const list = mine.length ? `<div class="item-grid">${mine.map((i) => tile(i, false)).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
+    const officialList = official.length ? `<div class="item-grid">${official.map((i) => tile(i, true)).join("")}</div>` : `<p class="empty">No official furniture yet.</p>`;
+    return panel("Workshop", PILLS[7], "", `${workshopTabs()}
+      ${studio("furn", "furniture", {
+        w: 24, h: 24,
+        paints: FORGE_PAINTS.map(([p, label]) => [p, label, pal[p]]),
+        canvas: `<g id="furn-px">${furnLayer(f)}</g>`,
+        colorFields: `<div class="studio-colors"><label>Main <input type="color" name="color" value="${esc(f.color)}"></label><label>Accent <input type="color" name="accent" value="${esc(f.accent)}"></label></div>`,
+        settings: `
+          <div class="form-row"><label>Name</label><input name="name" required maxlength="40" value="${esc(f.name)}" placeholder="Bookshelf"></div>
+          <div class="form-row"><label>Goes in</label><select name="slot">${options(FURN_SLOTS, f.slot)}</select></div>
+          <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, f.rarity)}</select></div>
+          <div class="form-row"><label>Price</label><input type="number" name="price" min="0" value="${esc(f.price)}" placeholder="${FURN_PRICES[f.rarity] || 20}"> <span>gold</span></div>`,
+        title: f.id ? "Edit furniture" : "New furniture",
+        previews: `<div id="furn-preview" class="furn-preview">${HH.furnIcon ? HH.furnIcon(furnPreview(f)) : ""}</div>`,
+        note: "Draw on the 24x24 furniture grid. Wall pieces fit either wall spot; other pieces match their own room spot.",
+        save: f.id ? "Save furniture" : "Add furniture", cancelKind: f.id ? "furniture" : "",
+      })}
+      <h4 style="margin-top:1.5rem">Your furniture</h4>
+      ${list}
+      <h4 style="margin-top:1.5rem">Official designs</h4>
+      ${officialList}`);
+  }
+
   function gmItems() {
     const items = state.payload.custom_items || [];
     const f = forgeState();
@@ -945,6 +1017,7 @@
 
   function studio(ed, form, o) {
     const st = EDITORS[ed].st(), tool = st.tool || "pen";
+    const gw = o.w || 34, gh = o.h || 42;
     const tbtn = (act, name, title, on, extra) => `<button type="button" class="tool-btn ${on ? "on" : ""}" data-act="${act}" data-ed="${ed}" ${extra || ""} title="${esc(title)}" aria-label="${esc(title)}" aria-pressed="${!!on}">${icon(name)}</button>`;
     return `<form class="form studio" data-form="${form}">
       <aside class="studio-tools" aria-label="Tools">
@@ -958,8 +1031,8 @@
         </div>
       </aside>
       <div class="studio-stage">
-        <svg id="${ed}-canvas" class="pixel-canvas ${st.grid === false ? "no-grid" : ""}" viewBox="0 0 34 42" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
-          ${o.canvas}<g class="forge-grid">${gridLines()}</g>
+        <svg id="${ed}-canvas" class="pixel-canvas ${st.grid === false ? "no-grid" : ""}" viewBox="0 0 ${gw} ${gh}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
+          ${o.canvas}<g class="forge-grid">${gridLines(gw, gh)}</g>
         </svg>
         <p class="muted small-text">Hold Shift for straight lines and even shapes.</p>
       </div>
@@ -976,8 +1049,8 @@
   }
 
   function workshopTabs() {
-    const cur = state.workshop === "look" ? "look" : "gear";
-    return `<div class="workshop-tabs" role="tablist">${[["gear", "Gear design"], ["look", "Character design"]].map(([k, label]) =>
+    const cur = state.workshop === "look" ? "look" : state.workshop === "furniture" ? "furniture" : "gear";
+    return `<div class="workshop-tabs" role="tablist">${[["gear", "Gear design"], ["look", "Character design"], ["furniture", "Furniture"]].map(([k, label]) =>
       `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? "primary" : ""}" data-act="workshop" data-tab="${k}">${label}</button>`).join("")}</div>`;
   }
   // Drawing tools, undo and redo for either editor ("forge" or "model").
@@ -1039,11 +1112,12 @@
     const d = Math.max(Math.abs(dx), Math.abs(dy));
     return [x0 + (Math.sign(dx) || 1) * d, y0 + (Math.sign(dy) || 1) * d];
   }
-  function floodPts(cells, x, y) {
+  function floodPts(cells, x, y, w, h) {
+    const gx = w || 34, gy = h || 42;
     const want = cells.get(`${x},${y}`), seen = new Set(), out = [], todo = [[x, y]];
     while (todo.length) {
       const [cx, cy] = todo.pop(), k = `${cx},${cy}`;
-      if (cx < 0 || cy < 0 || cx >= 34 || cy >= 42 || seen.has(k) || cells.get(k) !== want) continue;
+      if (cx < 0 || cy < 0 || cx >= gx || cy >= gy || seen.has(k) || cells.get(k) !== want) continue;
       seen.add(k); out.push([cx, cy]);
       todo.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
     }
@@ -1051,8 +1125,9 @@
   }
 
   const EDITORS = {
-    forge: { st: () => state.forge, layers: ["px"], cells: (f) => f.px, refresh: () => refreshForge() },
-    model: { st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], refresh: () => refreshModel() },
+    forge: { st: () => state.forge, layers: ["px"], cells: (f) => f.px, refresh: () => refreshForge(), w: 34, h: 42 },
+    model: { st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], refresh: () => refreshModel(), w: 34, h: 42 },
+    furn: { st: () => state.furn, layers: ["px"], cells: (f) => f.px, refresh: () => refreshFurn(), w: 24, h: 24 },
   };
   function snapshot(ed) { const E = EDITORS[ed], s = E.st(); return Object.fromEntries(E.layers.map((k) => [k, new Map(s[k])])); }
   function remember(ed) {
@@ -1082,18 +1157,18 @@
     const svg = document.getElementById(id);
     if (!svg || svg.dataset.bound) return;
     svg.dataset.bound = "1";
-    const E = EDITORS[ed];
+    const E = EDITORS[ed], EW = E.w || 34, EH = E.h || 42;
     let drag = null; // { start, base } while a stroke or shape is being drawn
     const cellAt = (e, clamp) => {
       const r = svg.getBoundingClientRect();
-      let x = Math.floor((e.clientX - r.left) / r.width * 34), y = Math.floor((e.clientY - r.top) / r.height * 42);
-      if (clamp) { x = Math.max(0, Math.min(33, x)); y = Math.max(0, Math.min(41, y)); }
-      return x >= 0 && y >= 0 && x < 34 && y < 42 ? [x, y] : null;
+      let x = Math.floor((e.clientX - r.left) / r.width * EW), y = Math.floor((e.clientY - r.top) / r.height * EH);
+      if (clamp) { x = Math.max(0, Math.min(EW - 1, x)); y = Math.max(0, Math.min(EH - 1, y)); }
+      return x >= 0 && y >= 0 && x < EW && y < EH ? [x, y] : null;
     };
     const plot = (cells, pts, s) => {
-      const all = s.mirror ? pts.concat(pts.map(([x, y]) => [33 - x, y])) : pts;
+      const all = s.mirror ? pts.concat(pts.map(([x, y]) => [EW - 1 - x, y])) : pts;
       all.forEach(([x, y]) => {
-        if (x < 0 || y < 0 || x > 33 || y > 41) return;
+        if (x < 0 || y < 0 || x >= EW || y >= EH) return;
         if (s.paint && s.tool !== "erase") cells.set(`${x},${y}`, s.paint); else cells.delete(`${x},${y}`);
       });
     };
@@ -1128,10 +1203,10 @@
       }
       remember(ed);
       if (tool === "fill") {
-        const cells = E.cells(s), mirror = [33 - c[0], c[1]];
-        const pts = floodPts(cells, c[0], c[1]);
+        const cells = E.cells(s), mirror = [EW - 1 - c[0], c[1]];
+        const pts = floodPts(cells, c[0], c[1], EW, EH);
         plot(cells, pts, { ...s, mirror: false });
-        if (s.mirror && !pts.some(([x, y]) => x === mirror[0] && y === mirror[1])) plot(cells, floodPts(cells, mirror[0], mirror[1]), { ...s, mirror: false });
+        if (s.mirror && !pts.some(([x, y]) => x === mirror[0] && y === mirror[1])) plot(cells, floodPts(cells, mirror[0], mirror[1], EW, EH), { ...s, mirror: false });
         E.refresh();
         return;
       }
@@ -1147,11 +1222,12 @@
   function bindForge() {
     bindPixelCanvas("forge-canvas", "forge");
     bindPixelCanvas("model-canvas", "model");
+    bindPixelCanvas("furn-canvas", "furn");
   }
   // Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) in the workshop, unless typing in a field.
   document.addEventListener("keydown", (e) => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    const ed = document.getElementById("forge-canvas") ? "forge" : document.getElementById("model-canvas") ? "model" : null;
+    const ed = document.getElementById("forge-canvas") ? "forge" : document.getElementById("model-canvas") ? "model" : document.getElementById("furn-canvas") ? "furn" : null;
     const k = e.key.toLowerCase();
     if (ed && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const keyTool = { b: "pen", e: "erase", l: "line", r: "box", o: "oval", f: "fill", i: "pick" }[k];
@@ -1163,10 +1239,11 @@
     e.preventDefault();
     stepHistory(ed, k === "z" && !e.shiftKey);
   });
-  function gridLines() {
+  function gridLines(w, h) {
+    const gw = w || 34, gh = h || 42;
     let grid = "";
-    for (let x = 1; x < 34; x++) grid += `<line x1="${x}" y1="0" x2="${x}" y2="42"/>`;
-    for (let y = 1; y < 42; y++) grid += `<line x1="0" y1="${y}" x2="34" y2="${y}"/>`;
+    for (let x = 1; x < gw; x++) grid += `<line x1="${x}" y1="0" x2="${x}" y2="${gh}"/>`;
+    for (let y = 1; y < gh; y++) grid += `<line x1="0" y1="${y}" x2="${gw}" y2="${y}"/>`;
     return grid;
   }
   const cellsOf = (map) => [...map].map(([k, p]) => { const [x, y] = k.split(",").map(Number); return [x, y, p]; });
@@ -1393,10 +1470,16 @@
             kind: "gear", name: design.name, artist, credit_url: creditUrl || null, license: "CC-BY-4.0",
             slot: design.slot, rarity: design.rarity, color: design.color, accent: design.accent, pixels: design.pixels,
           }
-        : {
-            kind: "look", look_kind: design.kind, name: design.name, artist, credit_url: creditUrl || null,
-            license: "CC-BY-4.0", data: design.data,
-          },
+        : kind === "furniture"
+          ? {
+              kind: "furniture", name: design.name, artist, credit_url: creditUrl || null, license: "CC-BY-4.0",
+              slot: design.slot, rarity: design.rarity, price: design.price, color: design.color, accent: design.accent,
+              pixels: design.pixels,
+            }
+          : {
+              kind: "look", look_kind: design.kind, name: design.name, artist, credit_url: creditUrl || null,
+              license: "CC-BY-4.0", data: design.data,
+            },
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -1447,6 +1530,13 @@
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
     "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
     "forge-paint": (el) => setPaint("forge", el.dataset.paint),
+    "furn-paint": (el) => setPaint("furn", el.dataset.paint),
+    "furn-clear": () => { remember("furn"); state.furn.px = new Map(); refreshFurn(); },
+    "furniture-delete": (el) => confirm("Delete this furniture from the library?") && act(() => api("POST", "/furniture/delete", { id: +el.dataset.id }), "Furniture deleted."),
+    "submit-furniture": (el) => {
+      const item = (state.payload.furniture || []).find((i) => i.id === +el.dataset.id);
+      if (item) exportDesign("furniture", item);
+    },
     "draw-tool": (el) => setTool(el.dataset.ed, el.dataset.tool),
     "draw-toggle": (el) => toggleOpt(el.dataset.ed, el.dataset.opt),
     "draw-undo": (el) => stepHistory(el.dataset.ed, true),
@@ -1516,6 +1606,11 @@
       return api("POST", "/looks", { id: m.id, kind: m.kind, name: d.name, data: modelDef(m) })
         .then((r) => { state.edit.look = null; state.model = null; return r; });
     }, (r) => `${r ? r.name : "Look"} added. Heroes can pick it in Settings.`),
+    furniture: (f, d) => act(() => api("POST", "/furniture", {
+      id: state.furn.id, name: d.name, slot: d.slot, rarity: d.rarity,
+      price: d.price === "" || d.price == null ? null : parseInt(d.price, 10),
+      color: d.color, accent: d.accent, pixels: forgePixels(state.furn),
+    }).then((r) => { state.edit.furniture = null; state.furn = null; return r; }), (r) => `${r ? r.name : "Furniture"} added to the Furniture shop.`),
     give: (f, d) => act(() => api("POST", "/items/give", { item_key: d.item_key, player_id: +d.player_id }), `Given to ${nameOf(+d.player_id)}.`),
     bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, reason: d.reason }), "Bonus given."),
     quest: (f, d) => act(() => api("POST", "/quest", {
@@ -1545,6 +1640,7 @@
   HH.act = act;
   HH.api = api;
   HH.flash = flash;
+  HH._roomState = () => ({ state });
 
   root.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]");
@@ -1618,6 +1714,17 @@
         ff.querySelectorAll("[data-act=forge-paint]").forEach((b) => { const i = b.querySelector(".chip"); if (i) i.style.background = pal[b.dataset.paint]; });
       }
       refreshForge();
+      return;
+    }
+    const fu = e.target.closest('[data-form="furniture"]');
+    if (fu && state.furn) {
+      const n = e.target.name, fs = state.furn;
+      if (["name", "slot", "rarity", "price", "color", "accent"].includes(n)) fs[n] = e.target.value;
+      if (n === "color" || n === "accent") {
+        const pal = HH.forgePalette(fs.color, fs.accent);
+        fu.querySelectorAll("[data-act=furn-paint]").forEach((b) => { const i = b.querySelector(".chip"); if (i) i.style.background = pal[b.dataset.paint]; });
+      }
+      refreshFurn();
       return;
     }
     const f = e.target.closest('[data-form="character"]');

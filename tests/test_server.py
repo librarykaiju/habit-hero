@@ -97,7 +97,7 @@ class TestServer(unittest.TestCase):
         pack = body["starter_pack"]
         self.assertEqual(pack["added"], {
             "habits": 10, "quests": 9, "bounties": 12, "rewards": 12, "armory": 10,
-            "gear": 20, "hair": 11, "beards": 8, "races": 2,
+            "gear": 20, "hair": 11, "beards": 8, "races": 2, "furniture": 0,
         })
         self.assertEqual(pack["added_total"], 94)
         self.assertEqual(pack["skipped_total"], 0)

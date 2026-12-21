@@ -25,12 +25,25 @@ example `community-01.json`:
       "name": "Cloud Curls",
       "artist": "Artist name",
       "data": {"front": [[16, 4, "h"]], "back": []}
+    },
+    {
+      "kind": "furniture",
+      "name": "Reading Nook Chair",
+      "artist": "Artist name",
+      "slot": "corner",
+      "rarity": "common",
+      "price": 25,
+      "color": "#8f5a2f",
+      "accent": "#f9c076",
+      "pixels": [[4, 10, "m"], [5, 11, "a"]]
     }
   ]
 }
 ```
 
-- `kind` is `gear` or `look`.
+- `kind` is `gear`, `look` or `furniture`.
+- Furniture pixels are `[x, y, paint]` cells on the 24x24 grid; `slot` is
+  `bed`, `desk`, `rug`, `window`, `wall` or `corner`.
 - Looks use `look_kind`: `hair`, `beard` or `race`. Hair and beard data has
   `front` and `back`; race data also has `skins`, `accent`, `short` and
   `noEars`.

@@ -28,7 +28,7 @@ import os
 
 OFFICIAL_ART_DIR = os.path.join(os.path.dirname(__file__), "official_art")
 DEFAULT_LICENSE = "CC-BY-4.0"
-CATEGORIES = ("gear", "hair", "beards", "races")
+CATEGORIES = ("gear", "hair", "beards", "races", "furniture")
 
 
 def load_packs(folder: str | None = None) -> list[dict]:
@@ -107,6 +107,24 @@ def sync_official_packs(conn, by_player, folder: str | None = None) -> dict:
                 credit_url=entry.get("credit_url"),
             )
             added[bucket] += 1
+        elif kind == "furniture":
+            import rooms
+            if not name:
+                raise ValueError("Official furniture needs a name")
+            exists = conn.execute(
+                "SELECT 1 FROM custom_furniture WHERE lower(name)=lower(?) LIMIT 1", (name,)
+            ).fetchone()
+            if exists:
+                skipped["furniture"] += 1
+                continue
+            rooms.save_custom_furniture(
+                conn, {"name": name, "slot": entry.get("slot"), "rarity": entry.get("rarity") or "common",
+                       "price": entry.get("price"), "color": entry.get("color"), "accent": entry.get("accent"),
+                       "pixels": entry.get("pixels")},
+                by_player, official=True, artist=entry.get("artist"), license=entry.get("license"),
+                credit_url=entry.get("credit_url"),
+            )
+            added["furniture"] += 1
         else:
             raise ValueError(f"Unknown official design kind: {kind}")
     return {"added": added, "skipped": skipped}

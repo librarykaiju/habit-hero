@@ -10,7 +10,7 @@ and adapt them, and the artist gets credit.
 
 ## How to submit
 
-1. In the Workshop, save your gear or character design.
+1. In the Workshop, save your gear, character or furniture design.
 2. Click **Submit as official** on its tile. Enter the credit name you want
    shown and download the small JSON file.
 3. Open a **Design submission** issue on GitHub:

@@ -721,3 +721,35 @@ tr.put-away td:last-child { opacity: 1; }
   .tool-btn { height: 2.4rem; }
   .palette { grid-template-columns: repeat(6, 1fr); }
 }
+
+/* ---------- hero rooms ---------- */
+.room-scene {
+  position: relative;
+  border: var(--border);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  background: var(--paper);
+}
+.room-svg { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.room-pet {
+  position: absolute;
+  left: 38%;
+  bottom: 5%;
+  width: 14%;
+  pointer-events: none;
+  animation: room-pet-wander 16s ease-in-out infinite alternate;
+}
+.room-pet svg.creature, .room-pet img { width: 100%; height: auto; display: block; }
+@keyframes room-pet-wander {
+  0% { transform: translateX(-50px); }
+  50% { transform: translateX(0); }
+  100% { transform: translateX(60px); }
+}
+.furn-preview {
+  display: flex;
+  justify-content: center;
+  padding: .5rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+}
+.furn-preview svg { width: 8rem; height: 8rem; }

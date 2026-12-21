@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlparse
 
 import loot
 import pets as petrules
+import rooms
 import starter_pack
 
 PORT = int(os.environ.get("HABIT_HERO_PORT", "8097"))
@@ -441,6 +442,42 @@ def _schema_sql() -> str:
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS custom_furniture (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            slot TEXT NOT NULL,
+            rarity TEXT NOT NULL DEFAULT 'common',
+            price INTEGER NOT NULL DEFAULT 20,
+            color TEXT NOT NULL DEFAULT '#8f5a2f',
+            accent TEXT NOT NULL DEFAULT '#f9c076',
+            pixels TEXT NOT NULL DEFAULT '[]',
+            official INTEGER NOT NULL DEFAULT 0,
+            artist TEXT,
+            license TEXT,
+            credit_url TEXT,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS player_furniture (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            furniture_id INTEGER NOT NULL REFERENCES custom_furniture(id) ON DELETE CASCADE,
+            spot TEXT,
+            source TEXT NOT NULL DEFAULT 'shop',
+            ledger_id INTEGER REFERENCES ledger(id) ON DELETE SET NULL,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL,
+            UNIQUE(player_id, furniture_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS rooms (
+            player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+            wallpaper TEXT NOT NULL DEFAULT '#fbf3e6',
+            floor TEXT NOT NULL DEFAULT '#e8d8bf',
+            updated TEXT NOT NULL
+        );
     """
 
 
@@ -497,6 +534,7 @@ def init_db():
         backfill_player_extras(conn)
         _migrate_fitness_to_habits(conn)
         _mark_starter_art_official(conn)
+        rooms.ensure_starter_furniture(conn)
 
 
 DEFAULT_IMPORT_PIN = "0000"
@@ -973,6 +1011,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
 
     fresh = conn.execute("SELECT * FROM players WHERE id=?", (player["id"],)).fetchone()
     me = public_player(conn, fresh or player)
+    room_data = rooms.room_payload(conn, [p["id"] for p in players])
 
     return {
         "players": players,
@@ -1001,6 +1040,9 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
         "catalog": loot.CATALOG,
         "pet_lines": {k: {"stat": v[0], "name": v[1], "color": v[2]} for k, v in petrules.LINES.items()},
         "settings": settings,
+        "furniture": room_data["furniture"],
+        "player_furniture": room_data["player_furniture"],
+        "rooms": room_data["rooms"],
         "me": me,
     }
 
@@ -1238,6 +1280,11 @@ def on_entry_applied(conn, ledger_id: int):
                        event={"type": "loot", "from": row["note"] or row["kind"]})
     if row["kind"] == "habit":
         _habit_day_applied(conn, row)
+    if row["kind"] in ("quest", "habit", "goal"):
+        dropped = rooms.roll_furniture_drop(conn, LOOT_RNG, row["player_id"], ledger_id)
+        if dropped:
+            emit({"type": "furniture", "player_id": row["player_id"], "item": dropped["item"],
+                  "message": f"{dropped['item']['name']} arrived for your room!"})
 
 
 def _habit_days(conn, player_id: int, log_date: str, exclude_id: int | None = None) -> int:
@@ -1411,6 +1458,7 @@ def on_entry_reverted(conn, row):
     """An applied entry was undone: take back its loot, its treat and any
     trophy week that no longer holds. Nothing else is ever taken away."""
     conn.execute("DELETE FROM inventory WHERE ledger_id=?", (row["id"],))
+    conn.execute("DELETE FROM player_furniture WHERE ledger_id=?", (row["id"],))
     for pet in conn.execute("SELECT id, player_id, active FROM pets WHERE ledger_id=?", (row["id"],)).fetchall():
         conn.execute("DELETE FROM pets WHERE id=?", (pet["id"],))
         if pet["active"]:
@@ -3563,6 +3611,20 @@ class Handler(SimpleHTTPRequestHandler):
             return save_settings(conn, body, p)
         if path == "/api/starter-pack":
             return starter_pack.add_starter_pack(conn, p)
+
+        # Hero rooms and furniture
+        if path == "/api/room/colors":
+            return rooms.set_room_colors(conn, body, p)
+        if path == "/api/room/place":
+            return rooms.place_furniture(conn, body, p)
+        if path == "/api/room/remove":
+            return rooms.remove_furniture(conn, body, p)
+        if path == "/api/furniture":
+            return rooms.save_custom_furniture(conn, body, p)
+        if path == "/api/furniture/delete":
+            return rooms.delete_custom_furniture(conn, body, p)
+        if path == "/api/furniture/buy":
+            return rooms.buy_furniture(conn, body, p)
 
         # GM actions
         if path == "/api/approve":

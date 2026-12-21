@@ -1053,7 +1053,7 @@ def starter_looks():
 # Loading the pack into the database
 # ---------------------------------------------------------------------------
 
-CATEGORIES = ("habits", "quests", "bounties", "rewards", "armory", "gear", "hair", "beards", "races")
+CATEGORIES = ("habits", "quests", "bounties", "rewards", "armory", "gear", "hair", "beards", "races", "furniture")
 
 
 def add_starter_pack(conn, by_player) -> dict:
@@ -1160,7 +1160,7 @@ def add_starter_pack(conn, by_player) -> dict:
     # Approved community/official art packs from official_art/*.json
     import official_art
     extra = official_art.sync_official_packs(conn, by_player)
-    for bucket in ("gear", "hair", "beards", "races"):
+    for bucket in ("gear", "hair", "beards", "races", "furniture"):
         added[bucket] += extra["added"][bucket]
         skipped[bucket] += extra["skipped"][bucket]
 
