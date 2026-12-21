@@ -46,10 +46,10 @@
     return `<svg x="${x}" y="${y}" width="${w || 48}" height="${h || 48}" viewBox="0 0 24 24" shape-rendering="crispEdges" overflow="visible">${pixelRects(f, pal)}</svg>`;
   }
 
-  // Wall-mounted pieces taper slightly toward the top for perspective.
+  // Wall-mounted pieces are wider at the top (closer) and narrower at the bottom (further away).
   function wallArtRects(f, x, y, w, h) {
     const pal = palette(f);
-    const topScale = 0.90, bottomScale = 1.0;
+    const topScale = 1.08, bottomScale = 0.92;
     let out = "";
     for (const [px, py, p] of (f.pixels || [])) {
       const t = (py + 0.5) / 24;
@@ -82,8 +82,8 @@
       <rect width="14" height="14" fill="${HH.esc(wall)}"/>
       <path d="M0 7h14M7 0v14" stroke="rgba(35,33,54,.055)" stroke-width="1"/>
     </pattern></defs>
-    <path d="M36 14 H284 L300 30 V286 H20 V30 Z" fill="#c4e3f4" stroke="${INK}" stroke-width="3"/>
-    <polygon points="36,16 284,16 296,58 24,58" fill="url(#${pid})"/>
+    <path d="M12 14 H308 L300 286 H20 Z" fill="#c4e3f4" stroke="${INK}" stroke-width="3"/>
+    <polygon points="16,16 304,16 296,58 24,58" fill="url(#${pid})"/>
     <rect x="24" y="58" width="272" height="226" fill="${HH.esc(floor)}" stroke="${INK}" stroke-width="3"/>`;
     for (let y = 94; y < 284; y += 36) out += `<path d="M24 ${y}H296" stroke="rgba(35,33,54,.12)" stroke-width="1"/>`;
     for (let x = 58; x < 296; x += 36) out += `<path d="M${x} 58V284" stroke="rgba(35,33,54,.09)" stroke-width="1"/>`;
@@ -93,7 +93,7 @@
       const [x, y, w, h] = SPOT_RECTS[spot];
       const label = spot.startsWith("wall") ? "wall spot" : spot;
       const poly = WALL_SPOTS.has(spot)
-        ? `points="${x + w * 0.05},${y} ${x + w * 0.95},${y} ${x + w},${y + h} ${x},${y + h}"`
+        ? `points="${x},${y} ${x + w},${y} ${x + w * 0.96},${y + h} ${x + w * 0.04},${y + h}"`
         : null;
       out += `<g opacity=".38">${poly
         ? `<polygon ${poly} fill="none" stroke="#5d5878" stroke-width="1.5" stroke-dasharray="4 4"/>`
@@ -109,7 +109,7 @@
       else out += furnAt(item, x, y, w, h);
     }
     // automatic trophy shelf on the back wall
-    out += `<polygon points="88,47 140,47 144,52 84,52" fill="#8f5a2f" stroke="${INK}" stroke-width="1.5"/>`;
+    out += `<polygon points="84,47 144,47 140,52 88,52" fill="#8f5a2f" stroke="${INK}" stroke-width="1.5"/>`;
     const trophies = inventory.filter((i) => i.player_id === me.id && i.source === "trophy");
     if (trophies.length && HH.itemSvg) {
       trophies.slice(0, 6).forEach((t, i) => {
