@@ -84,82 +84,122 @@ def _star(c, cx, cy, p, s=2):
 
 
 def _bed_cells(color, accent, starry=False):
-    """3/4 view bed: narrower headboard at the back, wider foot at the front."""
+    """Classic front-facing bed: headboard at the wall, two pillows, blanket, footboard."""
     c = {}
-    # headboard at the back (slightly narrower than the foot)
-    _poly(c, [(7, 1), (16, 1), (16.6, 7), (6.4, 7)], "a")
-    _paint(c, [(9, 2), (10, 2), (11, 2), (12, 2), (13, 2), (8, 3), (9, 3), (10, 3)], "w")
-    # mattress top surface, widening gently toward the foot
-    _poly(c, [(6.4, 7), (16.6, 7), (18.6, 13), (5.4, 13)], "l")
-    # pillow near the headboard
-    _poly(c, [(7.4, 7.6), (15.6, 7.6), (16.2, 9.4), (6.8, 9.4)], "w")
-    _paint(c, [(9, 8), (10, 8), (11, 8), (12, 8), (13, 8), (8, 9), (14, 9)], "l")
-    # blanket covering the front of the bed
-    _poly(c, [(7.2, 10), (15.8, 10), (18.2, 17), (5.8, 17)], "m")
-    _paint(c, [(8, 10), (9, 10), (10, 10), (11, 10), (12, 10), (13, 10)], "l")
-    _paint(c, [(10, 12), (11, 13), (12, 14), (13, 15), (14, 12), (15, 13), (16, 14), (9, 15),
-               (12, 12), (17, 15)], "d")
-    # foot/front frame, wider and closer
-    _poly(c, [(5.8, 17), (18.2, 17), (18.2, 21), (5.8, 21)], "a")
-    _rect(c, 5, 21, 6, 23, "a")
-    _rect(c, 18, 21, 19, 23, "a")
-    _paint(c, [(6, 18), (7, 18), (8, 18)], "w")
+    # headboard against the wall
+    _rect(c, 4, 1, 19, 3, "a")
+    _paint(c, [(5, 1), (6, 1), (7, 1), (8, 1), (9, 1), (10, 1), (11, 1), (12, 1), (13, 1), (14, 1),
+               (15, 1), (16, 1), (17, 1), (18, 1)], "a")
+    # sheet / mattress
+    _rect(c, 5, 4, 18, 18, "w")
+    # two pillows with a centre crease
+    _rect(c, 6, 5, 10, 8, "w")
+    _rect(c, 13, 5, 17, 8, "w")
+    _paint(c, [(11, 5), (11, 6), (11, 7), (11, 8), (12, 5), (12, 6), (12, 7), (12, 8)], "l")
+    # turned-back sheet
+    _rect(c, 5, 9, 18, 10, "w")
+    _paint(c, [(5, 10), (6, 10), (7, 10), (8, 10), (9, 10), (10, 10), (11, 10), (12, 10), (13, 10),
+               (14, 10), (15, 10), (16, 10), (17, 10), (18, 10)], "l")
+    # blanket
+    _rect(c, 5, 11, 18, 18, "m")
+    _paint(c, [(6, 11), (7, 11), (8, 11), (9, 11), (10, 11), (11, 11), (12, 11), (13, 11), (14, 11),
+               (15, 11), (16, 11), (17, 11)], "l")
+    _paint(c, [(5, 11), (5, 12), (5, 13), (5, 14), (5, 15), (5, 16), (5, 17), (5, 18),
+               (18, 11), (18, 12), (18, 13), (18, 14), (18, 15), (18, 16), (18, 17), (18, 18),
+               (6, 18), (7, 18), (8, 18), (9, 18), (10, 18), (11, 18), (12, 18), (13, 18),
+               (14, 18), (15, 18), (16, 18), (17, 18)], "d")
     if starry:
-        for (x, y) in [(9, 11), (15, 11), (7, 14), (17, 14), (12, 15), (10, 16), (14, 16)]:
+        for (x, y) in [(8, 13), (14, 13), (11, 15), (16, 16), (7, 16), (12, 17)]:
             if (x, y) in c:
                 c[(x, y)] = "a"
-        _paint(c, [(11, 13), (13, 16)], "w")
+        _put(c, 11, 13, "w")
+        _put(c, 8, 16, "w")
+    else:
+        _paint(c, [(8, 13), (8, 14), (8, 15), (8, 16), (8, 17),
+                   (15, 13), (15, 14), (15, 15), (15, 16), (15, 17)], "d")
+    # footboard
+    _rect(c, 4, 19, 19, 21, "a")
+    _paint(c, [(5, 19), (6, 19), (7, 19), (8, 19), (9, 19), (10, 19), (11, 19), (12, 19),
+               (13, 19), (14, 19), (15, 19), (16, 19), (17, 19), (18, 19)], "a")
+    # legs
+    _rect(c, 4, 21, 5, 23, "a")
+    _rect(c, 18, 21, 19, 23, "a")
     return _cells(c)
 
 
 def _rug_cells(color, accent, star=False):
-    """3/4 view floor rug: narrower at the back, wider toward the viewer."""
+    """Flat decorative rug lying on the plank floor."""
     c = {}
     if star:
-        _poly(c, [(5, 2), (19, 2), (20, 22), (4, 22)], "d")
-        _poly(c, [(6.4, 4), (17.6, 4), (18.4, 20), (5.6, 20)], "m")
-        _poly(c, [(7.6, 6), (16.4, 6), (17.2, 18), (6.8, 18)], "a")
-        _poly(c, [(8.8, 8), (15.2, 8), (16, 16), (8, 16)], "m")
-        _star(c, 12, 12, "a", 2)
-        _paint(c, [(8, 8), (9, 7), (10, 7), (7, 9)], "w")
+        # woven border
+        _rect(c, 1, 2, 22, 21, "d")
+        _rect(c, 2, 3, 21, 20, "a")
+        _rect(c, 3, 4, 20, 19, "m")
+        # inner border frame
+        _paint(c, [(4, 5), (5, 5), (6, 5), (7, 5), (8, 5), (9, 5), (10, 5), (11, 5), (12, 5),
+                   (13, 5), (14, 5), (15, 5), (16, 5), (17, 5), (18, 5), (19, 5),
+                   (4, 18), (5, 18), (6, 18), (7, 18), (8, 18), (9, 18), (10, 18), (11, 18),
+                   (12, 18), (13, 18), (14, 18), (15, 18), (16, 18), (17, 18), (18, 18), (19, 18)], "a")
+        for y in range(5, 19):
+            _put(c, 4, y, "a")
+            _put(c, 19, y, "a")
+        # corner diamonds
+        for (cx, cy) in ((7, 8), (16, 8), (7, 15), (16, 15)):
+            _put(c, cx, cy, "a")
+            _put(c, cx - 1, cy, "a"); _put(c, cx + 1, cy, "a")
+            _put(c, cx, cy - 1, "a"); _put(c, cx, cy + 1, "a")
+        # central star motif
+        _star(c, 12, 12, "a", 4)
+        _star(c, 12, 12, "l", 2)
+        _star(c, 12, 12, "a", 1)
+        # fringe along the short edges
+        for x in range(2, 22, 3):
+            _put(c, x, 1, "w")
+            _put(c, x, 22, "w")
     else:
-        _ellipse(c, 12, 12, 10.6, 8.8, "d")
-        _ellipse(c, 12, 12, 9.6, 7.8, "m")
-        _ellipse(c, 12, 12, 6.8, 5.4, "a")
-        _ellipse(c, 12, 12, 5.0, 3.9, "m")
-        _ellipse(c, 12, 12, 2.2, 1.7, "a")
-        _paint(c, [(7, 8), (8, 7), (9, 7), (6, 9)], "l")
-        _paint(c, [(16, 16), (17, 15), (18, 14), (18, 16), (17, 17)], "d")
+        _ellipse(c, 12, 12, 10.8, 8.8, "d")
+        _ellipse(c, 12, 12, 9.8, 7.8, "m")
+        _ellipse(c, 12, 12, 7.0, 5.4, "a")
+        _ellipse(c, 12, 12, 5.2, 4.0, "m")
+        _ellipse(c, 12, 12, 2.4, 1.8, "a")
+        _paint(c, [(7, 8), (8, 7), (9, 6), (6, 9)], "l")
+        _paint(c, [(16, 16), (17, 15), (18, 14), (18, 15)], "d")
     return _cells(c)
 
 
 def _desk_cells():
-    """3/4 view desk: narrower back edge, wider front edge and drawers."""
+    """Classic front-facing desk with drawers, legs and a book on top."""
     c = {}
-    # top surface: barely narrower at the back, slightly wider at the front
-    _poly(c, [(3.5, 5), (19.5, 5), (20, 12), (3, 12)], "m")
-    _paint(c, [(4, 5), (5, 5), (6, 5), (7, 5), (8, 5), (9, 5), (10, 5), (11, 5), (12, 5), (13, 5),
-               (14, 5), (15, 5), (16, 5), (17, 5), (18, 5), (19, 5)], "l")
-    _paint(c, [(4, 6), (19, 6), (3, 10), (20, 10)], "l")
-    # front face / drawers
-    _poly(c, [(3, 12), (20, 12), (20, 19), (3, 19)], "m")
-    _paint(c, [(3, 12), (4, 12), (5, 12), (6, 12), (7, 12), (8, 12), (9, 12), (10, 12), (11, 12),
-               (12, 12), (13, 12), (14, 12), (15, 12), (16, 12), (17, 12), (18, 12), (19, 12),
-               (20, 12)], "d")
-    for y in range(13, 19):
-        _put(c, 12, y, "d")
-    _paint(c, [(6, 15), (7, 15), (8, 15), (16, 15), (17, 15)], "a")
-    _paint(c, [(3, 18), (20, 18)], "d")
-    # legs at the front corners
-    _rect(c, 4, 19, 5, 22, "m")
-    _rect(c, 18, 19, 19, 22, "m")
-    _paint(c, [(4, 22), (19, 22)], "d")
-    # book and paper on top
-    _poly(c, [(8, 8), (11, 7), (14, 9), (11, 10)], "a")
-    _poly(c, [(15, 8), (18, 7), (19, 8), (16, 9)], "w")
-    _paint(c, [(16, 9), (17, 8)], "l")
+    # book and paper on the desktop
+    _rect(c, 6, 3, 10, 6, "a")
+    _paint(c, [(9, 4), (9, 5), (9, 6)], "w")
+    _rect(c, 14, 5, 18, 6, "w")
+    _paint(c, [(14, 6), (15, 6), (17, 6)], "l")
+    # desktop slab
+    _rect(c, 2, 7, 21, 9, "m")
+    _paint(c, [(3, 7), (4, 7), (5, 7), (6, 7), (7, 7), (8, 7), (9, 7), (10, 7), (11, 7), (12, 7),
+               (13, 7), (14, 7), (15, 7), (16, 7), (17, 7), (18, 7), (19, 7), (20, 7)], "l")
+    _paint(c, [(2, 9), (3, 9), (4, 9), (5, 9), (6, 9), (7, 9), (8, 9), (9, 9), (10, 9), (11, 9),
+               (12, 9), (13, 9), (14, 9), (15, 9), (16, 9), (17, 9), (18, 9), (19, 9), (20, 9),
+               (21, 9)], "d")
+    # drawer body
+    _rect(c, 4, 10, 19, 18, "m")
+    _paint(c, [(5, 11), (6, 11), (7, 11), (8, 11), (9, 11), (10, 11), (11, 11),
+               (5, 17), (6, 17), (7, 17), (8, 17), (9, 17), (10, 17), (11, 17),
+               (12, 11), (13, 11), (14, 11), (15, 11), (16, 11), (17, 11), (18, 11),
+               (12, 17), (13, 17), (14, 17), (15, 17), (16, 17), (17, 17), (18, 17),
+               (12, 12), (12, 13), (12, 14), (12, 15), (12, 16),
+               (18, 12), (18, 13), (18, 14), (18, 15), (18, 16)], "d")
+    for y in range(11, 18):
+        _put(c, 5, y, "d")
+        _put(c, 11, y, "d")
+    _put(c, 8, 14, "a"); _put(c, 9, 14, "a")
+    _put(c, 15, 14, "a"); _put(c, 16, 14, "a")
+    # legs
+    _rect(c, 3, 18, 4, 21, "m")
+    _rect(c, 19, 18, 20, 21, "m")
+    _paint(c, [(3, 21), (4, 21), (19, 21), (20, 21)], "d")
     return _cells(c)
-
 
 def _window_cells():
     c = {}
@@ -376,17 +416,26 @@ def furniture_dict(row) -> dict:
 
 
 def ensure_starter_furniture(conn):
-    """Seed the official starter furniture pieces once."""
+    """Seed the official starter furniture pieces, refreshing their art on boot."""
     n = "2026-12-21T00:00:00"
     for item in STARTER_FURNITURE:
-        if conn.execute("SELECT 1 FROM custom_furniture WHERE lower(name)=lower(?)", (item["name"],)).fetchone():
+        pixels = json.dumps(item["pixels"])
+        row = conn.execute("SELECT * FROM custom_furniture WHERE lower(name)=lower(?)", (item["name"],)).fetchone()
+        if row:
+            if row["official"] and row["artist"] == "Habit Hero":
+                conn.execute(
+                    """UPDATE custom_furniture SET slot=?, rarity=?, price=?, color=?, accent=?, pixels=?
+                       WHERE id=?""",
+                    (item["slot"], item["rarity"], item["price"], item["color"], item["accent"],
+                     pixels, row["id"]),
+                )
             continue
         conn.execute(
             """INSERT INTO custom_furniture (name, slot, rarity, price, color, accent, pixels,
                                              official, artist, license, credit_url, created, updated)
                VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'Habit Hero', 'CC-BY-4.0', NULL, ?, ?)""",
             (item["name"], item["slot"], item["rarity"], item["price"], item["color"], item["accent"],
-             json.dumps(item["pixels"]), n, n),
+             pixels, n, n),
         )
 
 
