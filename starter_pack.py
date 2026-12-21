@@ -2,7 +2,8 @@
 
 A ready-made game for a new family: 10 habits, 9 weekly quests, 12 bounties,
 12 reward-shop treats, 10 pieces of armory stock and a set of pre-drawn
-Workshop designs (10 gear items, 6 hair styles, 3 beards and 4 races).
+Workshop designs (10 gear items, 6 hair styles, 3 beards and 2 races:
+Dwarf and Fairy).
 
 The habits and weekly quests are created as unassigned templates (template=1)
 so a game master can assign them to each kid; bounties are open to everyone.
@@ -173,53 +174,79 @@ def _paint(c, pts, p):
 
 def _party_hat():
     c = {}
-    for y in range(1, 7):
-        _rect(c, 17 - y, y, 16 + y, y, "m")
-    for x, y in list(c):
-        if (x + y) % 4 == 0:
-            c[(x, y)] = "a"
-    _rect(c, 11, 6, 22, 6, "a")
-    _put(c, 16, 0, "a")
-    _put(c, 17, 0, "a")
+    # pom-pom at the tip
+    _rect(c, 15, 0, 18, 0, "a")
+    # cone
+    rows = {1: (16, 17), 2: (15, 18), 3: (14, 19), 4: (13, 20), 5: (12, 21), 6: (11, 22)}
+    for y, (x0, x1) in rows.items():
+        for x in range(x0, x1 + 1):
+            p = "a" if (x - y) in (7, 10, 13) else "m"
+            if x == x0 and y >= 4:
+                p = "l"
+            elif x == x1 and y >= 4:
+                p = "d"
+            _put(c, x, y, p)
+    # base band sitting on the head
+    _rect(c, 10, 7, 23, 7, "a")
+    _paint(c, [(10, 7), (11, 7)], "l")
     return _cells(c)
 
 
 def _chef_hat():
     c = {}
-    for y, (x0, x1) in {0: (12, 21), 1: (10, 23), 2: (9, 24), 3: (9, 24), 4: (10, 23)}.items():
-        _rect(c, x0, y, x1, y, "m")
-    _paint(c, [(12, 2), (12, 3), (16, 1), (16, 2), (20, 2), (20, 3), (23, 2), (11, 4)], "d")
-    _paint(c, [(14, 0), (15, 0), (11, 1), (12, 1), (10, 2)], "l")
-    _rect(c, 11, 5, 22, 5, "m")
-    _rect(c, 11, 6, 22, 6, "a")
+    # puffy top: three billows above a band
+    _rect(c, 11, 5, 22, 6, "m")
+    _rect(c, 11, 7, 22, 7, "a")
+    _ellipse(c, 17.0, 2.6, 4.6, 2.9, "m")
+    _ellipse(c, 11.5, 2.9, 3.0, 2.7, "m")
+    _ellipse(c, 22.5, 2.9, 3.0, 2.7, "m")
+    _paint(c, [(13, 1), (13, 2), (20, 1), (20, 2), (9, 4), (10, 4), (23, 4), (24, 4)], "d")
+    _paint(c, [(14, 0), (15, 0), (16, 0), (17, 0), (11, 1), (12, 1), (10, 2), (10, 3),
+               (18, 0), (19, 0)], "l")
+    _paint(c, [(11, 5), (22, 5), (11, 6), (22, 6)], "d")
     return _cells(c)
 
 
 def _wizard_hat():
     c = {}
-    for y in range(0, 6):
-        _rect(c, 16 - y, y, 17 + y, y, "m")
-    _rect(c, 5, 6, 28, 6, "m")
-    _rect(c, 7, 7, 26, 7, "m")
-    _rect(c, 11, 5, 22, 5, "a")
-    _paint(c, [(18, 2), (15, 3), (19, 3), (13, 4), (17, 4), (21, 4)], "a")
-    _paint(c, [(13, 5), (14, 5), (17, 6), (18, 6), (21, 6), (22, 6), (8, 7), (9, 7)], "l")
+    # bent pointed cone
+    cone = {
+        0: (21, 23), 1: (20, 23), 2: (18, 22), 3: (16, 21),
+        4: (14, 20), 5: (12, 22),
+    }
+    for y, (x0, x1) in cone.items():
+        _rect(c, x0, y, x1, y, "m")
+    # gold stars on the cone
+    _paint(c, [(21, 2), (20, 3), (18, 4), (16, 5), (21, 5)], "a")
+    _paint(c, [(22, 2), (23, 1), (19, 4), (15, 5)], "l")
+    _paint(c, [(18, 2), (16, 3), (14, 4), (22, 5), (21, 4), (20, 4)], "d")
+    # gold band
+    _rect(c, 11, 6, 23, 6, "a")
+    _paint(c, [(11, 6), (12, 6), (13, 6)], "l")
+    # wide brim with a darker underside
+    _rect(c, 5, 7, 28, 7, "m")
+    _rect(c, 8, 8, 25, 8, "d")
+    _paint(c, [(5, 7), (6, 7), (7, 7), (8, 7), (9, 7), (10, 7), (11, 7)], "l")
+    _paint(c, [(24, 7), (25, 7), (26, 7), (27, 7), (28, 7)], "d")
     return _cells(c)
 
 
 def _headphones():
     c = {}
-    _rect(c, 12, 3, 21, 3, "m")
-    _both(c, 9, 4, 11, 4, "m")
-    _both(c, 8, 5, 9, 5, "m")
-    _both(c, 7, 6, 8, 6, "m")
-    _both(c, 7, 7, 8, 13, "m")
-    _rect(c, 13, 3, 18, 3, "l")
-    _both(c, 7, 8, 7, 11, "l")
+    # band arcs over the head and down both sides
+    _rect(c, 13, 3, 20, 3, "m")
+    _rect(c, 10, 4, 23, 4, "m")
+    _both(c, 9, 5, 10, 5, "m")
+    _both(c, 8, 6, 9, 12, "m")
+    # highlight on the left/top of the band, shade on the right
+    _paint(c, [(14, 3), (15, 3), (16, 3), (11, 4), (12, 4), (13, 4), (9, 5), (8, 6), (8, 7), (8, 8)], "l")
+    _paint(c, [(21, 4), (22, 4), (23, 4), (23, 5), (24, 5), (25, 6), (25, 7), (25, 8), (24, 11), (25, 10)], "d")
+    # ear cups
     left = {}
-    _ellipse(left, 8.5, 15.5, 3.5, 4.5, "m")
-    _ellipse(left, 8.5, 15.5, 1.8, 2.8, "a")
-    _paint(left, [(7, 12), (8, 12), (9, 12)], "l")
+    _ellipse(left, 8.5, 16.0, 3.0, 4.0, "m")
+    _ellipse(left, 8.5, 16.0, 1.6, 2.6, "a")
+    _paint(left, [(6, 13), (7, 12), (8, 12), (9, 12), (6, 14)], "l")
+    _paint(left, [(10, 19), (11, 18), (11, 17), (11, 16), (10, 13), (11, 15)], "d")
     _both_cells(c, left)
     return _cells(c)
 
@@ -245,16 +272,17 @@ def _backpack():
 
 def _dumbbell():
     c = {}
-    _rect(c, 21, 14, 28, 17, "m")
-    _rect(c, 21, 17, 28, 17, "a")
-    _rect(c, 22, 14, 27, 14, "l")
-    _rect(c, 23, 18, 26, 19, "m")
-    _rect(c, 24, 20, 25, 35, "m")
-    _rect(c, 24, 20, 24, 35, "l")
-    _rect(c, 23, 36, 26, 37, "m")
-    _rect(c, 21, 38, 28, 41, "m")
-    _rect(c, 21, 38, 28, 38, "a")
-    _rect(c, 22, 41, 27, 41, "d")
+    # Held sideways in the right hand: staggered weight plates on each end of a short bar.
+    _rect(c, 19, 26, 20, 33, "m")   # left outer plate
+    _rect(c, 21, 27, 22, 32, "m")   # left inner plate
+    _rect(c, 23, 29, 28, 30, "m")   # handle
+    _rect(c, 29, 27, 30, 32, "m")   # right inner plate
+    _rect(c, 31, 26, 32, 33, "m")   # right outer plate
+    _paint(c, [(22, 27), (22, 28), (22, 31), (22, 32), (29, 27), (29, 28), (29, 31), (29, 32),
+               (23, 29), (24, 29), (25, 29)], "l")
+    _paint(c, [(20, 33), (19, 33), (22, 32), (30, 32), (32, 33), (31, 33), (27, 30), (28, 30),
+               (23, 30), (21, 32), (29, 32), (31, 32)], "d")
+    _paint(c, [(22, 29), (22, 30), (29, 29), (29, 30)], "a")
     return _cells(c)
 
 
@@ -274,13 +302,21 @@ def _paintbrush():
 
 def _soccer_ball():
     c = {}
-    _ellipse(c, 7.5, 27.5, 6.0, 6.0, "m")
-    _paint(c, [(7, 26), (6, 27), (8, 27), (7, 28), (7, 27)], "a")
-    _paint(c, [(5, 22), (6, 22), (5, 23), (4, 23), (4, 24)], "a")
-    _paint(c, [(10, 32), (9, 32), (10, 31), (11, 30), (11, 31)], "a")
-    _paint(c, [(2, 28), (3, 29), (2, 27)], "a")
-    _paint(c, [(12, 25), (12, 26), (11, 24)], "d")
-    _paint(c, [(4, 30), (5, 31)], "d")
+    _ellipse(c, 7.5, 27.5, 6.3, 6.3, "m")
+    # dark centre pentagon
+    _paint(c, [(7, 25), (6, 26), (7, 26), (8, 26), (6, 27), (7, 27), (8, 27),
+               (6, 28), (7, 28), (8, 28), (7, 29)], "a")
+    # surrounding patches around the rim
+    _paint(c, [(6, 22), (7, 22), (8, 22), (7, 21),
+               (2, 24), (3, 24), (2, 25), (3, 25),
+               (11, 24), (12, 24), (11, 25), (12, 25),
+               (2, 29), (3, 29), (2, 30), (3, 30),
+               (11, 29), (12, 29), (11, 30), (12, 30),
+               (6, 32), (7, 32), (8, 32), (7, 33)], "a")
+    # seams between the patches
+    _paint(c, [(7, 24), (7, 23), (7, 30), (7, 31),
+               (5, 27), (4, 27), (9, 27), (10, 27)], "d")
+    _paint(c, [(3, 23), (4, 22), (5, 22)], "l")
     return _cells(c)
 
 
@@ -297,7 +333,7 @@ def _fairy_wings():
     return _cells(c)
 
 
-def _superhero_mask():
+def _mystery_mask():
     c = {}
     left = {}
     _rect(left, 10, 13, 15, 13, "m")
@@ -325,7 +361,7 @@ STARTER_GEAR = [
     {"name": "Paintbrush", "slot": "weapon", "rarity": "common", "color": "#a8743e", "accent": "#f976e4", "pixels": _paintbrush()},
     {"name": "Soccer Ball", "slot": "offhand", "rarity": "common", "color": "#fffcf6", "accent": "#5d5878", "pixels": _soccer_ball()},
     {"name": "Fairy Wings", "slot": "back", "rarity": "rare", "color": "#86dcef", "accent": "#f976e4", "pixels": _fairy_wings()},
-    {"name": "Superhero Mask", "slot": "head", "rarity": "uncommon", "color": "#7692f9", "accent": "#f976e4", "pixels": _superhero_mask()},
+    {"name": "Mystery Mask", "slot": "head", "rarity": "uncommon", "color": "#7692f9", "accent": "#f976e4", "pixels": _mystery_mask()},
 ]
 
 # ---------------------------------------------------------------------------
@@ -566,28 +602,6 @@ def _race_dwarf():
     return _cells(front), []
 
 
-def _race_lizardfolk():
-    front = {}
-    left = {}
-    for (x, y) in [(11, 7), (12, 7), (10, 6), (11, 6), (9, 5), (10, 5), (8, 4), (9, 4), (8, 3)]:
-        left[(x, y)] = "a"
-    _paint(left, [(10, 6), (9, 5), (9, 4)], "l")
-    _both_cells(front, left)
-    _both(front, 11, 13, 15, 13, "d")
-    _paint(front, [(10, 18), (11, 19), (11, 20), (22, 18), (21, 19), (21, 20),
-                   (14, 9), (19, 9), (16, 10), (17, 10), (14, 11), (19, 11)], "l")
-    _put(front, 15, 17, "d")
-    _put(front, 18, 17, "d")
-    for x in range(12, 22):
-        if x not in (16, 17):
-            front[(x, 21)] = "d"
-    back = {}
-    _thick_line(back, 23, 31, 30, 39, "s", 2)
-    _paint(back, [(26, 36), (28, 38), (29, 40), (30, 40), (28, 39)], "d")
-    _paint(back, [(25, 32), (26, 33), (27, 34), (28, 35)], "l")
-    return _cells(front), _cells(back)
-
-
 def _race_fairy():
     front = {}
     left = {}
@@ -612,43 +626,14 @@ def _race_fairy():
     return _cells(front), _cells(back)
 
 
-def _race_robot():
-    front = {}
-    _rect(front, 16, 2, 17, 6, "d")
-    _paint(front, [(16, 0), (17, 0), (15, 1), (18, 1), (16, 1), (17, 1)], "a")
-    _paint(front, [(16, 0), (16, 1)], "w")
-    left = {}
-    _rect(left, 6, 13, 8, 18, "s")
-    _rect(left, 6, 13, 8, 13, "d")
-    _rect(left, 6, 18, 8, 18, "d")
-    _put(left, 7, 15, "a")
-    _put(left, 7, 16, "a")
-    _both_cells(front, left)
-    _rect(front, 11, 10, 22, 10, "d")
-    _both(front, 13, 9, 14, 9, "a")
-    _both(front, 11, 17, 11, 18, "d")
-    for x in range(11, 23):
-        front[(x, 21)] = "d"
-    _paint(front, [(11, 11), (22, 11), (10, 17), (23, 17)], "d")
-    return _cells(front), []
-
-
 STARTER_RACES = [
     ("Dwarf", _race_dwarf, {
         "skins": ["#f5d0a9", "#e8b48a", "#c68642", "#8d5524", "#5c3a21"],
         "accent": "#8f5a2f", "short": True, "noEars": False,
     }),
-    ("Lizardfolk", _race_lizardfolk, {
-        "skins": ["#6aa882", "#8fc9a4", "#4f8a66", "#356b4c"],
-        "accent": "#d9c7a0", "short": False, "noEars": True,
-    }),
     ("Fairy", _race_fairy, {
         "skins": ["#f7dcc4", "#f2c9e0", "#c7e8f9", "#d9f2c0"],
         "accent": "#f9c076", "short": False, "noEars": True,
-    }),
-    ("Robot", _race_robot, {
-        "skins": ["#b8c0cc", "#9aa3b2", "#7c8696", "#d8dee8"],
-        "accent": "#76e4f9", "short": False, "noEars": True,
     }),
 ]
 
