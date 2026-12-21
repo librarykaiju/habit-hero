@@ -212,23 +212,25 @@ def _wizard_hat():
     # tall, straight, pointed cone that widens to cover the whole top of the head
     cone = {
         0: (16, 17), 1: (15, 18), 2: (14, 19), 3: (13, 20), 4: (12, 21), 5: (11, 22),
-        6: (10, 23), 7: (9, 24), 8: (8, 25), 9: (8, 25), 10: (8, 25),
+        6: (10, 23), 7: (9, 24),
     }
     for y, (x0, x1) in cone.items():
         _rect(c, x0, y, x1, y, "m")
         _put(c, x0, y, "l")
         _put(c, x1, y, "d")
     # gold stars on the cone
-    _paint(c, [(15, 2), (18, 3), (14, 4), (19, 5), (16, 6), (12, 7), (21, 7), (14, 9), (20, 9)], "a")
+    _paint(c, [(15, 2), (18, 3), (14, 4), (19, 5), (16, 6), (11, 7), (21, 7)], "a")
     # gold band at the base of the cone
-    _rect(c, 8, 11, 25, 11, "a")
-    _paint(c, [(8, 11), (9, 11), (10, 11)], "l")
-    # wide brim just above the eyes, with a darker underside
-    _rect(c, 4, 12, 29, 12, "m")
-    _paint(c, [(4, 12), (5, 12), (6, 12), (7, 12), (8, 12), (9, 12), (10, 12), (11, 12), (12, 12)], "l")
-    _paint(c, [(25, 12), (26, 12), (27, 12), (28, 12), (29, 12)], "d")
-    _rect(c, 7, 13, 26, 13, "d")
-    _paint(c, [(7, 13), (8, 13), (9, 13), (10, 13), (11, 13), (12, 13), (13, 13)], "l")
+    _rect(c, 8, 8, 25, 8, "a")
+    _paint(c, [(8, 8), (9, 8), (10, 8)], "l")
+    # raised brim with a curved underside that meets the sides of the head flush
+    _rect(c, 4, 9, 29, 9, "m")
+    _paint(c, [(4, 9), (5, 9), (6, 9), (7, 9), (8, 9), (9, 9), (10, 9), (11, 9), (12, 9)], "l")
+    _paint(c, [(24, 9), (25, 9), (26, 9), (27, 9), (28, 9), (29, 9)], "d")
+    _rect(c, 6, 10, 27, 10, "m")
+    _paint(c, [(6, 10), (7, 10), (8, 10), (9, 10), (10, 10)], "l")
+    _paint(c, [(24, 10), (25, 10), (26, 10), (27, 10)], "d")
+    _rect(c, 9, 11, 24, 11, "d")
     return _cells(c)
 
 
