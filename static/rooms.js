@@ -82,8 +82,8 @@
       <rect width="14" height="14" fill="${HH.esc(wall)}"/>
       <path d="M0 7h14M7 0v14" stroke="rgba(35,33,54,.055)" stroke-width="1"/>
     </pattern></defs>
-    <path d="M12 14 H308 L300 286 H20 Z" fill="#c4e3f4" stroke="${INK}" stroke-width="3"/>
-    <polygon points="16,16 304,16 296,58 24,58" fill="url(#${pid})"/>
+    <rect x="20" y="14" width="280" height="272" fill="#c4e3f4" stroke="${INK}" stroke-width="3"/>
+    <rect x="24" y="16" width="272" height="42" fill="url(#${pid})"/>
     <rect x="24" y="58" width="272" height="226" fill="${HH.esc(floor)}" stroke="${INK}" stroke-width="3"/>`;
     for (let y = 94; y < 284; y += 36) out += `<path d="M24 ${y}H296" stroke="rgba(35,33,54,.12)" stroke-width="1"/>`;
     for (let x = 58; x < 296; x += 36) out += `<path d="M${x} 58V284" stroke="rgba(35,33,54,.09)" stroke-width="1"/>`;
