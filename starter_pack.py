@@ -2,7 +2,7 @@
 
 A ready-made game for a new family: 10 habits, 9 weekly quests, 12 bounties,
 12 reward-shop treats, 10 pieces of armory stock and a set of pre-drawn
-Workshop designs (10 gear items, 6 hair styles, 3 beards and 2 races:
+Workshop designs (20 gear items, 11 hair styles, 8 beards and 2 races:
 Dwarf and Fairy).
 
 The habits and weekly quests are created as unassigned templates (template=1)
@@ -356,6 +356,170 @@ def _mystery_mask():
     return _cells(c)
 
 
+def _battle_axe():
+    c = {}
+    # wooden shaft held in the right hand
+    _rect(c, 24, 12, 25, 37, "a")
+    for y in (23, 25, 27, 32, 34):
+        _rect(c, 24, y, 25, y, "m")
+    # twin steel blades
+    left_rows = {11: (21, 23), 12: (19, 23), 13: (18, 23), 14: (18, 23),
+                 15: (18, 23), 16: (19, 23), 17: (20, 23), 18: (22, 23)}
+    right_rows = {11: (26, 28), 12: (26, 30), 13: (26, 31), 14: (26, 31),
+                  15: (26, 31), 16: (26, 30), 17: (26, 29), 18: (26, 27)}
+    for rows in (left_rows, right_rows):
+        for y, (x0, x1) in rows.items():
+            _rect(c, x0, y, x1, y, "m")
+    _paint(c, [(19, 12), (18, 13), (18, 14), (19, 15), (20, 16), (29, 12), (30, 13), (31, 14), (30, 15), (29, 16)], "l")
+    _paint(c, [(21, 17), (22, 18), (23, 18), (26, 18), (26, 17), (27, 18), (23, 14), (23, 15), (26, 14), (26, 15)], "d")
+    _rect(c, 24, 10, 25, 11, "m")
+    return _cells(c)
+
+
+def _longbow():
+    c = {}
+    stave = {8: (26, 27), 9: (27, 28), 10: (28, 29), 11: (29, 30), 12: (29, 30),
+             13: (30, 31), 14: (30, 31), 15: (30, 31), 16: (30, 31), 17: (30, 31),
+             18: (30, 31), 19: (30, 31), 20: (30, 31), 21: (30, 31), 22: (30, 31),
+             23: (30, 31), 24: (30, 31), 25: (30, 31), 26: (30, 31), 27: (30, 31),
+             28: (29, 30), 29: (29, 30), 30: (28, 29), 31: (27, 28), 32: (27, 28),
+             33: (26, 27), 34: (26, 27)}
+    for y, (x0, x1) in stave.items():
+        _rect(c, x0, y, x1, y, "m")
+    _paint(c, [(26, 8), (27, 9), (28, 10), (29, 11), (29, 12), (30, 13), (30, 14), (30, 15), (30, 16), (30, 17), (30, 18)], "l")
+    _paint(c, [(31, 15), (31, 16), (31, 17), (31, 18), (31, 19), (31, 20), (31, 21), (31, 22), (31, 23),
+               (31, 24), (31, 25), (31, 26), (31, 27), (30, 28), (30, 29), (29, 30), (28, 31), (28, 32),
+               (27, 33), (27, 34)], "d")
+    _rect(c, 26, 9, 26, 33, "a")
+    return _cells(c)
+
+
+def _spear():
+    c = {}
+    _thick_line(c, 21, 36, 27, 15, "a", 2)
+    head = {5: (30, 31), 6: (29, 32), 7: (28, 32), 8: (27, 31), 9: (27, 30),
+            10: (26, 29), 11: (26, 28), 12: (25, 27), 13: (25, 27), 14: (26, 27)}
+    for y, (x0, x1) in head.items():
+        _rect(c, x0, y, x1, y, "m")
+    _paint(c, [(30, 5), (29, 6), (28, 7), (27, 8), (27, 9), (28, 9), (26, 10), (26, 11), (25, 12)], "l")
+    _paint(c, [(31, 5), (32, 6), (32, 7), (31, 8), (30, 9), (29, 10), (28, 11), (27, 12), (27, 13), (27, 14)], "d")
+    _rect(c, 26, 15, 28, 15, "m")
+    return _cells(c)
+
+
+def _knight_helm():
+    c = {}
+    dome = {5: (14, 19), 6: (12, 21), 7: (10, 23), 8: (9, 24), 9: (8, 25),
+            10: (8, 25), 11: (8, 25), 12: (9, 24), 13: (10, 23)}
+    for y, (x0, x1) in dome.items():
+        _rect(c, x0, y, x1, y, "m")
+    _rect(c, 8, 13, 10, 19, "m")
+    _rect(c, 23, 13, 25, 19, "m")
+    _rect(c, 10, 12, 23, 12, "a")
+    _rect(c, 15, 3, 18, 5, "a")
+    _rect(c, 16, 2, 17, 8, "a")
+    _rect(c, 16, 12, 17, 18, "m")
+    _paint(c, [(14, 5), (15, 5), (13, 6), (12, 7), (11, 8), (10, 9), (9, 10), (9, 11)], "l")
+    _paint(c, [(22, 6), (23, 7), (24, 8), (25, 9), (24, 10), (24, 11), (21, 6), (20, 7)], "d")
+    _paint(c, [(17, 14), (17, 15), (17, 16), (17, 17), (17, 18), (10, 18), (10, 19), (24, 18), (25, 19)], "d")
+    _paint(c, [(16, 2), (17, 2), (15, 3), (16, 3)], "l")
+    return _cells(c)
+
+
+def _shadow_hat():
+    c = {}
+    cone = {0: (19, 22), 1: (20, 23), 2: (20, 24), 3: (18, 23), 4: (16, 22),
+            5: (14, 21), 6: (12, 22), 7: (10, 23), 8: (9, 24)}
+    for y, (x0, x1) in cone.items():
+        _rect(c, x0, y, x1, y, "m")
+        _put(c, x0, y, "l")
+        _put(c, x1, y, "d")
+    _paint(c, [(17, 4), (16, 5), (17, 5), (18, 5), (17, 6)], "a")
+    _rect(c, 9, 9, 24, 9, "a")
+    _rect(c, 5, 10, 28, 10, "m")
+    _paint(c, [(5, 10), (6, 10), (7, 10), (8, 10), (9, 10), (10, 10), (11, 10), (12, 10), (13, 10)], "l")
+    _paint(c, [(23, 10), (24, 10), (25, 10), (26, 10), (27, 10), (28, 10)], "d")
+    _rect(c, 7, 11, 26, 11, "m")
+    _paint(c, [(7, 11), (8, 11), (9, 11), (10, 11), (11, 11)], "l")
+    _paint(c, [(23, 11), (24, 11), (25, 11), (26, 11)], "d")
+    _rect(c, 9, 12, 24, 12, "d")
+    return _cells(c)
+
+
+def _breastplate():
+    c = {}
+    _rect(c, 11, 22, 14, 22, "m")
+    _rect(c, 19, 22, 22, 22, "m")
+    _rect(c, 9, 23, 24, 24, "m")
+    _rect(c, 10, 25, 23, 28, "m")
+    _rect(c, 11, 29, 22, 30, "m")
+    _paint(c, [(16, 25), (17, 25), (15, 26), (16, 26), (17, 26), (18, 26),
+               (15, 27), (16, 27), (17, 27), (18, 27), (16, 28), (17, 28)], "a")
+    _rect(c, 11, 29, 22, 29, "a")
+    _paint(c, [(9, 23), (10, 23), (11, 23), (12, 23), (10, 24), (11, 24), (10, 25), (11, 25),
+               (12, 25), (10, 26), (11, 26), (11, 27), (12, 27)], "l")
+    _paint(c, [(23, 23), (24, 23), (24, 24), (22, 24), (23, 24), (22, 25), (23, 25), (23, 26),
+               (22, 27), (23, 27), (22, 28), (23, 28), (21, 29), (22, 29), (20, 30), (21, 30), (22, 30)], "d")
+    return _cells(c)
+
+
+def _travelers_cloak():
+    c = {}
+    rows = {22: (10, 23), 23: (9, 24), 24: (8, 25), 25: (7, 26), 26: (7, 26), 27: (6, 27),
+            28: (6, 27), 29: (6, 27), 30: (5, 28), 31: (5, 28), 32: (5, 28), 33: (4, 29),
+            34: (4, 29), 35: (4, 29), 36: (4, 29), 37: (4, 29)}
+    for y, (x0, x1) in rows.items():
+        _rect(c, x0, y, x1, y, "m")
+    _paint(c, [(6, 27), (6, 28), (6, 29), (5, 30), (5, 31), (5, 32), (4, 33), (4, 34), (4, 35), (4, 36), (4, 37)], "a")
+    _paint(c, [(27, 27), (27, 28), (27, 29), (28, 30), (28, 31), (28, 32), (29, 33), (29, 34), (29, 35), (29, 36), (29, 37)], "a")
+    _rect(c, 4, 37, 29, 37, "a")
+    _paint(c, [(10, 22), (11, 22), (12, 22), (23, 22), (22, 22), (21, 22)], "l")
+    _paint(c, [(8, 24), (8, 25), (7, 26), (7, 27), (6, 28)], "l")
+    _paint(c, [(25, 24), (25, 25), (26, 26), (26, 27), (27, 28), (27, 29), (28, 30), (28, 31)], "d")
+    return _cells(c)
+
+
+def _round_shield():
+    c = {}
+    _ellipse(c, 7.5, 27.5, 5.8, 6.4, "m")
+    inside = set(c)
+    for (x, y) in list(inside):
+        if any((x + dx, y + dy) not in inside for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+            c[(x, y)] = "a"
+    _ellipse(c, 7.5, 27.5, 1.6, 1.8, "a")
+    _paint(c, [(4, 25), (4, 26), (4, 27), (4, 28), (5, 23), (5, 24), (5, 29), (5, 30), (6, 22), (6, 31)], "l")
+    _paint(c, [(3, 25), (3, 26), (3, 27), (3, 28), (4, 29), (4, 30), (5, 31), (6, 32)], "d")
+    c[(6, 26)] = "w"
+    c[(6, 27)] = "w"
+    return _cells(c)
+
+
+def _winged_boots():
+    c = {}
+    _both(c, 11, 32, 15, 36, "m")
+    _both(c, 10, 37, 15, 39, "m")
+    _both(c, 11, 32, 15, 33, "a")
+    left_wing = {}
+    for (x, y) in [(10, 34), (9, 34), (8, 35), (9, 35), (9, 36), (10, 36), (8, 36)]:
+        left_wing[(x, y)] = "a"
+    _both_cells(c, left_wing)
+    _both(c, 10, 39, 15, 39, "d")
+    _both(c, 11, 34, 11, 36, "l")
+    _both(c, 14, 34, 15, 38, "d")
+    return _cells(c)
+
+
+def _gauntlets():
+    c = {}
+    _both(c, 7, 27, 10, 28, "m")
+    _both(c, 8, 29, 10, 31, "m")
+    _both(c, 7, 28, 10, 28, "a")
+    _both(c, 8, 29, 8, 31, "l")
+    _both(c, 10, 29, 10, 31, "d")
+    _both(c, 9, 30, 9, 30, "a")
+    return _cells(c)
+
+
 STARTER_GEAR = [
     {"name": "Party Hat", "slot": "head", "rarity": "common", "color": "#f976e4", "accent": "#f9c076", "pixels": _party_hat()},
     {"name": "Chef Hat", "slot": "head", "rarity": "common", "color": "#fffcf6", "accent": "#f99176", "pixels": _chef_hat()},
@@ -367,6 +531,16 @@ STARTER_GEAR = [
     {"name": "Soccer Ball", "slot": "offhand", "rarity": "common", "color": "#fffcf6", "accent": "#5d5878", "pixels": _soccer_ball()},
     {"name": "Fairy Wings", "slot": "back", "rarity": "rare", "color": "#86dcef", "accent": "#f976e4", "pixels": _fairy_wings()},
     {"name": "Mystery Mask", "slot": "head", "rarity": "uncommon", "color": "#7692f9", "accent": "#f976e4", "pixels": _mystery_mask()},
+    {"name": "Battle Axe", "slot": "weapon", "rarity": "uncommon", "color": "#a7b1bb", "accent": "#8f5a2f", "pixels": _battle_axe()},
+    {"name": "Longbow", "slot": "weapon", "rarity": "common", "color": "#8f5a2f", "accent": "#e8dcc0", "pixels": _longbow()},
+    {"name": "Spear", "slot": "weapon", "rarity": "common", "color": "#a7b1bb", "accent": "#a8743e", "pixels": _spear()},
+    {"name": "Knight Helm", "slot": "head", "rarity": "uncommon", "color": "#a7b1bb", "accent": "#f9c076", "pixels": _knight_helm()},
+    {"name": "Shadow Hat", "slot": "head", "rarity": "rare", "color": "#5d5878", "accent": "#f9c076", "pixels": _shadow_hat()},
+    {"name": "Breastplate", "slot": "body", "rarity": "uncommon", "color": "#a7b1bb", "accent": "#f9c076", "pixels": _breastplate()},
+    {"name": "Traveler's Cloak", "slot": "back", "rarity": "uncommon", "color": "#962c4a", "accent": "#f9c076", "pixels": _travelers_cloak()},
+    {"name": "Round Shield", "slot": "offhand", "rarity": "common", "color": "#8f5a2f", "accent": "#a7b1bb", "pixels": _round_shield()},
+    {"name": "Winged Boots", "slot": "feet", "rarity": "uncommon", "color": "#8f5a2f", "accent": "#e9b82f", "pixels": _winged_boots()},
+    {"name": "Gauntlets", "slot": "gloves", "rarity": "uncommon", "color": "#a7b1bb", "accent": "#f9c076", "pixels": _gauntlets()},
 ]
 
 # ---------------------------------------------------------------------------
@@ -494,6 +668,108 @@ def _hair_space_buns():
     return _cells(front), []
 
 
+def _hair_topknot():
+    front = {}
+    _rect(front, 15, 0, 18, 0, "h")
+    _rect(front, 14, 1, 19, 3, "h")
+    _rect(front, 15, 4, 18, 4, "d")
+    _rect(front, 13, 5, 20, 5, "h")
+    _rect(front, 11, 6, 22, 6, "h")
+    _rect(front, 10, 7, 23, 7, "h")
+    _rect(front, 9, 8, 24, 11, "h")
+    _rect(front, 9, 12, 24, 12, "h")
+    _both(front, 9, 13, 10, 14, "h")
+    _paint(front, [(15, 1), (16, 1), (14, 2), (15, 2), (16, 2), (12, 6), (13, 6), (14, 7), (15, 7),
+                   (11, 9), (12, 9), (13, 9), (14, 10)], "l")
+    _paint(front, [(18, 1), (19, 2), (18, 3), (18, 4), (21, 6), (22, 7), (22, 8), (23, 9), (23, 10),
+                   (23, 11), (11, 12), (12, 12)], "d")
+    return _cells(front), []
+
+
+def _hair_wavy_bob():
+    front = {}
+    _rect(front, 13, 4, 20, 4, "h")
+    _rect(front, 11, 5, 22, 5, "h")
+    _rect(front, 10, 6, 23, 6, "h")
+    _rect(front, 9, 7, 24, 11, "h")
+    _rect(front, 9, 12, 24, 12, "h")
+    left = {}
+    _rect(left, 8, 11, 10, 17, "h")
+    _rect(left, 7, 13, 9, 18, "h")
+    _rect(left, 8, 19, 10, 20, "h")
+    _rect(left, 6, 15, 7, 17, "h")
+    _paint(left, [(8, 12), (8, 13), (8, 14), (9, 18), (8, 19), (6, 16)], "l")
+    _paint(left, [(10, 15), (10, 16), (10, 17), (9, 20), (7, 18), (10, 11)], "d")
+    _both_cells(front, left)
+    _paint(front, [(14, 5), (15, 5), (13, 6), (14, 6), (15, 6), (16, 7), (14, 8), (15, 8), (16, 8), (17, 9), (18, 9)], "l")
+    _paint(front, [(20, 5), (21, 6), (22, 7), (23, 8), (23, 9), (22, 10), (21, 11), (12, 11),
+                   (13, 12), (14, 12), (20, 12), (21, 12)], "d")
+    return _cells(front), []
+
+
+def _hair_messy_fringe():
+    front = {}
+    _rect(front, 13, 4, 20, 4, "h")
+    _rect(front, 11, 5, 22, 5, "h")
+    _rect(front, 10, 6, 23, 6, "h")
+    _rect(front, 9, 7, 24, 10, "h")
+    for (x, y) in [(12, 3), (13, 3), (15, 2), (16, 2), (18, 3), (19, 3), (21, 4), (10, 5), (23, 5)]:
+        front[(x, y)] = "h"
+    _rect(front, 9, 11, 24, 11, "h")
+    for x in (9, 10, 12, 14, 15, 17, 18, 20, 22, 24):
+        front[(x, 12)] = "h"
+    for (x, y) in [(11, 13), (13, 13), (16, 13), (18, 13), (21, 13), (23, 13)]:
+        front[(x, y)] = "h"
+    _both(front, 9, 13, 10, 15, "h")
+    _paint(front, [(13, 4), (14, 4), (12, 5), (13, 5), (15, 2), (16, 2), (11, 7), (12, 7), (13, 7), (14, 8), (15, 8)], "l")
+    _paint(front, [(20, 4), (21, 5), (22, 6), (23, 7), (23, 8), (22, 9), (10, 10), (11, 11), (21, 11),
+                   (23, 12), (11, 12)], "d")
+    return _cells(front), []
+
+
+def _hair_twin_tails():
+    front, back = {}, {}
+    _rect(front, 13, 5, 20, 5, "h")
+    _rect(front, 11, 6, 22, 6, "h")
+    _rect(front, 10, 7, 23, 7, "h")
+    _rect(front, 9, 8, 24, 11, "h")
+    _rect(front, 9, 12, 24, 12, "h")
+    _both(front, 9, 13, 10, 14, "h")
+    _paint(front, [(13, 5), (14, 5), (12, 6), (13, 6), (11, 8), (12, 8), (13, 8), (14, 9)], "l")
+    _paint(front, [(20, 5), (21, 6), (22, 7), (23, 8), (23, 9), (22, 10), (23, 11), (11, 12), (12, 12)], "d")
+    left = {}
+    _rect(left, 6, 6, 8, 8, "h")
+    _rect(left, 4, 7, 7, 11, "h")
+    _rect(left, 3, 9, 6, 13, "h")
+    _rect(left, 4, 14, 6, 15, "h")
+    _paint(left, [(7, 7), (8, 7), (8, 8), (6, 8)], "l")
+    _paint(left, [(4, 8), (3, 10), (3, 11), (4, 14), (5, 15)], "d")
+    _paint(left, [(5, 8), (4, 9), (4, 10), (5, 11)], "l")
+    _both_cells(back, left)
+    return _cells(front), _cells(back)
+
+
+def _hair_pixie():
+    front = {}
+    _rect(front, 13, 4, 20, 4, "h")
+    _rect(front, 11, 5, 22, 5, "h")
+    _rect(front, 10, 6, 23, 6, "h")
+    _rect(front, 9, 7, 24, 9, "h")
+    _rect(front, 9, 10, 10, 13, "h")
+    _rect(front, 23, 10, 24, 13, "h")
+    _rect(front, 10, 10, 23, 10, "h")
+    for x in (10, 11, 13, 14, 16, 17, 19, 20, 22, 23):
+        _put(front, x, 11, "h")
+    for x in (11, 14, 17, 20, 23):
+        _put(front, x, 12, "h")
+    _put(front, 25, 9, "h")
+    _put(front, 25, 10, "h")
+    _put(front, 24, 11, "h")
+    _paint(front, [(13, 4), (14, 4), (12, 5), (13, 5), (11, 7), (12, 7), (13, 7), (14, 8), (15, 8)], "l")
+    _paint(front, [(20, 4), (21, 5), (22, 6), (23, 7), (23, 8), (22, 9), (21, 10), (11, 13), (23, 13), (25, 10)], "d")
+    return _cells(front), []
+
+
 STARTER_HAIR = [
     ("Pigtails", _hair_pigtails),
     ("Braids", _hair_braids),
@@ -501,6 +777,11 @@ STARTER_HAIR = [
     ("Buzz Cut", _hair_buzz),
     ("Side Part", _hair_side_part),
     ("Space Buns", _hair_space_buns),
+    ("Topknot", _hair_topknot),
+    ("Wavy Bob", _hair_wavy_bob),
+    ("Messy Fringe", _hair_messy_fringe),
+    ("Twin Tails", _hair_twin_tails),
+    ("Pixie Cut", _hair_pixie),
 ]
 
 # ---------------------------------------------------------------------------
@@ -572,10 +853,97 @@ def _beard_braided():
     return _cells(c), []
 
 
+def _beard_long():
+    c = {}
+    _both(c, 10, 16, 11, 18, "h")
+    _rect(c, 10, 18, 23, 19, "h")
+    _rect(c, 10, 20, 23, 21, "h")
+    _rect(c, 11, 22, 22, 22, "h")
+    _rect(c, 12, 23, 21, 24, "h")
+    _rect(c, 13, 25, 20, 26, "h")
+    _rect(c, 14, 27, 19, 28, "h")
+    _rect(c, 15, 29, 18, 30, "h")
+    _rect(c, 16, 31, 17, 32, "h")
+    for (x, y) in [(11, 23), (22, 23), (12, 25), (21, 25), (13, 27), (20, 27), (14, 29), (19, 29),
+                   (11, 24), (22, 24), (12, 26), (21, 26)]:
+        c[(x, y)] = "h"
+    _paint(c, [(12, 19), (13, 19), (12, 20), (13, 20), (14, 21), (15, 21), (14, 22), (15, 22),
+               (16, 23), (17, 23), (15, 24), (16, 24), (16, 25), (17, 25), (16, 27), (17, 27),
+               (16, 29), (17, 29)], "l")
+    _paint(c, [(10, 20), (11, 21), (12, 22), (13, 23), (11, 24), (12, 25), (13, 26), (14, 27),
+               (15, 28), (14, 29), (15, 30), (16, 31), (17, 32), (19, 18), (22, 18), (22, 19),
+               (22, 20), (21, 21), (21, 22), (20, 23), (21, 24), (20, 25), (21, 26), (19, 27),
+               (20, 28), (18, 29), (19, 30), (17, 31)], "d")
+    return _cells(c), []
+
+
+def _beard_handlebar():
+    c = {}
+    left = {}
+    _rect(left, 13, 17, 15, 17, "h")
+    _rect(left, 12, 18, 15, 18, "h")
+    _rect(left, 11, 18, 12, 19, "h")
+    _rect(left, 10, 17, 11, 17, "h")
+    _put(left, 9, 16, "h")
+    _put(left, 10, 16, "h")
+    _put(left, 9, 15, "h")
+    _paint(left, [(14, 17), (13, 17), (12, 18), (11, 19), (10, 17), (9, 16)], "l")
+    _paint(left, [(15, 18), (15, 17)], "d")
+    _both_cells(c, left)
+    _rect(c, 16, 17, 17, 18, "h")
+    _put(c, 16, 17, "l")
+    return _cells(c), []
+
+
+def _beard_chinstrap():
+    left = {}
+    _rect(left, 10, 15, 11, 17, "h")
+    for (x, y) in [(10, 18), (11, 18), (12, 19), (12, 20), (13, 20), (14, 21), (15, 21)]:
+        left[(x, y)] = "h"
+    _paint(left, [(11, 18), (12, 19), (13, 20), (14, 21)], "l")
+    _paint(left, [(10, 17), (12, 20), (15, 21)], "d")
+    c = {}
+    _both_cells(c, left)
+    for (x, y) in [(16, 21), (17, 21), (16, 22), (17, 22)]:
+        c[(x, y)] = "h"
+    c[(16, 21)] = "l"
+    c[(17, 22)] = "d"
+    return _cells(c), []
+
+
+def _beard_mutton():
+    left = {}
+    _rect(left, 10, 16, 11, 18, "h")
+    _rect(left, 10, 19, 12, 21, "h")
+    _rect(left, 11, 22, 12, 22, "h")
+    _put(left, 13, 20, "h")
+    _put(left, 13, 21, "h")
+    _put(left, 13, 19, "h")
+    _paint(left, [(10, 16), (10, 17), (10, 18), (10, 19), (11, 20), (12, 21)], "l")
+    _paint(left, [(11, 18), (12, 21), (12, 22), (11, 22), (13, 21), (13, 20)], "d")
+    c = {}
+    _both_cells(c, left)
+    return _cells(c), []
+
+
+def _beard_stubble():
+    c = {}
+    for (x, y) in [(10, 17), (11, 18), (10, 19), (11, 20), (12, 20), (13, 21), (14, 21), (15, 21),
+                   (18, 21), (19, 21), (20, 21), (21, 20), (22, 20), (23, 19), (22, 18), (23, 17),
+                   (13, 17), (14, 17), (19, 17), (20, 17), (15, 18), (18, 18), (16, 20), (17, 20)]:
+        c[(x, y)] = "d"
+    return _cells(c), []
+
+
 STARTER_BEARDS = [
     ("Mustache", _beard_mustache),
     ("Goatee", _beard_goatee),
     ("Braided Beard", _beard_braided),
+    ("Long Beard", _beard_long),
+    ("Handlebar Mustache", _beard_handlebar),
+    ("Chinstrap", _beard_chinstrap),
+    ("Mutton Chops", _beard_mutton),
+    ("Stubble", _beard_stubble),
 ]
 
 # ---------------------------------------------------------------------------

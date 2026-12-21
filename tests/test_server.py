@@ -97,9 +97,9 @@ class TestServer(unittest.TestCase):
         pack = body["starter_pack"]
         self.assertEqual(pack["added"], {
             "habits": 10, "quests": 9, "bounties": 12, "rewards": 12, "armory": 10,
-            "gear": 10, "hair": 6, "beards": 3, "races": 2,
+            "gear": 20, "hair": 11, "beards": 8, "races": 2,
         })
-        self.assertEqual(pack["added_total"], 74)
+        self.assertEqual(pack["added_total"], 94)
         self.assertEqual(pack["skipped_total"], 0)
         gm_token = body["token"]
         status, payload = self.request("GET", "/api/payload", token=gm_token)
@@ -127,14 +127,16 @@ class TestServer(unittest.TestCase):
         ])
         self.assertEqual(len(payload["rewards"]), 12)
         self.assertEqual(len(payload["armory"]), 10)
-        self.assertEqual(len(payload["custom_items"]), 10)
+        self.assertEqual(len(payload["custom_items"]), 20)
         looks = payload["custom_looks"]
         self.assertEqual({k: sum(1 for c in looks if c["kind"] == k) for k in ("hair", "beard", "race")},
-                         {"hair": 6, "beard": 3, "race": 2})
+                         {"hair": 11, "beard": 8, "race": 2})
         self.assertEqual({c["name"] for c in looks if c["kind"] == "race"}, {"Dwarf", "Fairy"})
         self.assertEqual({i["name"] for i in payload["custom_items"]},
                          {"Party Hat", "Chef Hat", "Wizard Hat", "Headphones", "Backpack",
-                          "Dumbbell", "Paintbrush", "Soccer Ball", "Fairy Wings", "Mystery Mask"})
+                          "Dumbbell", "Paintbrush", "Soccer Ball", "Fairy Wings", "Mystery Mask",
+                          "Battle Axe", "Longbow", "Spear", "Knight Helm", "Shadow Hat",
+                          "Breastplate", "Traveler's Cloak", "Round Shield", "Winged Boots", "Gauntlets"})
         # Armory stock is real catalog gear at the catalog prices.
         catalog = {c["key"]: c for c in payload["catalog"]}
         for a in payload["armory"]:
@@ -191,15 +193,15 @@ class TestServer(unittest.TestCase):
         # A game master can add it from Game master settings.
         status, pack = self.request("POST", "/api/starter-pack", {}, token=token)
         self.assertEqual(status, 200, pack)
-        self.assertEqual(pack["added_total"], 74)
+        self.assertEqual(pack["added_total"], 94)
         status, again = self.request("POST", "/api/starter-pack", {}, token=token)
-        self.assertEqual((again["added_total"], again["skipped_total"]), (0, 74))
+        self.assertEqual((again["added_total"], again["skipped_total"]), (0, 94))
         status, payload = self.request("GET", "/api/payload", token=token)
         self.assertEqual(len(payload["habits"]), 10)
         self.assertEqual(len(payload["rewards"]), 12)
         self.assertEqual(len(payload["armory"]), 10)
-        self.assertEqual(len(payload["custom_items"]), 10)
-        self.assertEqual(len(payload["custom_looks"]), 11)
+        self.assertEqual(len(payload["custom_items"]), 20)
+        self.assertEqual(len(payload["custom_looks"]), 21)
 
         # Kids can't add it; anything with the same name is skipped.
         status, party = self.request("POST", "/api/parties", {"name": "Family"}, token=token)
@@ -218,7 +220,7 @@ class TestServer(unittest.TestCase):
         status, custom = self.request("POST", "/api/reward", {"title": "sleepover", "price": 999}, token=token)
         self.assertEqual(status, 200)
         status, pack = self.request("POST", "/api/starter-pack", {}, token=token)
-        self.assertEqual((pack["added_total"], pack["skipped_total"]), (0, 74))
+        self.assertEqual((pack["added_total"], pack["skipped_total"]), (0, 94))
         status, payload = self.request("GET", "/api/payload", token=token)
         self.assertEqual([r["price"] for r in payload["rewards"] if r["title"] == "sleepover"], [999])
 
