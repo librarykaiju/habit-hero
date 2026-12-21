@@ -18,8 +18,8 @@
     wall2: [208, 24, 44, 42],
     wall4: [262, 22, 48, 44],
     corner: [24, 132, 48, 48],
-    bed: [92, 124, 78, 84],
-    desk: [212, 130, 78, 68],
+    bed: [92, 111, 78, 84],
+    desk: [212, 111, 78, 72],
     rug: [110, 196, 140, 68],
     rug2: [30, 226, 82, 42],
     corner2: [264, 218, 50, 50],
@@ -48,7 +48,7 @@
   // A 24x24 furniture piece drawn in the room at scene coordinates.
   function furnAt(f, x, y, w, h) {
     const pal = palette(f);
-    return `<svg x="${x}" y="${y}" width="${w || 48}" height="${h || 48}" viewBox="0 0 24 24" shape-rendering="crispEdges" overflow="visible">${pixelRects(f, pal)}</svg>`;
+    return `<svg x="${x}" y="${y}" width="${w || 48}" height="${h || 48}" viewBox="0 0 24 24" preserveAspectRatio="none" shape-rendering="crispEdges" overflow="visible">${pixelRects(f, pal)}</svg>`;
   }
 
   function furnIcon(f) {

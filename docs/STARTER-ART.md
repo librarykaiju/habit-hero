@@ -49,3 +49,13 @@ Beards:
 These 20 join the existing 21 starter Workshop designs (10 gear, 6 hair,
 3 beards and 2 races), so a fresh copy of the starter pack adds 94 items in
 total.
+
+## Room furniture reference (CC0)
+
+| Pack | Source | License check | Used for |
+|---|---|---|---|
+| Kenney Roguelike/RPG pack | <https://kenney.nl/assets/roguelike-rpg-pack> | Page and `License.txt` in the zip confirm Creative Commons Zero (CC0) | Wooden bed frame and bedding layout, writing desk with drawers, woven rugs, potted plant shapes |
+
+Downloaded on 2026-12-21 and used only as shape reference; no source tiles are
+shipped. Furniture is redrawn in Habit Hero's 24x24 grid and six paints (`m`,
+`l`, `d`, `a`, `w`, `k`).
