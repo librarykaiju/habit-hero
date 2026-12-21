@@ -1,13 +1,18 @@
 """Phase 4: loot, level chests, trophies, armory, equipping and pets."""
 import json
+import os
 import random
+import shutil
 import sqlite3
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 
 import heroes
 import loot
+import official_art
 import pets as petrules
+import starter_pack
 
 
 class AlwaysDrop:
@@ -338,6 +343,62 @@ class TestAmountHabitsAndGold(EngineCase):
         heroes._migrate_fitness_to_habits(self.conn)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM habits WHERE title='Active minutes'").fetchone()["c"], 1)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM trophy_weeks").fetchone()["c"], 1)
+
+
+class TestOfficialArt(EngineCase):
+    def test_official_packs_are_credited_and_protected(self):
+        folder = tempfile.mkdtemp(prefix="habithero_official_")
+        try:
+            pack = {
+                "pack": "Test Pack", "license": "CC-BY-4.0",
+                "items": [
+                    {"kind": "gear", "name": "Test Blade", "artist": "Ada", "credit_url": "https://example.com/ada",
+                     "slot": "weapon", "rarity": "rare", "color": "#a7b1bb", "accent": "#f9c076",
+                     "pixels": [[24, 20, "m"], [25, 21, "a"]]},
+                    {"kind": "look", "look_kind": "hair", "name": "Test Curls", "artist": "Ada",
+                     "data": {"front": [[16, 4, "h"]], "back": []}},
+                ],
+            }
+            with open(os.path.join(folder, "test.json"), "w", encoding="utf-8") as f:
+                json.dump(pack, f)
+            res = official_art.sync_official_packs(self.conn, self.gm, folder=folder)
+            self.assertEqual(res["added"], {"gear": 1, "hair": 1, "beards": 0, "races": 0})
+            item = self.conn.execute("SELECT * FROM custom_items WHERE name='Test Blade'").fetchone()
+            self.assertEqual((item["official"], item["artist"], item["license"], item["credit_url"]),
+                             (1, "Ada", "CC-BY-4.0", "https://example.com/ada"))
+            look = self.conn.execute("SELECT * FROM custom_looks WHERE name='Test Curls'").fetchone()
+            self.assertEqual((look["official"], look["artist"], look["license"]), (1, "Ada", "CC-BY-4.0"))
+            # adding the pack again skips existing names
+            again = official_art.sync_official_packs(self.conn, self.gm, folder=folder)
+            self.assertEqual((again["added"]["gear"], again["skipped"]["gear"], again["skipped"]["hair"]), (0, 1, 1))
+            # official designs cannot be edited or deleted in the Workshop
+            with self.assertRaises(ValueError):
+                heroes.save_custom_item(self.conn, {"id": item["id"], "name": "Changed", "slot": "weapon",
+                                                    "pixels": [[24, 20, "m"]]}, self.gm)
+            with self.assertRaises(ValueError):
+                heroes.delete_custom_item(self.conn, {"id": item["id"]}, self.gm)
+            with self.assertRaises(ValueError):
+                heroes.save_custom_look(self.conn, {"id": look["id"], "kind": "hair", "name": "Changed",
+                                                    "data": {"front": [[16, 4, "h"]], "back": []}}, self.gm)
+            with self.assertRaises(ValueError):
+                heroes.delete_custom_look(self.conn, {"id": look["id"]}, self.gm)
+            # private designs stay private by default
+            private = heroes.save_custom_item(self.conn, {"name": "My Blade", "slot": "weapon",
+                                                          "pixels": [[24, 20, "m"]]}, self.gm)
+            self.assertEqual((private["official"], private["artist"]), (0, None))
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_old_starter_rows_marked_official_only_when_drawing_matches(self):
+        gear = starter_pack.STARTER_GEAR[0]
+        same = heroes.save_custom_item(self.conn, dict(gear), self.gm)
+        changed = heroes.save_custom_item(self.conn, {**gear, "name": gear["name"], "pixels": gear["pixels"][:-1]}, self.gm)
+        self.assertEqual((same["official"], changed["official"]), (0, 0))
+        heroes._mark_starter_art_official(self.conn)
+        rows = {r["id"]: r for r in self.conn.execute("SELECT * FROM custom_items WHERE name=?", (gear["name"],))}
+        self.assertEqual((rows[same["id"]]["official"], rows[same["id"]]["artist"]), (1, "Habit Hero"))
+        self.assertEqual(rows[changed["id"]]["official"], 0)
+        self.assertEqual(changed["official"], 0)
 
 
 class TestPets(EngineCase):

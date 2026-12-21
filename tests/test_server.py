@@ -137,6 +137,12 @@ class TestServer(unittest.TestCase):
                           "Dumbbell", "Paintbrush", "Soccer Ball", "Fairy Wings", "Mystery Mask",
                           "Battle Axe", "Longbow", "Spear", "Knight Helm", "Shadow Hat",
                           "Breastplate", "Traveler's Cloak", "Round Shield", "Winged Boots", "Gauntlets"})
+        # Starter designs are official, credited and protected.
+        self.assertTrue(all(i["official"] == 1 and i["artist"] == "Habit Hero" and i["license"] == "CC-BY-4.0"
+                            for i in payload["custom_items"]))
+        self.assertTrue(all(c["official"] == 1 and c["license"] == "CC-BY-4.0" for c in looks))
+        status, err = self.request("POST", "/api/items/delete", {"id": payload["custom_items"][0]["id"]}, token=gm_token)
+        self.assertEqual(status, 400, err)
         # Armory stock is real catalog gear at the catalog prices.
         catalog = {c["key"]: c for c in payload["catalog"]}
         for a in payload["armory"]:

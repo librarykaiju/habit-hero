@@ -1,0 +1,42 @@
+name: Design submission
+description: Submit a Workshop gear or character design to be considered as official Habit Hero art.
+title: "[Design] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for contributing to Habit Hero! Export your design with **Submit as official** in the Workshop, then paste the JSON below. Official designs are released under CC-BY 4.0 and credited to the artist.
+  - type: input
+    id: artist
+    attributes:
+      label: Credit name
+      description: The name you want shown as the artist.
+    validations:
+      required: true
+  - type: input
+    id: credit_url
+    attributes:
+      label: Artist link (optional)
+      description: A profile or website to link from your credit.
+  - type: textarea
+    id: design_json
+    attributes:
+      label: Design JSON
+      description: Paste the JSON file downloaded from the Workshop here, or attach the file to the issue.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes (optional)
+      description: Anything you want Brandon to know about the design.
+  - type: checkboxes
+    id: license
+    attributes:
+      label: License and ownership
+      options:
+        - label: I license this design under CC-BY 4.0.
+          required: true
+        - label: This is my own work, or I have permission to share it.
+          required: true

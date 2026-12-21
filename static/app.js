@@ -805,20 +805,27 @@
       ${habits.length ? `<div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>Habit</th><th>Stat</th><th>Aim</th><th>For</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`);
   }
 
-  // Trophy menu: the stat's default, the built-in pictures, then uploads.
+  // Trophy menu: the stat's default, the built-in pictures, then official and private designs.
   function trophyOptions(current) {
     const built = (state.payload.trophy_choices || []).map((t) => `<option value="${esc(t.key)}" ${t.key === current ? "selected" : ""}>${esc(t.name)}</option>`).join("");
-    const mine = (state.payload.custom_items || []).map((c) => `<option value="${esc(c.key)}" ${c.key === current ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+    const all = state.payload.custom_items || [];
+    const opt = (c) => `<option value="${esc(c.key)}" ${c.key === current ? "selected" : ""}>${esc(c.name)}</option>`;
+    const official = all.filter((c) => c.official).map(opt).join("");
+    const mine = all.filter((c) => !c.official).map(opt).join("");
     return `<option value="" ${!current ? "selected" : ""}>Default for the habit's stat</option>
-      <optgroup label="Built-in">${built}</optgroup>${mine ? `<optgroup label="Your uploads">${mine}</optgroup>` : ""}`;
+      <optgroup label="Built-in">${built}</optgroup>${official ? `<optgroup label="Official designs">${official}</optgroup>` : ""}${mine ? `<optgroup label="Your designs">${mine}</optgroup>` : ""}`;
   }
 
-  // Wearable gear: uploads first, then the built-in catalog.
+  // Wearable gear: official and private designs first, then the built-in catalog.
   function gearOptions(current) {
-    const mine = state.payload.custom_items || [];
+    const all = state.payload.custom_items || [];
     const catalog = (state.payload.catalog || []).filter((c) => c.slot !== "pet" && !c.trophy);
     const opt = (c) => `<option value="${esc(c.key)}" ${c.key === current ? "selected" : ""}>${esc(c.name)} (${esc(c.rarity)})</option>`;
-    return (mine.length ? `<optgroup label="Your uploads">${mine.map(opt).join("")}</optgroup>` : "") + `<optgroup label="Built-in">${catalog.map(opt).join("")}</optgroup>`;
+    const official = all.filter((c) => c.official).map(opt).join("");
+    const mine = all.filter((c) => !c.official).map(opt).join("");
+    return (official ? `<optgroup label="Official designs">${official}</optgroup>` : "")
+      + (mine ? `<optgroup label="Your designs">${mine}</optgroup>` : "")
+      + `<optgroup label="Built-in">${catalog.map(opt).join("")}</optgroup>`;
   }
 
   const ITEM_SLOTS = [["head", "Head"], ["body", "Body"], ["weapon", "Weapon (right hand)"], ["offhand", "Off-hand (left hand)"], ["back", "Back"], ["feet", "Feet"], ["gloves", "Gloves"]];
@@ -875,15 +882,21 @@
     const items = state.payload.custom_items || [];
     const f = forgeState();
     const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
-    const everyItem = items.map((c) => [c.key, `${c.name} (forged)`])
+    const everyItem = items.map((c) => [c.key, `${c.name} (${c.official ? "official" : "forged"})`])
       .concat((state.payload.catalog || []).filter((c) => c.slot !== "pet").map((c) => [c.key, c.name]));
-    const list = items.length ? `<div class="item-grid">${items.map((i) => `
+    const official = items.filter((i) => i.official);
+    const mine = items.filter((i) => !i.official);
+    const tile = (i, isOfficial) => `
       <div class="item-tile rarity-${esc(i.rarity)}">
         <div class="icon">${HH.itemSvg ? HH.itemSvg(i) : ""}</div>
         <div class="nm">${esc(i.name)}</div>
-        <div class="rar">${esc(i.rarity)} · ${esc((ITEM_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1].split(" (")[0])}</div>
-        <div class="actions"><button class="small" data-act="edit" data-kind="item" data-id="${i.id}">Edit</button><button class="small danger" data-act="item-delete" data-id="${i.id}">Delete</button></div>
-      </div>`).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
+        <div class="rar">${esc(i.rarity)} · ${esc((ITEM_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1].split(" (")[0])}${isOfficial ? ` · by ${esc(i.artist || "Unknown artist")}` : ""}</div>
+        ${isOfficial
+          ? `<div class="actions"><span class="pill tag">official</span></div>`
+          : `<div class="actions"><button class="small" data-act="edit" data-kind="item" data-id="${i.id}">Edit</button><button class="small" data-act="submit-item" data-id="${i.id}">Submit as official</button><button class="small danger" data-act="item-delete" data-id="${i.id}">Delete</button></div>`}
+      </div>`;
+    const list = mine.length ? `<div class="item-grid">${mine.map((i) => tile(i, false)).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
+    const officialList = official.length ? `<div class="item-grid">${official.map((i) => tile(i, true)).join("")}</div>` : `<p class="empty">No official designs loaded yet.</p>`;
     return panel("Workshop", PILLS[7], "~/gm/workshop.txt", `${workshopTabs()}
       ${studio("forge", "item", {
         paints: FORGE_PAINTS.map(([p, label]) => [p, label, pal[p]]),
@@ -900,6 +913,8 @@
       })}
       <h4 style="margin-top:1.5rem">Your gear</h4>
       ${list}
+      <h4 style="margin-top:1.5rem">Official designs</h4>
+      ${officialList}
       <h4 style="margin-top:1.25rem">Give an item</h4>
       <form class="form" data-form="give">
         <div class="form-row"><label>Item</label><select name="item_key">${options(everyItem)}</select></div>
@@ -1236,14 +1251,20 @@
     const m = modelState();
     const pal = HH.lookPalette(m.kind, modelBaseLook(m), { accent: m.accent });
     const kindName = (k) => (MODEL_KINDS.find((x) => x[0] === k) || [0, k])[1];
-    const rows = list.length ? `<div class="item-grid">${list.map((c) => {
+    const lookTile = (c, isOfficial) => {
       const key = { hair: "hairStyle", beard: "beardStyle", race: "race" }[c.kind];
       const look = { ...HH.normalizeLook(state.me.look, heroColor(state.me)), [key]: c.key };
       if (c.kind === "race") look.skin = c.data.skins[0];
       return `<div class="item-tile"><div class="icon">${HH.avatarSvg(look, { color: heroColor(state.me), label: c.name })}</div>
-        <div class="nm">${esc(c.name)}</div><div class="rar">${esc(kindName(c.kind))}</div>
-        <div class="actions"><button class="small" data-act="edit" data-kind="look" data-id="${c.id}">Edit</button><button class="small danger" data-act="look-delete" data-id="${c.id}">Delete</button></div></div>`;
-    }).join("")}</div>` : `<p class="empty">Nothing modeled yet.</p>`;
+        <div class="nm">${esc(c.name)}</div><div class="rar">${esc(kindName(c.kind))}${isOfficial ? ` · by ${esc(c.artist || "Unknown artist")}` : ""}</div>
+        ${isOfficial
+          ? `<div class="actions"><span class="pill tag">official</span></div>`
+          : `<div class="actions"><button class="small" data-act="edit" data-kind="look" data-id="${c.id}">Edit</button><button class="small" data-act="submit-look" data-id="${c.id}">Submit as official</button><button class="small danger" data-act="look-delete" data-id="${c.id}">Delete</button></div>`}</div>`;
+    };
+    const officialLooks = list.filter((c) => c.official);
+    const myLooks = list.filter((c) => !c.official);
+    const rows = myLooks.length ? `<div class="item-grid">${myLooks.map((c) => lookTile(c, false)).join("")}</div>` : `<p class="empty">Nothing modeled yet.</p>`;
+    const officialRows = officialLooks.length ? `<div class="item-grid">${officialLooks.map((c) => lookTile(c, true)).join("")}</div>` : `<p class="empty">No official designs loaded yet.</p>`;
     const hint = m.kind === "race" ? "Skin paint follows whichever skin a hero picks, so draw horns, snouts or big ears in Skin, Light and Dark."
       : `${m.kind === "beard" ? "Beard" : "Hair"} paint follows each hero's chosen ${m.kind === "beard" ? "beard" : "hair"} color.`;
     return panel("Workshop", PILLS[7], "~/gm/workshop.txt", `${workshopTabs()}
@@ -1267,7 +1288,9 @@
         save: m.id ? "Save" : "Add it", cancelKind: m.id ? "look" : "",
       })}
       <h4 style="margin-top:1.5rem">Your looks</h4>
-      ${rows}`);
+      ${rows}
+      <h4 style="margin-top:1.5rem">Official designs</h4>
+      ${officialRows}`);
   }
 
   function gmRewards() {
@@ -1328,7 +1351,7 @@
         <div class="actions"><button class="primary" type="submit">Save settings</button></div>
       </form>
       <div class="section-head" style="margin-top:1rem"><h4>Starter pack</h4></div>
-      <p class="muted small-text">Add the ready-made habits, weekly quests, bounties, rewards, armory gear and Workshop designs. Anything with the same name as something you already have is skipped.</p>
+      <p class="muted small-text">Add the ready-made habits, weekly quests, bounties, rewards, armory gear and Workshop designs, plus any new official designs. Anything with the same name as something you already have is skipped.</p>
       <div class="actions"><button class="small" data-act="starter-pack">Add starter pack</button></div>`);
   }
 
@@ -1351,6 +1374,41 @@
   }
 
   // ------------------------------------------------------------------ click and form handlers
+
+  // Export a private design as a JSON file for a GitHub official submission.
+  function exportDesign(kind, design) {
+    const artist = (window.prompt("Credit name for the official submission:", state.me.name) || "").trim();
+    if (!artist) return flash("Add a credit name to submit a design.", true);
+    const creditUrl = (window.prompt("Artist link (optional):", "") || "").trim();
+    if (!window.confirm("License this design under CC-BY 4.0 and confirm it is your own work or that you have permission to share it?")) return;
+    const payload = {
+      type: "habit-hero-design",
+      version: 1,
+      submitted_at: new Date().toISOString(),
+      artist,
+      credit_url: creditUrl || null,
+      license: "CC-BY-4.0",
+      design: kind === "gear"
+        ? {
+            kind: "gear", name: design.name, artist, credit_url: creditUrl || null, license: "CC-BY-4.0",
+            slot: design.slot, rarity: design.rarity, color: design.color, accent: design.accent, pixels: design.pixels,
+          }
+        : {
+            kind: "look", look_kind: design.kind, name: design.name, artist, credit_url: creditUrl || null,
+            license: "CC-BY-4.0", data: design.data,
+          },
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `habit-hero-design-${slug(design.name)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    window.open("https://github.com/librarykaiju/habit-hero/issues/new?template=design-submission.yml", "_blank", "noopener");
+    flash("Design exported. Attach the JSON file to the GitHub submission issue.");
+  }
 
   const actions = {
     logout: () => logout(false),
@@ -1397,8 +1455,16 @@
     "model-paint": (el) => setPaint("model", el.dataset.paint),
     "model-clear": () => { remember("model"); state.model[state.model.layer] = new Map(); refreshModel(); },
     "look-delete": (el) => confirm("Delete this look?") && act(() => api("POST", "/looks/delete", { id: +el.dataset.id }), "Deleted."),
+    "submit-look": (el) => {
+      const look = (state.payload.custom_looks || []).find((c) => c.id === +el.dataset.id);
+      if (look) exportDesign("look", look);
+    },
     "forge-clear": () => { remember("forge"); state.forge.px = new Map(); refreshForge(); },
     "item-delete": (el) => confirm("Delete this item from the library?") && act(() => api("POST", "/items/delete", { id: +el.dataset.id }), "Item deleted."),
+    "submit-item": (el) => {
+      const item = (state.payload.custom_items || []).find((i) => i.id === +el.dataset.id);
+      if (item) exportDesign("gear", item);
+    },
     "quest-delete": (el) => confirm("Delete this quest?") && act(() => api("POST", "/quest/delete", { quest_id: +el.dataset.id }), "Quest deleted."),
     "habit-delete": (el) => confirm("Delete this habit?") && act(() => api("POST", "/habit/delete", { habit_id: +el.dataset.id }), "Habit deleted."),
     "reward-delete": (el) => confirm("Delete this reward?") && act(() => api("POST", "/reward/delete", { id: +el.dataset.id }), "Reward deleted."),

@@ -1138,22 +1138,31 @@ def add_starter_pack(conn, by_player) -> dict:
         )
         added["armory"] += 1
 
-    # Pre-drawn Workshop gear
+    # Pre-drawn Workshop gear (official starter art)
     for item in STARTER_GEAR:
         if exists("custom_items", "name", item["name"]):
             skipped["gear"] += 1
             continue
-        heroes.save_custom_item(conn, dict(item), by_player)
+        heroes.save_custom_item(conn, dict(item), by_player, official=True)
         added["gear"] += 1
 
-    # Pre-drawn hair, beards and races
+    # Pre-drawn hair, beards and races (official starter art)
     for look in starter_looks():
         bucket = {"hair": "hair", "beard": "beards", "race": "races"}[look["kind"]]
         if exists("custom_looks", "name", look["name"], " AND kind=?", (look["kind"],)):
             skipped[bucket] += 1
             continue
-        heroes.save_custom_look(conn, {"kind": look["kind"], "name": look["name"], "data": look["data"]}, by_player)
+        heroes.save_custom_look(
+            conn, {"kind": look["kind"], "name": look["name"], "data": look["data"]}, by_player, official=True
+        )
         added[bucket] += 1
+
+    # Approved community/official art packs from official_art/*.json
+    import official_art
+    extra = official_art.sync_official_packs(conn, by_player)
+    for bucket in ("gear", "hair", "beards", "races"):
+        added[bucket] += extra["added"][bucket]
+        skipped[bucket] += extra["skipped"][bucket]
 
     return {
         "added": added,

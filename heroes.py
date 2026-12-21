@@ -365,6 +365,10 @@ def _schema_sql() -> str:
             accent TEXT NOT NULL DEFAULT '#f9c076',
             pixels TEXT NOT NULL DEFAULT '[]',
             party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
+            official INTEGER NOT NULL DEFAULT 0,
+            artist TEXT,
+            license TEXT,
+            credit_url TEXT,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
@@ -374,6 +378,10 @@ def _schema_sql() -> str:
             kind TEXT NOT NULL,
             name TEXT NOT NULL,
             data TEXT NOT NULL,
+            official INTEGER NOT NULL DEFAULT 0,
+            artist TEXT,
+            license TEXT,
+            credit_url TEXT,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
@@ -474,6 +482,11 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "habits", "target", "INTEGER")
     _ensure_column(conn, "armory", "item_key", "TEXT")
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
+    for table in ("custom_items", "custom_looks"):
+        _ensure_column(conn, table, "official", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, table, "artist", "TEXT")
+        _ensure_column(conn, table, "license", "TEXT")
+        _ensure_column(conn, table, "credit_url", "TEXT")
 
 
 def init_db():
@@ -483,6 +496,7 @@ def init_db():
         _repair_imported_players(conn)
         backfill_player_extras(conn)
         _migrate_fitness_to_habits(conn)
+        _mark_starter_art_official(conn)
 
 
 DEFAULT_IMPORT_PIN = "0000"
@@ -1520,8 +1534,11 @@ def _clean_pixels(raw) -> str:
     return json.dumps([[x, y, c] for (x, y), c in sorted(seen.items(), key=lambda kv: (kv[0][1], kv[0][0]))])
 
 
-def save_custom_item(conn, data: dict, by_player) -> dict:
-    """Create or edit a forged item."""
+def save_custom_item(conn, data: dict, by_player, official: bool = False,
+                     artist: str | None = None, license: str | None = None,
+                     credit_url: str | None = None) -> dict:
+    """Create or edit a forged item. Official items are inserted from the
+    official art library and can't be edited or deleted by game masters."""
     name = (data.get("name") or "").strip()[:40]
     if not name:
         raise ValueError("Give the item a name")
@@ -1546,6 +1563,8 @@ def save_custom_item(conn, data: dict, by_player) -> dict:
         old = conn.execute("SELECT * FROM custom_items WHERE id=?", (item_id,)).fetchone()
         if not old:
             raise ValueError("Item not found")
+        if old["official"] and not official:
+            raise ValueError("Official designs can't be edited. Copy it as a new design instead.")
         assert_gm_scope(conn, by_player, old["party_id"])
         conn.execute("""UPDATE custom_items SET name=?, slot=?, rarity=?, color=?, accent=?, pixels=?, party_id=?, updated=?
                         WHERE id=?""", (name, slot, rarity, color, accent, pixels, party_id, n, item_id))
@@ -1554,9 +1573,15 @@ def save_custom_item(conn, data: dict, by_player) -> dict:
                      (name, slot, rarity, n, f"custom:{item_id}"))
     else:
         item_id = conn.execute(
-            """INSERT INTO custom_items (name, slot, rarity, color, accent, pixels, party_id, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (name, slot, rarity, color, accent, pixels, party_id, n, n),
+            """INSERT INTO custom_items (name, slot, rarity, color, accent, pixels, party_id,
+                                        official, artist, license, credit_url, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (name, slot, rarity, color, accent, pixels, party_id,
+             1 if official else 0,
+             (artist or data.get("artist") or ("Habit Hero" if official else None)) if official else None,
+             (license or data.get("license") or ("CC-BY-4.0" if official else None)) if official else None,
+             (credit_url or data.get("credit_url")) if official else None,
+             n, n),
         ).lastrowid
     # Trophies drawn from this item follow its name and slot.
     for h in conn.execute("SELECT * FROM habits WHERE trophy_item=?", (f"custom:{item_id}",)).fetchall():
@@ -1570,6 +1595,8 @@ def delete_custom_item(conn, data: dict, by_player) -> dict:
     row = conn.execute("SELECT * FROM custom_items WHERE id=?", (item_id,)).fetchone()
     if not row:
         raise ValueError("Item not found")
+    if row["official"]:
+        raise ValueError("Official designs can't be deleted")
     assert_gm_scope(conn, by_player, row["party_id"])
     key = f"custom:{item_id}"
     owned = conn.execute("SELECT COUNT(*) AS c FROM inventory WHERE item_key IN (?, ?)", (key, f"trophy:{key}")).fetchone()["c"]
@@ -1617,7 +1644,9 @@ def _clean_layer(raw, paints: set) -> list:
     return [[x, y, p] for (x, y), p in sorted(seen.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
 
 
-def save_custom_look(conn, data: dict, by_player) -> dict:
+def save_custom_look(conn, data: dict, by_player, official: bool = False,
+                      artist: str | None = None, license: str | None = None,
+                      credit_url: str | None = None) -> dict:
     assert_gm_scope(conn, by_player, None)
     kind = data.get("kind")
     if kind not in LOOK_KINDS:
@@ -1646,12 +1675,21 @@ def save_custom_look(conn, data: dict, by_player) -> dict:
         old = conn.execute("SELECT * FROM custom_looks WHERE id=?", (look_id,)).fetchone()
         if not old:
             raise ValueError("Not found")
+        if old["official"] and not official:
+            raise ValueError("Official designs can't be edited. Copy it as a new design instead.")
         if old["kind"] != kind:
             raise ValueError("Can't change what kind it is")
         conn.execute("UPDATE custom_looks SET name=?, data=?, updated=? WHERE id=?", (name, json.dumps(clean), n, look_id))
     else:
-        look_id = conn.execute("INSERT INTO custom_looks (kind, name, data, created, updated) VALUES (?, ?, ?, ?, ?)",
-                               (kind, name, json.dumps(clean), n, n)).lastrowid
+        look_id = conn.execute(
+            """INSERT INTO custom_looks (kind, name, data, official, artist, license, credit_url, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (kind, name, json.dumps(clean), 1 if official else 0,
+             (artist or data.get("artist") or ("Habit Hero" if official else None)) if official else None,
+             (license or data.get("license") or ("CC-BY-4.0" if official else None)) if official else None,
+             (credit_url or data.get("credit_url")) if official else None,
+             n, n),
+        ).lastrowid
     return custom_look_dict(conn.execute("SELECT * FROM custom_looks WHERE id=?", (look_id,)).fetchone())
 
 
@@ -1661,6 +1699,8 @@ def delete_custom_look(conn, data: dict, by_player) -> dict:
     row = conn.execute("SELECT * FROM custom_looks WHERE id=?", (look_id,)).fetchone()
     if not row:
         raise ValueError("Not found")
+    if row["official"]:
+        raise ValueError("Official designs can't be deleted")
     key = f"custom:{look_id}"
     for p in conn.execute("SELECT name, avatar FROM players"):
         look = player_look(p)
@@ -2586,6 +2626,41 @@ def _migrate_fitness_to_habits(conn: sqlite3.Connection):
                     (pid, habit["id"], wk, first[wk], n),
                 )
         _sync_trophy_item(conn, pid, habit)
+
+
+def _mark_starter_art_official(conn: sqlite3.Connection):
+    """Designs inserted by the old starter pack are official too. Mark only
+    rows whose drawing still matches the starter art exactly."""
+    n = now_iso()
+    for item in starter_pack.STARTER_GEAR:
+        rows = conn.execute(
+            "SELECT id, pixels, color, accent FROM custom_items WHERE name=? AND official=0", (item["name"],)
+        ).fetchall()
+        for r in rows:
+            try:
+                pixels = json.loads(r["pixels"] or "[]")
+            except Exception:
+                continue
+            if (pixels == item["pixels"] and (r["color"] or "").lower() == item["color"].lower()
+                    and (r["accent"] or "").lower() == item["accent"].lower()):
+                conn.execute(
+                    """UPDATE custom_items SET official=1, artist=COALESCE(artist, 'Habit Hero'),
+                       license=COALESCE(license, 'CC-BY-4.0'), updated=? WHERE id=?""", (n, r["id"])
+                )
+    for look in starter_pack.starter_looks():
+        rows = conn.execute(
+            "SELECT id, data FROM custom_looks WHERE kind=? AND name=? AND official=0", (look["kind"], look["name"])
+        ).fetchall()
+        for r in rows:
+            try:
+                data = json.loads(r["data"] or "{}")
+            except Exception:
+                continue
+            if data == look["data"]:
+                conn.execute(
+                    """UPDATE custom_looks SET official=1, artist=COALESCE(artist, 'Habit Hero'),
+                       license=COALESCE(license, 'CC-BY-4.0'), updated=? WHERE id=?""", (n, r["id"])
+                )
 
 
 def log_fitness(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
