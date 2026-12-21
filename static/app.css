@@ -734,17 +734,17 @@ tr.put-away td:last-child { opacity: 1; }
 .room-svg { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .room-pet {
   position: absolute;
-  left: 41%;
-  bottom: 23%;
-  width: 11%;
+  left: 46%;
+  bottom: 9%;
+  width: 10%;
   pointer-events: none;
   animation: room-pet-wander 16s ease-in-out infinite alternate;
 }
 .room-pet svg.creature, .room-pet img { width: 100%; height: auto; display: block; }
 @keyframes room-pet-wander {
-  0% { transform: translateX(-36px); }
+  0% { transform: translateX(-34px); }
   50% { transform: translateX(0); }
-  100% { transform: translateX(48px); }
+  100% { transform: translateX(42px); }
 }
 .furn-preview {
   display: flex;

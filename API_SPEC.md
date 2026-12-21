@@ -136,7 +136,7 @@ Gear is cosmetic. It never changes XP, gold or stats.
 - `POST /api/furniture` `{id?, name, slot, rarity?, price?, color, accent, pixels}` (game master). `slot` is `bed`, `desk`, `rug`, `window`, `wall` or `corner`; `pixels` are `[x, y, paint]` cells on the 24x24 furniture grid. Official designs can't be edited.
 - `POST /api/furniture/delete` `{id}` (game master). Refused for official designs or furniture heroes own.
 - `POST /api/furniture/buy` `{furniture_id, player_id?}`: buys a piece with gold and puts it in storage.
-- `POST /api/room/place` `{owned_id, spot}`: spots are `bed`, `desk`, `rug`, `window`, `wall1`, `wall2`, `corner`; wall pieces fit `wall1` or `wall2`.
+- `POST /api/room/place` `{owned_id, spot}`: spots are `bed`, `desk`, `rug`, `rug2`, `window`, `wall1`, `wall2`, `wall3`, `wall4`, `corner`, `corner2`. Wall pieces fit `wall1`–`wall4`, corner pieces fit `corner` or `corner2`, and rugs fit `rug` or `rug2`.
 - `POST /api/room/remove` `{owned_id}`: puts a piece back in storage.
 - `POST /api/room/colors` `{wallpaper?, floor?, player_id?}`: free room color presets (hex colors).
 

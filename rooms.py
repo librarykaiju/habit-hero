@@ -6,7 +6,12 @@ import loot
 
 W = H = 24
 FURNITURE_SLOTS = ("bed", "desk", "rug", "window", "wall", "corner")
-SPOTS = ("bed", "desk", "rug", "window", "wall1", "wall2", "corner")
+SPOTS = ("bed", "desk", "rug", "rug2", "window", "wall1", "wall2", "wall3", "wall4", "corner", "corner2")
+SPOT_SLOTS = {
+    "bed": "bed", "desk": "desk", "rug": "rug", "rug2": "rug",
+    "window": "window", "wall1": "wall", "wall2": "wall", "wall3": "wall", "wall4": "wall",
+    "corner": "corner", "corner2": "corner",
+}
 RARITY_PRICES = {"common": 20, "uncommon": 40, "rare": 80, "epic": 150, "legendary": 300}
 DEFAULT_WALLPAPER = "#fbf3e6"
 DEFAULT_FLOOR = "#e8d8bf"
@@ -496,10 +501,13 @@ def place_furniture(conn, data: dict, by_player) -> dict:
     spot = data.get("spot")
     if spot not in SPOTS:
         raise ValueError("Unknown room spot")
-    if item["slot"] == "wall":
-        if spot not in ("wall1", "wall2"):
+    if SPOT_SLOTS.get(spot) != item["slot"]:
+        if item["slot"] == "wall":
             raise ValueError("Wall pieces go on a wall spot")
-    elif spot != item["slot"]:
+        if item["slot"] == "corner":
+            raise ValueError("Corner pieces go in a corner spot")
+        if item["slot"] == "rug":
+            raise ValueError("Rugs go on a rug spot")
         raise ValueError("That piece goes in the " + item["slot"] + " spot")
     # one piece per spot: the old one goes back to storage
     conn.execute("UPDATE player_furniture SET spot=NULL, updated=? WHERE player_id=? AND spot=? AND id IS NOT ?",

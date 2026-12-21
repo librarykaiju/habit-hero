@@ -384,7 +384,10 @@ class TestRooms(EngineCase):
         a = rooms.buy_furniture(self.conn, {"furniture_id": wall["id"]}, self.heroes)
         rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "wall1"}, self.heroes)
         rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "wall2"}, self.heroes)
-        self.assertEqual(self.conn.execute("SELECT spot FROM player_furniture WHERE id=?", (a["owned_id"],)).fetchone()["spot"], "wall2")
+        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "wall3"}, self.heroes)
+        self.assertEqual(self.conn.execute("SELECT spot FROM player_furniture WHERE id=?", (a["owned_id"],)).fetchone()["spot"], "wall3")
+        with self.assertRaises(ValueError):
+            rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "rug2"}, self.heroes)
         # a furniture drop from loot is granted and undone with its ledger entry
         item = rooms.roll_furniture_drop(self.conn, AlwaysDrop(), self.kid_id, 999)
         self.assertIsNotNone(item)
