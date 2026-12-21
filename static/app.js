@@ -941,7 +941,7 @@
           <div class="form-row"><label>Price</label><input type="number" name="price" min="0" value="${esc(f.price)}" placeholder="${FURN_PRICES[f.rarity] || 20}"> <span>gold</span></div>`,
         title: f.id ? "Edit furniture" : "New furniture",
         previews: `<div id="furn-preview" class="furn-preview">${HH.furnIcon ? HH.furnIcon(furnPreview(f)) : ""}</div>`,
-        note: "Draw on the 24x24 furniture grid. Wall pieces fit either wall spot; other pieces match their own room spot.",
+        note: "Draw on the 24x24 furniture grid. Wall pieces hang on the wall; bed, desk, rug and corner pieces sit on the floor.",
         save: f.id ? "Save furniture" : "Add furniture", cancelKind: f.id ? "furniture" : "",
       })}
       <h4 style="margin-top:1.5rem">Your furniture</h4>
@@ -1641,6 +1641,7 @@
   HH.api = api;
   HH.flash = flash;
   HH._roomState = () => ({ state });
+  HH.rerender = render;
 
   root.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]");

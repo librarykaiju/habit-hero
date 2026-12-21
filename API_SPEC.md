@@ -131,13 +131,15 @@ Gear is cosmetic. It never changes XP, gold or stats.
 ## Hero rooms
 
 `GET /api/payload` also includes `furniture` (catalog), `player_furniture`
-(owned rows with `spot` or null) and `rooms` (`player_id, wallpaper, floor`).
+(owned rows with `x`/`y` grid coordinates, or null when in storage) and `rooms`
+(`player_id, wallpaper, floor`).
 
 - `POST /api/furniture` `{id?, name, slot, rarity?, price?, color, accent, pixels}` (game master). `slot` is `bed`, `desk`, `rug`, `window`, `wall` or `corner`; `pixels` are `[x, y, paint]` cells on the 24x24 furniture grid. Official designs can't be edited.
 - `POST /api/furniture/delete` `{id}` (game master). Refused for official designs or furniture heroes own.
 - `POST /api/furniture/buy` `{furniture_id, player_id?}`: buys a piece with gold and puts it in storage.
-- `POST /api/room/place` `{owned_id, spot}`: spots are `bed`, `desk`, `rug`, `rug2`, `window`, `wall1`, `wall2`, `wall3`, `wall4`, `corner`, `corner2`. Wall pieces fit `wall1`–`wall4`, corner pieces fit `corner` or `corner2`, and rugs fit `rug` or `rug2`.
+- `POST /api/room/place` `{owned_id, x, y}`: free placement on a 13-column grid. `x` is the left column (0–12); `y` is the top row, `0`–`1` on the wall for `window`/`wall` pieces and `0`–`6` on the floor for `bed`/`desk`/`rug`/`corner` pieces. Footprints in tiles: bed 3×4, desk 3×3, rug 4×2, corner 2×2, window 2×2, wall 2×2. Rugs may overlap anything (they are drawn under); other pieces can't overlap another solid piece in the same zone.
 - `POST /api/room/remove` `{owned_id}`: puts a piece back in storage.
+- Old fixed `spot` placements are migrated once to grid coordinates on boot; `x`/`y` are null while a piece is in storage.
 - `POST /api/room/colors` `{wallpaper?, floor?, player_id?}`: free room color presets (hex colors).
 
 ## Family dashboard bridge

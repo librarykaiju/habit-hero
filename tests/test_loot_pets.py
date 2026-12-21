@@ -363,13 +363,17 @@ class TestRooms(EngineCase):
         self.assertEqual(self.player()["gold"], 50 - bed["price"])
         with self.assertRaises(ValueError):
             rooms.buy_furniture(self.conn, {"furniture_id": bed["id"]}, self.heroes)
-        rooms.place_furniture(self.conn, {"owned_id": res["owned_id"], "spot": "bed"}, self.heroes)
+        placed = rooms.place_furniture(self.conn, {"owned_id": res["owned_id"], "x": 2, "y": 0}, self.heroes)
+        self.assertEqual((placed["x"], placed["y"]), (2, 0))
         owned = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (res["owned_id"],)).fetchone()
-        self.assertEqual(owned["spot"], "bed")
+        self.assertEqual((owned["x"], owned["y"]), (2, 0))
+        # A 3x4 bed at column 11 runs off the 13-column grid.
         with self.assertRaises(ValueError):
-            rooms.place_furniture(self.conn, {"owned_id": res["owned_id"], "spot": "desk"}, self.heroes)
+            rooms.place_furniture(self.conn, {"owned_id": res["owned_id"], "x": 11, "y": 0}, self.heroes)
         rooms.remove_furniture(self.conn, {"owned_id": res["owned_id"]}, self.heroes)
-        self.assertIsNone(self.conn.execute("SELECT spot FROM player_furniture WHERE id=?", (res["owned_id"],)).fetchone()["spot"])
+        owned = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (res["owned_id"],)).fetchone()
+        self.assertIsNone(owned["x"])
+        self.assertIsNone(owned["y"])
         # room colors
         r = rooms.set_room_colors(self.conn, {"wallpaper": "#f9e0c0", "floor": "#c9a77c"}, self.heroes)
         self.assertEqual((r["wallpaper"], r["floor"]), ("#f9e0c0", "#c9a77c"))
@@ -379,21 +383,56 @@ class TestRooms(EngineCase):
     def test_wall_spots_and_furniture_loot_drop_and_undo(self):
         import rooms
         furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
-        wall = next(f for f in furn if f["slot"] == "wall")
-        heroes._apply_xp_gold(self.conn, self.kid_id, 0, 100)
-        a = rooms.buy_furniture(self.conn, {"furniture_id": wall["id"]}, self.heroes)
-        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "wall1"}, self.heroes)
-        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "wall2"}, self.heroes)
-        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "wall3"}, self.heroes)
-        self.assertEqual(self.conn.execute("SELECT spot FROM player_furniture WHERE id=?", (a["owned_id"],)).fetchone()["spot"], "wall3")
+        walls = [f for f in furn if f["slot"] == "wall"]
+        rugs = [f for f in furn if f["slot"] == "rug"]
+        heroes._apply_xp_gold(self.conn, self.kid_id, 0, 200)
+        a = rooms.buy_furniture(self.conn, {"furniture_id": walls[0]["id"]}, self.heroes)
+        b = rooms.buy_furniture(self.conn, {"furniture_id": walls[1]["id"]}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "x": 2, "y": 0}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "x": 8, "y": 0}, self.heroes)
+        row = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (a["owned_id"],)).fetchone()
+        self.assertEqual((row["x"], row["y"]), (8, 0))
+        rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 2, "y": 0}, self.heroes)
         with self.assertRaises(ValueError):
-            rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "spot": "rug2"}, self.heroes)
+            rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 8, "y": 0}, self.heroes)
+        # Wall pieces can't go off the 3-row wall grid.
+        with self.assertRaises(ValueError):
+            rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 2, "y": 2}, self.heroes)
+        # Rugs are underlays: two rugs can share tiles.
+        r1 = rooms.buy_furniture(self.conn, {"furniture_id": rugs[0]["id"]}, self.heroes)
+        r2 = rooms.buy_furniture(self.conn, {"furniture_id": rugs[1]["id"]}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": r1["owned_id"], "x": 3, "y": 3}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": r2["owned_id"], "x": 3, "y": 3}, self.heroes)
+        # Solid floor pieces can't overlap each other.
+        desk = next(f for f in furn if f["slot"] == "desk")
+        d = rooms.buy_furniture(self.conn, {"furniture_id": desk["id"]}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": d["owned_id"], "x": 4, "y": 4}, self.heroes)
+        corner = next(f for f in furn if f["slot"] == "corner")
+        c = rooms.buy_furniture(self.conn, {"furniture_id": corner["id"]}, self.heroes)
+        with self.assertRaises(ValueError):
+            rooms.place_furniture(self.conn, {"owned_id": c["owned_id"], "x": 4, "y": 4}, self.heroes)
         # a furniture drop from loot is granted and undone with its ledger entry
         item = rooms.roll_furniture_drop(self.conn, AlwaysDrop(), self.kid_id, 999)
         self.assertIsNotNone(item)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM player_furniture WHERE ledger_id=999").fetchone()["c"], 1)
         heroes.on_entry_reverted(self.conn, {"id": 999, "kind": "quest", "player_id": self.kid_id, "log_date": "2026-12-21"})
         self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM player_furniture WHERE ledger_id=999").fetchone()["c"], 0)
+
+    def test_legacy_spots_migrate_to_free_placement(self):
+        import rooms
+        furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
+        bed = next(f for f in furn if f["slot"] == "bed")
+        wall = next(f for f in furn if f["slot"] == "wall")
+        heroes._apply_xp_gold(self.conn, self.kid_id, 0, 100)
+        b = rooms.buy_furniture(self.conn, {"furniture_id": bed["id"]}, self.heroes)
+        w = rooms.buy_furniture(self.conn, {"furniture_id": wall["id"]}, self.heroes)
+        self.conn.execute("UPDATE player_furniture SET spot='bed' WHERE id=?", (b["owned_id"],))
+        self.conn.execute("UPDATE player_furniture SET spot='wall3' WHERE id=?", (w["owned_id"],))
+        rooms.migrate_legacy_spots(self.conn)
+        rb = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (b["owned_id"],)).fetchone()
+        rw = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (w["owned_id"],)).fetchone()
+        self.assertEqual((rb["x"], rb["y"], rb["spot"]), (2, 0, None))
+        self.assertEqual((rw["x"], rw["y"], rw["spot"]), (0, 0, None))
 
     def test_gm_furniture_draw_and_official_protection(self):
         import rooms

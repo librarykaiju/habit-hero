@@ -732,8 +732,25 @@ tr.put-away td:last-child { opacity: 1; }
 }
 .room-panel .room-scene { border: 0; border-bottom: var(--border); box-shadow: none; }
 .room-svg { display: block; width: 100%; height: auto; image-rendering: pixelated; }
-.room-spot-hit { cursor: pointer; }
-.room-spot-hit:hover > * { fill: rgba(35, 33, 54, .10); }
+.room-item { cursor: pointer; }
+.room-item:hover { filter: brightness(1.05); }
+.room-item:focus-visible { outline: none; }
+.room-item:focus-visible .sel-ring, .room-item:focus-visible { filter: drop-shadow(0 0 2px #f9c076); }
+.room-ghost { pointer-events: none; }
+.room-sel-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin-top: .6rem;
+  padding: .5rem .7rem;
+  background: #f9c076;
+  border: 3px solid var(--ink);
+  font-size: .85rem;
+}
+.room-sel-bar .actions { display: flex; gap: .4rem; }
+.item-tile.selected { outline: 3px solid var(--ink); outline-offset: 2px; }
 .room-pet {
   position: absolute;
   left: 46%;

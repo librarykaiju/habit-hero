@@ -6,15 +6,30 @@ import loot
 
 W = H = 24
 FURNITURE_SLOTS = ("bed", "desk", "rug", "window", "wall", "corner")
-SPOTS = ("bed", "desk", "rug", "rug2", "window", "wall1", "wall2", "wall3", "wall4", "corner", "corner2")
-SPOT_SLOTS = {
-    "bed": "bed", "desk": "desk", "rug": "rug", "rug2": "rug",
-    "window": "window", "wall1": "wall", "wall2": "wall", "wall3": "wall", "wall4": "wall",
-    "corner": "corner", "corner2": "corner",
+# Free-placement grid: 13 columns across the room, 3 rows on the wall (above the
+# trophy shelf) and 7 rows on the floor. Each cell is 24x24 scene units.
+GRID_COLS = 13
+WALL_ROWS = 2
+FLOOR_ROWS = 7
+CELL = 24
+WALL_SLOTS = ("window", "wall")
+FOOTPRINTS = {
+    "bed": (3, 4),
+    "desk": (3, 3),
+    "rug": (4, 2),
+    "corner": (2, 2),
+    "window": (2, 2),
+    "wall": (2, 2),
+}
+# Where furniture placed in the old fixed spots lands after migrating to free placement.
+LEGACY_SPOT_COORDS = {
+    "wall3": (0, 0), "wall1": (2, 0), "window": (5, 0), "wall2": (8, 0), "wall4": (11, 0),
+    "corner": (0, 0), "bed": (2, 0), "desk": (8, 0),
+    "rug": (3, 3), "rug2": (7, 3), "corner2": (11, 5),
 }
 RARITY_PRICES = {"common": 20, "uncommon": 40, "rare": 80, "epic": 150, "legendary": 300}
 DEFAULT_WALLPAPER = "#fbf3e6"
-DEFAULT_FLOOR = "#e8d8bf"
+DEFAULT_FLOOR = "#f0e6d8"
 FURNITURE_DROP_CHANCE = 0.03
 HEX_COLOR = __import__("re").compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -583,6 +598,36 @@ def buy_furniture(conn, data: dict, by_player) -> dict:
     return {"ledger_id": lid, "owned_id": cur.lastrowid}
 
 
+def footprint(slot: str):
+    """Grid cells (width, height) occupied by a furniture slot."""
+    return FOOTPRINTS.get(slot, (2, 2))
+
+
+def _placed_rows(conn, player_id):
+    return conn.execute(
+        """SELECT pf.*, cf.slot FROM player_furniture pf
+           JOIN custom_furniture cf ON cf.id = pf.furniture_id
+           WHERE pf.player_id=? AND pf.x IS NOT NULL AND pf.y IS NOT NULL""",
+        (player_id,),
+    ).fetchall()
+
+
+def _overlaps(ax, ay, aw, ah, bx, by, bw, bh):
+    return ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah
+
+
+def migrate_legacy_spots(conn):
+    """Move furniture placed in the old fixed spots onto free-placement coordinates once."""
+    for row in conn.execute(
+            "SELECT id, spot FROM player_furniture WHERE spot IS NOT NULL AND x IS NULL").fetchall():
+        coords = LEGACY_SPOT_COORDS.get(row["spot"])
+        if coords is None:
+            conn.execute("UPDATE player_furniture SET spot=NULL WHERE id=?", (row["id"],))
+            continue
+        conn.execute("UPDATE player_furniture SET x=?, y=?, spot=NULL WHERE id=?",
+                     (coords[0], coords[1], row["id"]))
+
+
 def place_furniture(conn, data: dict, by_player) -> dict:
     import heroes
 
@@ -592,22 +637,33 @@ def place_furniture(conn, data: dict, by_player) -> dict:
         raise ValueError("Furniture not found")
     _assert_owner_or_gm(conn, by_player, row["player_id"])
     item = conn.execute("SELECT * FROM custom_furniture WHERE id=?", (row["furniture_id"],)).fetchone()
-    spot = data.get("spot")
-    if spot not in SPOTS:
-        raise ValueError("Unknown room spot")
-    if SPOT_SLOTS.get(spot) != item["slot"]:
-        if item["slot"] == "wall":
-            raise ValueError("Wall pieces go on a wall spot")
-        if item["slot"] == "corner":
-            raise ValueError("Corner pieces go in a corner spot")
-        if item["slot"] == "rug":
-            raise ValueError("Rugs go on a rug spot")
-        raise ValueError("That piece goes in the " + item["slot"] + " spot")
-    # one piece per spot: the old one goes back to storage
-    conn.execute("UPDATE player_furniture SET spot=NULL, updated=? WHERE player_id=? AND spot=? AND id IS NOT ?",
-                 (heroes.now_iso(), row["player_id"], spot, owned_id))
-    conn.execute("UPDATE player_furniture SET spot=?, updated=? WHERE id=?", (spot, heroes.now_iso(), owned_id))
-    return {"owned_id": owned_id, "spot": spot}
+    slot = item["slot"]
+    fw, fh = footprint(slot)
+    on_wall = slot in WALL_SLOTS
+    rows_max = WALL_ROWS if on_wall else FLOOR_ROWS
+    try:
+        x = int(data["x"])
+        y = int(data["y"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Pick a tile in the room")
+    if x < 0 or y < 0 or x + fw > GRID_COLS or y + fh > rows_max:
+        raise ValueError("That doesn't fit there")
+    # Rugs are underlays: they may overlap anything. Other pieces cannot overlap
+    # another solid piece in the same zone (wall pieces vs floor pieces).
+    if slot != "rug":
+        for other in _placed_rows(conn, row["player_id"]):
+            if other["id"] == owned_id:
+                continue
+            if (other["slot"] in WALL_SLOTS) != on_wall:
+                continue
+            if other["slot"] == "rug":
+                continue
+            ow, oh = footprint(other["slot"])
+            if _overlaps(x, y, fw, fh, other["x"], other["y"], ow, oh):
+                raise ValueError("Something is already there")
+    conn.execute("UPDATE player_furniture SET x=?, y=?, spot=NULL, updated=? WHERE id=?",
+                 (x, y, heroes.now_iso(), owned_id))
+    return {"owned_id": owned_id, "x": x, "y": y}
 
 
 def remove_furniture(conn, data: dict, by_player) -> dict:
@@ -618,8 +674,9 @@ def remove_furniture(conn, data: dict, by_player) -> dict:
     if not row:
         raise ValueError("Furniture not found")
     _assert_owner_or_gm(conn, by_player, row["player_id"])
-    conn.execute("UPDATE player_furniture SET spot=NULL, updated=? WHERE id=?", (heroes.now_iso(), owned_id))
-    return {"owned_id": owned_id, "spot": None}
+    conn.execute("UPDATE player_furniture SET x=NULL, y=NULL, spot=NULL, updated=? WHERE id=?",
+                 (heroes.now_iso(), owned_id))
+    return {"owned_id": owned_id, "x": None, "y": None}
 
 
 def give_furniture(conn, player_id: int, furniture_id: int, source: str = "loot",
@@ -668,7 +725,7 @@ def room_payload(conn, player_ids) -> dict:
                 continue
             owned.append({
                 "id": r["id"], "player_id": r["player_id"], "furniture_id": r["furniture_id"],
-                "spot": r["spot"], "source": r["source"],
+                "spot": r["spot"], "x": r["x"], "y": r["y"], "source": r["source"],
                 "name": f["name"], "slot": f["slot"], "rarity": f["rarity"], "price": f["price"],
                 "color": f["color"], "accent": f["accent"], "pixels": f["pixels"],
                 "official": f["official"], "artist": f.get("artist"), "license": f.get("license"),

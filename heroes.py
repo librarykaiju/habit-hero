@@ -465,6 +465,8 @@ def _schema_sql() -> str:
             player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
             furniture_id INTEGER NOT NULL REFERENCES custom_furniture(id) ON DELETE CASCADE,
             spot TEXT,
+            x INTEGER,
+            y INTEGER,
             source TEXT NOT NULL DEFAULT 'shop',
             ledger_id INTEGER REFERENCES ledger(id) ON DELETE SET NULL,
             created TEXT NOT NULL,
@@ -519,6 +521,8 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "habits", "target", "INTEGER")
     _ensure_column(conn, "armory", "item_key", "TEXT")
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "player_furniture", "x", "INTEGER")
+    _ensure_column(conn, "player_furniture", "y", "INTEGER")
     for table in ("custom_items", "custom_looks"):
         _ensure_column(conn, table, "official", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, table, "artist", "TEXT")
@@ -535,6 +539,7 @@ def init_db():
         _migrate_fitness_to_habits(conn)
         _mark_starter_art_official(conn)
         rooms.ensure_starter_furniture(conn)
+        rooms.migrate_legacy_spots(conn)
 
 
 DEFAULT_IMPORT_PIN = "0000"
