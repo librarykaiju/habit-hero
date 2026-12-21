@@ -150,13 +150,17 @@
         ${colors.map((col) => `<button type="button" class="swatch-btn ${col === current ? "on" : ""}" data-act="${act}" data-color="${col}" title="${col}" style="background:${col};${col === current ? "outline:3px solid var(--ink);outline-offset:2px" : ""}"></button>`).join("")}
       </div></div>`;
 
-    const roomPanel = c.panel("Your room", c.heroColor(me), "", `
+    const roomPanel = `<section class="panel room-panel">
+      ${c.titleBar("Your room", c.heroColor(me), "")}
       ${scene}
-      <div class="form" style="margin-top:.8rem">
-        ${colorRow("Wallpaper", WALLPAPERS, room.wallpaper, "room-wall")}
-        ${colorRow("Floor", FLOORS, room.floor, "room-floor")}
+      <div class="panel-body">
+        <div class="form">
+          ${colorRow("Wallpaper", WALLPAPERS, room.wallpaper, "room-wall")}
+          ${colorRow("Floor", FLOORS, room.floor, "room-floor")}
+        </div>
+        <p class="muted small-text" style="margin-top:.4rem">Pick furniture below to fill each spot. Your pet wanders around and earned trophies fill the shelf.</p>
       </div>
-      <p class="muted small-text" style="margin-top:.4rem">Pick furniture below to fill each spot. Your pet wanders around and earned trophies fill the shelf.</p>`);
+    </section>`;
 
     const spotCards = SPOTS.map((spot) => {
       const cur = placed[spot];

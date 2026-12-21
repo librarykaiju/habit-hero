@@ -730,6 +730,7 @@ tr.put-away td:last-child { opacity: 1; }
   overflow: hidden;
   background: var(--paper);
 }
+.room-panel .room-scene { border: 0; border-bottom: var(--border); box-shadow: none; }
 .room-svg { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .room-pet {
   position: absolute;
