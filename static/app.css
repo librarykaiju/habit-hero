@@ -169,14 +169,12 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
 .brand .logo {
   width: 2.4rem;
   height: 2.4rem;
-  border: var(--border);
+  flex: none;
   box-shadow: var(--shadow-sm);
-  background: conic-gradient(var(--c1), var(--c2), var(--c3), var(--c4), var(--c5), var(--c6), var(--c7), var(--c8), var(--c1));
-  display: grid;
-  place-items: center;
-  font-size: 1rem;
+  display: block;
+  line-height: 0;
 }
-.brand .logo span { background: var(--panel); border: 2px solid var(--ink); padding: 0 .2rem; line-height: 1.2; }
+.brand .logo svg { width: 100%; height: 100%; display: block; }
 
 .hero-chip {
   display: flex;

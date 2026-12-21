@@ -96,6 +96,29 @@
   function plural(n, word, many) { return `${n} ${n === 1 ? word : many || word + "s"}`; }
   HH.esc = esc;
 
+  // Brand mark: gray shield with a rose heart on a mint tile (16x16 grid).
+  const LOGO_ROWS = [
+    "oooooooooooooooo",
+    "ommmmmmmmmmmmmmo",
+    "omoooooooooooomo",
+    "omoggggggggggomo",
+    "omoggrrggrrggomo",
+    "omogrrrrrrrrgomo",
+    "omogrrrrrrrrgomo",
+    "omoggrrrrrrggomo",
+    "omogggrrrrgggomo",
+    "omoggggrrggggomo",
+    "ommoggggggggommo",
+    "ommmoggggggommmo",
+    "ommmmoggggommmmo",
+    "ommmmmmoommmmmmo",
+    "ommmmmmmmmmmmmmo",
+    "oooooooooooooooo",
+  ];
+  const LOGO_PALETTE = { o: "#232136", m: "#76f9af", g: "#bcc4d0", r: "#f9769b" };
+  function logoSvg() { return HH.pixels(LOGO_ROWS, LOGO_PALETTE, "Habit Hero"); }
+  HH.logoSvg = logoSvg;
+
   // ------------------------------------------------------------------ api
 
   async function api(method, path, body) {
@@ -321,7 +344,7 @@
     document.documentElement.style.setProperty("--hero", PILLS[4]);
     root.innerHTML = `
       <div class="login-wrap">
-        <div class="brand" style="justify-content:center;margin-bottom:1.5rem;"><span class="logo"><span>H</span></span> Habit Hero</div>
+        <div class="brand" style="justify-content:center;margin-bottom:1.5rem;"><span class="logo">${logoSvg()}</span> Habit Hero</div>
         ${panel(firstRun ? "Set up your game" : "Log in", firstRun ? PILLS[3] : PILLS[4], firstRun ? "~/setup/first_run.txt" : "~/heroes/login.txt", `
           ${firstRun ? `<p>Make the first game master account. You can add the rest of the family after this.</p>` : ""}
           <form class="form" data-form="${firstRun ? "setup" : "login"}">
@@ -377,7 +400,7 @@
     const tab = tabs.find((t) => t.id === state.tab);
     root.innerHTML = `
       <header class="app-header">
-        <div class="brand"><span class="logo"><span>H</span></span> Habit Hero</div>
+        <div class="brand"><span class="logo">${logoSvg()}</span> Habit Hero</div>
         <div class="hero-chip">
           <span class="pill hero">${esc(me.name)} · Lv <span class="num">${lp.level}</span></span>
           <div class="xp-chip"><div style="width:10rem">${bar(lp.pct, heroColor(me))}</div><div class="bar-label">${me.xp || 0} / ${lp.next} XP</div></div>
@@ -540,7 +563,7 @@
     const me = state.me;
     return `
       <header class="app-header">
-        <div class="brand"><span class="logo"><span>H</span></span> Habit Hero</div>
+        <div class="brand"><span class="logo">${logoSvg()}</span> Habit Hero</div>
         <div class="hero-chip"><button class="small ghost" data-act="logout">Log out</button></div>
       </header>
       ${panel(`Create your hero, ${me.name}`, heroColor(me), `~/heroes/${slug(me.name)}.new`, `
@@ -1824,7 +1847,7 @@
       const now = new Date();
       root.innerHTML = `
         <div class="party-head">
-          <div class="brand"><span class="logo"><span>H</span></span> ${esc(((payload.parties || [])[0] || {}).name || "The party")}</div>
+          <div class="brand"><span class="logo">${logoSvg()}</span> ${esc(((payload.parties || [])[0] || {}).name || "The party")}</div>
           <div class="clock">${now.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })} · ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
         </div>
         <div class="party-grid">${players.map((p) => {

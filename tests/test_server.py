@@ -263,6 +263,11 @@ class TestServer(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("Habit Hero", body)
 
+    def test_static_favicon(self):
+        status, body = self.request("GET", "/favicon.svg", expect_json=False)
+        self.assertEqual(status, 200)
+        self.assertIn("<svg", body)
+
     def test_bootstrap_and_login(self):
         token = self.bootstrap()
         status, me = self.request("GET", "/api/me", token=token)
