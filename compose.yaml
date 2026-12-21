@@ -12,6 +12,8 @@ services:
       - ./loot.py:/app/loot.py:ro
       - ./pets.py:/app/pets.py:ro
       - ./starter_pack.py:/app/starter_pack.py:ro
+      - ./official_art.py:/app/official_art.py:ro
+      - ./official_art:/app/official_art:ro
       - /etc/localtime:/etc/localtime:ro
       - ./static:/app/static:ro
     env_file:
