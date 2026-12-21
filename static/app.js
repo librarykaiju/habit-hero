@@ -405,6 +405,7 @@
       </div>
       <div id="tab-content" role="tabpanel">${renderTab(state.tab)}</div>`;
     bindForge();
+    if (HH.fitRoomScale) HH.fitRoomScale();
   }
 
   function renderTab(id) {
@@ -880,18 +881,37 @@
     if (prev) prev.innerHTML = forgePreviews(f);
   }
 
-  // ------------------------------------------------------------------ furniture forge (24x24)
-  const FURN_SLOTS = [["bed", "Bed"], ["desk", "Desk"], ["rug", "Rug"], ["window", "Window"], ["wall", "Wall decor"], ["corner", "Corner"]];
+  // ------------------------------------------------------------------ furniture forge (canvases sized per slot)
+  // Canvas sizes follow docs/ROOM-ART-RULES.md: 1 tile = 16 px, canvas = footprint + overhang.
+  const FURN_TYPES = {
+    bed: { label: "Bed", fw: 3, fh: 3, overhang: 16 },
+    desk: { label: "Desk", fw: 3, fh: 1, overhang: 24 },
+    bookshelf: { label: "Bookshelf or wardrobe", fw: 2, fh: 1, overhang: 32 },
+    plant: { label: "Plant or lamp", fw: 1, fh: 1, overhang: 16 },
+    tree: { label: "Small tree", fw: 1, fh: 1, overhang: 32 },
+    rug: { label: "Big rug", fw: 4, fh: 2, overhang: 0 },
+    rug_small: { label: "Small rug", fw: 2, fh: 1, overhang: 0 },
+    window: { label: "Window", fw: 2, fh: 2, overhang: 0 },
+    picture: { label: "Picture, clock or poster", fw: 1, fh: 1, overhang: 0 },
+    banner: { label: "Banner or shelf", fw: 2, fh: 1, overhang: 0 },
+  };
+  const FURN_SLOTS = Object.keys(FURN_TYPES).map((k) => [k, FURN_TYPES[k].label]);
   const FURN_PRICES = { common: 20, uncommon: 40, rare: 80, epic: 150, legendary: 300 };
+
+  function furnDims(f) {
+    const t = FURN_TYPES[f && f.slot] || { fw: 1, fh: 1, overhang: 0 };
+    return { fw: t.fw, fh: t.fh, overhang: t.overhang, cw: t.fw * 16, ch: t.fh * 16 + t.overhang };
+  }
 
   function furnState() {
     const items = state.payload.furniture || [];
     const editing = items.find((i) => i.id === state.edit.furniture);
     const f = state.furn;
     if (!f || (editing && f.id !== editing.id) || (!editing && f.id)) {
+      const slot = editing && FURN_TYPES[editing.slot] ? editing.slot : (editing ? "bed" : "bed");
       state.furn = {
         id: editing ? editing.id : null,
-        name: editing ? editing.name : "", slot: editing ? editing.slot : "bed",
+        name: editing ? editing.name : "", slot,
         rarity: editing ? editing.rarity : "common", price: editing ? String(editing.price) : "",
         color: editing ? editing.color : "#8f5a2f", accent: editing ? editing.accent : "#f9c076",
         px: new Map(((editing && editing.pixels) || []).map(([x, y, p]) => [`${x},${y}`, p])),
@@ -904,7 +924,21 @@
     const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
     return forgePixels(f).map(([x, y, p]) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${pal[p]}"/>`).join("");
   }
-  function furnPreview(f) { return { name: f.name || "Furniture", pixels: forgePixels(f), color: f.color, accent: f.accent }; }
+  function furnPreview(f) { return { name: f.name || "Furniture", pixels: forgePixels(f), color: f.color, accent: f.accent, slot: f.slot }; }
+  function furnBackdrop(f) {
+    const m = furnDims(f), cw = m.cw, ch = m.ch, top = m.overhang;
+    let out = `<defs>
+      <pattern id="furn-overhatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="4" height="4" fill="rgba(249,192,118,.30)"/>
+        <rect width="2" height="4" fill="rgba(249,145,118,.35)"/>
+      </pattern>
+    </defs>`;
+    out += `<rect x="0" y="${top}" width="${cw}" height="${ch - top}" fill="rgba(118,233,249,.10)" stroke="#3b9fb5" stroke-width="0.4" stroke-dasharray="1.5 1"/>`;
+    if (top > 0) {
+      out += `<rect x="0" y="0" width="${cw}" height="${top}" fill="url(#furn-overhatch)" stroke="#f99176" stroke-width="0.4" stroke-dasharray="1.5 1"/>`;
+    }
+    return out;
+  }
   function refreshFurn() {
     const f = state.furn, layer = document.getElementById("furn-px"), prev = document.getElementById("furn-preview");
     if (layer) layer.innerHTML = furnLayer(f);
@@ -914,6 +948,7 @@
   function gmFurniture() {
     const items = state.payload.furniture || [];
     const f = furnState();
+    const m = furnDims(f);
     const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
     const tile = (i, isOfficial) => `
       <div class="item-tile rarity-${esc(i.rarity)}">
@@ -930,9 +965,10 @@
     const officialList = official.length ? `<div class="item-grid">${official.map((i) => tile(i, true)).join("")}</div>` : `<p class="empty">No official furniture yet.</p>`;
     return panel("Workshop", PILLS[7], "", `${workshopTabs()}
       ${studio("furn", "furniture", {
-        w: 24, h: 24,
+        w: m.cw, h: m.ch,
+        style: `aspect-ratio:${m.cw} / ${m.ch};max-width:${Math.min(448, Math.max(240, m.cw * 8))}px`,
         paints: FORGE_PAINTS.map(([p, label]) => [p, label, pal[p]]),
-        canvas: `<g id="furn-px">${furnLayer(f)}</g>`,
+        canvas: `${furnBackdrop(f)}<g id="furn-px">${furnLayer(f)}</g>`,
         colorFields: `<div class="studio-colors"><label>Main <input type="color" name="color" value="${esc(f.color)}"></label><label>Accent <input type="color" name="accent" value="${esc(f.accent)}"></label></div>`,
         settings: `
           <div class="form-row"><label>Name</label><input name="name" required maxlength="40" value="${esc(f.name)}" placeholder="Bookshelf"></div>
@@ -941,7 +977,7 @@
           <div class="form-row"><label>Price</label><input type="number" name="price" min="0" value="${esc(f.price)}" placeholder="${FURN_PRICES[f.rarity] || 20}"> <span>gold</span></div>`,
         title: f.id ? "Edit furniture" : "New furniture",
         previews: `<div id="furn-preview" class="furn-preview">${HH.furnIcon ? HH.furnIcon(furnPreview(f)) : ""}</div>`,
-        note: "Draw on the 24x24 furniture grid. Wall pieces hang on the wall; bed, desk, rug and corner pieces sit on the floor.",
+        note: `Canvas ${m.cw} x ${m.ch} px (${m.fw} x ${m.fh} tile footprint${m.overhang ? ` + ${m.overhang} px overhang` : ", no overhang"}). Cyan outline marks the footprint area${m.overhang ? "; the orange hatched band is the overhang above it" : ""}.`,
         save: f.id ? "Save furniture" : "Add furniture", cancelKind: f.id ? "furniture" : "",
       })}
       <h4 style="margin-top:1.5rem">Your furniture</h4>
@@ -1031,7 +1067,7 @@
         </div>
       </aside>
       <div class="studio-stage">
-        <svg id="${ed}-canvas" class="pixel-canvas ${st.grid === false ? "no-grid" : ""}" viewBox="0 0 ${gw} ${gh}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
+        <svg id="${ed}-canvas" class="pixel-canvas ${st.grid === false ? "no-grid" : ""}" viewBox="0 0 ${gw} ${gh}"${o.style ? ` style="${esc(o.style)}"` : ""} shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
           ${o.canvas}<g class="forge-grid">${gridLines(gw, gh)}</g>
         </svg>
         <p class="muted small-text">Hold Shift for straight lines and even shapes.</p>
@@ -1127,7 +1163,7 @@
   const EDITORS = {
     forge: { st: () => state.forge, layers: ["px"], cells: (f) => f.px, refresh: () => refreshForge(), w: 34, h: 42 },
     model: { st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], refresh: () => refreshModel(), w: 34, h: 42 },
-    furn: { st: () => state.furn, layers: ["px"], cells: (f) => f.px, refresh: () => refreshFurn(), w: 24, h: 24 },
+    furn: { st: () => state.furn, layers: ["px"], cells: (f) => f.px, refresh: () => refreshFurn(), w: () => furnDims(state.furn).cw, h: () => furnDims(state.furn).ch },
   };
   function snapshot(ed) { const E = EDITORS[ed], s = E.st(); return Object.fromEntries(E.layers.map((k) => [k, new Map(s[k])])); }
   function remember(ed) {
@@ -1157,15 +1193,21 @@
     const svg = document.getElementById(id);
     if (!svg || svg.dataset.bound) return;
     svg.dataset.bound = "1";
-    const E = EDITORS[ed], EW = E.w || 34, EH = E.h || 42;
+    const E = EDITORS[ed];
+    const dims = () => [
+      typeof E.w === "function" ? E.w() : (E.w || 34),
+      typeof E.h === "function" ? E.h() : (E.h || 42),
+    ];
     let drag = null; // { start, base } while a stroke or shape is being drawn
     const cellAt = (e, clamp) => {
+      const [EW, EH] = dims();
       const r = svg.getBoundingClientRect();
       let x = Math.floor((e.clientX - r.left) / r.width * EW), y = Math.floor((e.clientY - r.top) / r.height * EH);
       if (clamp) { x = Math.max(0, Math.min(EW - 1, x)); y = Math.max(0, Math.min(EH - 1, y)); }
       return x >= 0 && y >= 0 && x < EW && y < EH ? [x, y] : null;
     };
     const plot = (cells, pts, s) => {
+      const [EW, EH] = dims();
       const all = s.mirror ? pts.concat(pts.map(([x, y]) => [EW - 1 - x, y])) : pts;
       all.forEach(([x, y]) => {
         if (x < 0 || y < 0 || x >= EW || y >= EH) return;
@@ -1203,6 +1245,7 @@
       }
       remember(ed);
       if (tool === "fill") {
+        const [EW, EH] = dims();
         const cells = E.cells(s), mirror = [EW - 1 - c[0], c[1]];
         const pts = floodPts(cells, c[0], c[1], EW, EH);
         plot(cells, pts, { ...s, mirror: false });
@@ -1720,7 +1763,19 @@
     const fu = e.target.closest('[data-form="furniture"]');
     if (fu && state.furn) {
       const n = e.target.name, fs = state.furn;
-      if (["name", "slot", "rarity", "price", "color", "accent"].includes(n)) fs[n] = e.target.value;
+      if (n === "slot") {
+        fs.slot = FURN_TYPES[e.target.value] ? e.target.value : "bed";
+        const m = furnDims(fs);
+        for (const key of [...fs.px.keys()]) {
+          const [x, y] = key.split(",").map(Number);
+          if (x >= m.cw || y >= m.ch) fs.px.delete(key);
+        }
+        fs.undo = [];
+        fs.redo = [];
+        render();
+        return;
+      }
+      if (["name", "rarity", "price", "color", "accent"].includes(n)) fs[n] = e.target.value;
       if (n === "color" || n === "accent") {
         const pal = HH.forgePalette(fs.color, fs.accent);
         fu.querySelectorAll("[data-act=furn-paint]").forEach((b) => { const i = b.querySelector(".chip"); if (i) i.style.background = pal[b.dataset.paint]; });

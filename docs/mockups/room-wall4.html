@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hero room mockup - 4-row wall</title>
+<style>
+  :root {
+    --paper: #fbf3e6;
+    --panel: #fffcf6;
+    --ink: #232136;
+    --muted: #5d5878;
+    --shadow: #232136;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 20px 44px;
+    background-color: var(--paper);
+    background-image: linear-gradient(rgba(35, 33, 54, .06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(35, 33, 54, .06) 1px, transparent 1px);
+    background-size: 28px 28px;
+    color: var(--ink);
+    font-family: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 {
+    font-family: "Space Mono", Consolas, monospace;
+    font-size: 1.05rem;
+    margin: 0 0 .25rem;
+    letter-spacing: .01em;
+  }
+  .sub { margin: 0 0 1rem; color: var(--muted); font-size: .9rem; max-width: 46rem; }
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.1rem;
+    margin: 0 0 .8rem; font-size: .85rem;
+  }
+  .toolbar label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+  .toolbar input { accent-color: var(--ink); }
+  .badge {
+    font-family: "Space Mono", Consolas, monospace;
+    font-size: .72rem; padding: .15rem .45rem; background: #76f9af; border: 2px solid var(--ink);
+  }
+  .room-card {
+    background: var(--panel);
+    border: 3px solid var(--ink);
+    box-shadow: 8px 8px 0 var(--shadow);
+    padding: 12px;
+  }
+  .room-card svg.room {
+    display: block;
+    width: 624px;      /* 208 art px x 3 (whole-number scale) */
+    height: 480px;     /* 160 art px x 3 */
+    max-width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    shape-rendering: crispEdges;
+  }
+  .legend { margin-top: 1rem; font-size: .8rem; color: var(--muted); line-height: 1.45; }
+  .legend b { color: var(--ink); }
+  .legend .swatches { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .45rem; font-size: .78rem; }
+  .legend .sw { display: inline-flex; align-items: center; gap: .3rem; }
+  .legend .sw i { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--ink); }
+  .note { margin-top: .7rem; font-size: .82rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Hero room mockup: 4-row wall</h1>
+  <p class="sub">Claude's room with a 4-row wall. 13 x 10 tile grid: back wall = 4 tile rows, floor = 6 tile rows, one continuous picture. Rendered at 3x (whole-number scale).</p>
+  <div class="toolbar">
+    <label><input type="checkbox" id="show-overlay"> Show tile grid, footprints and overhang</label>
+    <span class="badge">208 x 160 art px</span>
+    <span class="badge">1 tile = 16 x 16 px</span>
+  </div>
+  <div class="room-card">
+    <svg id="room" class="room" viewBox="0 0 208 160" width="624" height="480" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" aria-label="Hero room mockup: 4-row wall"></svg>
+  </div>
+  <div class="legend">
+    <b>Rule 1:</b> back wall fills the top 4 tile rows, meets the floor with only a 2 px baseboard in a darker wallpaper shade, and the outer frame is the only hard border. The trophy shelf is a wall item (2 x 1).
+    <b>Rule 2 &amp; 3:</b> 3/4 front-view pieces, 1 tile = 16 px, canvases sized to each piece. Floor pieces are anchored by the bottom of the canvas; the overhang rises into the wall (desk 24 px, bookshelf 32 px, bed 16 px, plant/lamp 16 px, tree 32 px). Hero (34 x 42) and pet (16 x 18) are at the same 3x art pixel scale.
+    <b>Order:</b> rugs, then wall items, then floor pieces + pet sorted by the bottom row of the footprint, then left to right.
+    <div class="swatches">
+      <span class="sw"><i style="background:#7692f9"></i>main</span>
+      <span class="sw"><i style="background:#b8c8fb"></i>light</span>
+      <span class="sw"><i style="background:#4f64ae"></i>dark</span>
+      <span class="sw"><i style="background:#c98a52"></i>accent</span>
+      <span class="sw"><i style="background:#fffcf6"></i>white</span>
+      <span class="sw"><i style="background:#232136"></i>ink (hero/pet/frame only)</span>
+    </div>
+  </div>
+  <p class="note"><b>Toggle the checkbox</b> to see each piece's footprint (cyan) and overhang (orange hatch); the wallpaper is a subtle dot motif, the floor is a soft 16 px checker.</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------- helpers
+  const INK = "#232136", WHITE = "#fffcf6";
+  const ROOM_W = 208, ROOM_H = 160, TILE = 16;
+  const WALL_ROWS = 4, FLOOR_ROWS = 6, FLOOR_Y = WALL_ROWS * TILE; // 64
+  const WALLPAPER = "#fbf3e6", FLOOR = "#f0e6d8";
+
+  function hex(c) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(c || "");
+    const n = parseInt(m ? m[1] : "888888", 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mix(a, b, t) {
+    const x = hex(a), y = hex(b);
+    return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
+  }
+  function pal(color, accent) {
+    return { m: color, l: mix(color, "#ffffff", 0.4), d: mix(color, INK, 0.35), a: accent, w: WHITE, k: INK };
+  }
+
+  function grid(w, h) {
+    const cells = new Map();
+    const g = {
+      w, h,
+      set(x, y, p) { if (Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < w && y < h) cells.set(y * w + x, p); },
+      get(x, y) { return (x < 0 || y < 0 || x >= w || y >= h) ? null : (cells.get(y * w + x) ?? null); },
+      rect(x0, y0, x1, y1, p) {
+        const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
+        for (let y = ay; y <= by; y++) for (let x = ax; x <= bx; x++) g.set(x, y, p);
+      },
+      ellipse(cx, cy, rx, ry, p) {
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          if (((x + .5 - cx) / rx) ** 2 + ((y + .5 - cy) / ry) ** 2 <= 1) g.set(x, y, p);
+        }
+      },
+      star(cx, cy, p, s) {
+        s = s || 2;
+        for (let d = -s; d <= s; d++) { g.set(cx + d, cy, p); g.set(cx, cy + d, p); }
+        if (s >= 2) for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) g.set(cx + dx, cy + dy, p);
+      },
+      outline(p) {
+        const snap = [...cells.entries()].map(([i, c]) => [i % w, Math.floor(i / w), c]);
+        const filled = new Set(snap.map(([x, y]) => x + "," + y));
+        for (const [x, y] of snap) {
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + dx, ny = y + dy, k = nx + "," + ny;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h || filled.has(k)) continue;
+            if (!cells.has(ny * w + nx)) { cells.set(ny * w + nx, p); filled.add(k); }
+          }
+        }
+      },
+      cells: cells,
+    };
+    return g;
+  }
+
+  // Union of ellipse lobes, drawn as one silhouette with a dark-shade outline and top-left light pixels.
+  function blob(g, shapes, fill, light, outline) {
+    const inside = new Set();
+    for (const [cx, cy, rx, ry] of shapes) {
+      for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+        if (((x + .5 - cx) / rx) ** 2 + ((y + .5 - cy) / ry) ** 2 <= 1) inside.add(x + "," + y);
+      }
+    }
+    for (const key of inside) {
+      const [x, y] = key.split(",").map(Number);
+      let edge = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (!inside.has((x + dx) + "," + (y + dy))) { edge = true; break; }
+      }
+      g.set(x, y, edge ? outline : fill);
+    }
+    for (const key of inside) {
+      const [x, y] = key.split(",").map(Number);
+      if (g.get(x, y) !== fill) continue;
+      const upEdge = g.get(x, y - 1) === outline;
+      const leftEdge = g.get(x - 1, y) === outline;
+      if (upEdge || leftEdge) g.set(x, y, light);
+    }
+  }
+
+  function paintShape(g, inside, fill, light, outline, shade) {
+    for (const key of inside) {
+      const [x, y] = key.split(",").map(Number);
+      let edge = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (!inside.has((x + dx) + "," + (y + dy))) { edge = true; break; }
+      }
+      g.set(x, y, edge ? outline : fill);
+    }
+    for (const key of inside) {
+      const [x, y] = key.split(",").map(Number);
+      if (g.get(x, y) !== fill) continue;
+      if (g.get(x, y - 1) === outline || g.get(x - 1, y) === outline) g.set(x, y, light);
+    }
+    if (shade) {
+      for (const key of inside) {
+        const [x, y] = key.split(",").map(Number);
+        if (g.get(x, y) !== fill) continue;
+        const downEdge = g.get(x, y + 1) === outline;
+        const rightEdge = g.get(x + 1, y) === outline;
+        if (downEdge || rightEdge) g.set(x, y, shade);
+      }
+    }
+  }
+
+  function spanSet(spans) {
+    const s = new Set();
+    for (const [y, x0, x1] of spans) for (let x = x0; x <= x1; x++) s.add(x + "," + y);
+    return s;
+  }
+
+  // ---------------------------------------------------------------- furniture art
+  // Every piece is drawn on its spec canvas. Paint letters: m main, l light, d dark, a accent, w white.
+  // No "k" (ink) is used on furniture: outlines are the piece's own dark shade.
+
+  function piece(name, slot, fw, fh, overhang, color, accent, draw) {
+    const w = fw * TILE, h = fh * TILE + overhang;
+    const g = grid(w, h);
+    const p = pal(color, accent);
+    draw(g, p);
+    return { name, slot, fw, fh, overhang, w, h, color, accent, g, pal: p };
+  }
+
+  function drawBed(g, p, starry) {
+    // 48 x 64: 3 tiles wide, 3 deep, 16 px of headboard rising into the wall.
+    // Posts
+    for (const x0 of [1, 43]) {
+      g.rect(x0, 0, x0 + 3, 63, 'd');
+      g.rect(x0 + 1, 1, x0 + 2, 62, 'a');
+      g.set(x0 + 1, 1, 'w');
+    }
+    // Headboard panel
+    g.rect(5, 2, 42, 20, 'd');
+    g.rect(6, 3, 41, 19, 'a');
+    g.rect(6, 3, 41, 4, 'w');
+    g.rect(6, 5, 6, 19, 'w');
+    for (const x of [14, 24, 34]) g.rect(x, 7, x, 17, 'd');
+    // Mattress edge seen past the headboard
+    g.rect(5, 20, 42, 22, 'w');
+    // Two pillows
+    for (const x0 of [8, 25]) {
+      g.rect(x0, 15, x0 + 14, 24, 'd');
+      g.rect(x0 + 1, 16, x0 + 13, 23, 'w');
+      g.rect(x0 + 1, 23, x0 + 13, 23, 'l');
+      g.set(x0 + 4, 19, 'l'); g.set(x0 + 5, 19, 'l');
+    }
+    // Turned-down sheet
+    g.rect(5, 25, 42, 30, 'w');
+    g.rect(5, 29, 42, 30, 'l');
+    // Blanket
+    g.rect(5, 31, 42, 53, 'd');
+    g.rect(6, 31, 41, 52, 'm');
+    g.rect(6, 31, 41, 32, 'l');
+    g.rect(6, 33, 6, 51, 'l');
+    g.rect(41, 33, 41, 52, 'd');
+    if (starry) {
+      for (const [x, y] of [[13, 37], [24, 42], [34, 38], [17, 48], [31, 49]]) {
+        g.set(x, y, 'w'); g.set(x - 1, y, 'a'); g.set(x + 1, y, 'a'); g.set(x, y - 1, 'a'); g.set(x, y + 1, 'a');
+      }
+    } else {
+      g.rect(6, 41, 41, 42, 'l');
+      for (let x = 9; x < 40; x += 6) { g.set(x, 36, 'l'); g.set(x + 3, 47, 'l'); }
+    }
+    // Footboard
+    g.rect(1, 53, 46, 63, 'd');
+    g.rect(2, 54, 45, 61, 'a');
+    g.rect(2, 54, 45, 54, 'w');
+    g.rect(8, 56, 39, 59, 'd');
+    g.rect(9, 57, 38, 58, 'a');
+  }
+
+  function drawBookshelf(g, p) {
+    // outer case
+    g.rect(2, 2, 29, 46, 'd');
+    g.rect(3, 3, 28, 45, 'm');
+    g.rect(3, 6, 3, 44, 'l');
+    // top slab
+    g.rect(0, 1, 31, 6, 'd');
+    g.rect(1, 2, 30, 4, 'm');
+    g.rect(2, 2, 29, 2, 'l');
+    g.rect(1, 4, 30, 4, 'd');
+    // feet
+    g.rect(2, 45, 5, 47, 'd'); g.rect(3, 45, 4, 46, 'm');
+    g.rect(26, 45, 29, 47, 'd'); g.rect(27, 45, 28, 46, 'm');
+    // compartment backs
+    g.rect(5, 7, 26, 16, 'd');
+    g.rect(5, 19, 26, 28, 'd');
+    g.rect(5, 31, 26, 42, 'd');
+    // shelf boards
+    for (const sy of [17, 29, 42]) {
+      g.rect(4, sy, 27, sy + 1, 'm');
+      g.rect(4, sy, 27, sy, 'l');
+      g.rect(4, sy + 1, 27, sy + 1, 'd');
+    }
+    // books: 2px spines with 1px gaps
+    function books(x0, x1, baseY, heights, colors) {
+      let x = x0, i = 0;
+      while (x + 1 <= x1) {
+        const h = heights[i % heights.length], c = colors[i % colors.length];
+        g.rect(x, baseY - h + 1, x + 1, baseY, c);
+        g.set(x, baseY - h + 1, 'l');
+        g.set(x + 1, baseY, 'd');
+        if (h >= 8) g.set(x, baseY - Math.floor(h / 2), 'w');
+        x += 3; i++;
+      }
+    }
+    books(6, 25, 16, [8, 6, 9, 7, 8, 6, 9], ['a', 'w', 'l', 'a', 'w', 'a', 'l']);
+    books(6, 19, 28, [7, 9, 6, 8, 7, 9], ['w', 'a', 'l', 'w', 'a', 'w']);
+    // horizontal stack on the right of shelf 2
+    g.rect(21, 24, 26, 25, 'a'); g.rect(21, 22, 26, 23, 'w'); g.rect(22, 20, 25, 21, 'l');
+    g.rect(21, 25, 26, 25, 'd'); g.rect(21, 23, 26, 23, 'd'); g.rect(22, 21, 25, 21, 'd');
+    books(6, 25, 41, [8, 9, 7, 8, 6, 9, 7], ['a', 'l', 'w', 'a', 'w', 'l', 'a']);
+    // bottom base
+    g.rect(3, 43, 28, 44, 'm');
+    g.rect(3, 43, 28, 43, 'l');
+  }
+
+  function drawDesk(g, p) {
+    // Desktop slab (3/4: thin top, front lip)
+    g.rect(2, 5, 45, 13, 'd');
+    g.rect(3, 6, 44, 12, 'm');
+    g.rect(4, 6, 43, 8, 'l');
+    g.rect(4, 9, 43, 11, 'm');
+    g.rect(4, 12, 43, 12, 'd');
+    // Book stack on top left
+    g.rect(6, 2, 17, 7, 'd');
+    g.rect(7, 3, 16, 6, 'a');
+    g.rect(7, 6, 16, 6, 'w');
+    g.rect(9, 3, 14, 3, 'l');
+    // Paper and pencil on right
+    g.rect(30, 3, 41, 8, 'd');
+    g.rect(31, 4, 40, 7, 'w');
+    g.rect(32, 5, 37, 5, 'l');
+    g.rect(32, 6, 36, 6, 'l');
+    g.set(39, 5, 'a'); g.set(39, 6, 'd'); g.set(38, 6, 'a');
+
+    // Apron and drawers
+    g.rect(4, 13, 43, 26, 'd');
+    g.rect(5, 14, 42, 25, 'm');
+    g.rect(5, 14, 42, 14, 'd');
+    g.rect(5, 15, 5, 25, 'l');
+    g.rect(42, 15, 42, 25, 'd');
+    for (const [x0, x1, kx] of [[8, 21, 14], [26, 39, 32]]) {
+      g.rect(x0, 16, x1, 24, 'd');
+      g.rect(x0 + 1, 17, x1 - 1, 23, 'm');
+      g.rect(x0 + 1, 17, x1 - 1, 17, 'l');
+      g.rect(x0 + 1, 17, x0 + 1, 23, 'l');
+      g.rect(x1 - 1, 18, x1 - 1, 23, 'd');
+      g.rect(x0 + 1, 23, x1 - 1, 23, 'd');
+      g.rect(kx, 19, kx + 1, 20, 'a');
+      g.set(kx, 19, 'w');
+    }
+    // Legs
+    for (const x0 of [6, 37]) {
+      g.rect(x0 - 1, 26, x0 + 4, 39, 'd');
+      g.rect(x0, 27, x0 + 3, 38, 'm');
+      g.rect(x0, 27, x0, 37, 'l');
+      g.rect(x0 + 3, 28, x0 + 3, 38, 'd');
+      g.rect(x0 - 1, 39, x0 + 4, 39, 'd');
+    }
+  }
+
+  function drawWindow(g, p, night) {
+    // Frame
+    g.rect(2, 2, 29, 29, 'd');
+    g.rect(3, 3, 28, 28, 'm');
+    g.rect(3, 3, 28, 3, 'l');
+    g.rect(3, 3, 3, 28, 'l');
+    g.rect(28, 4, 28, 28, 'd');
+    // Glass
+    g.rect(6, 6, 25, 25, 'd');
+    g.rect(7, 7, 24, 24, night ? 'd' : 'a');
+    if (night) {
+      // deep night sky + stars + gold crescent moon
+      for (const [x, y] of [[9, 10], [12, 8], [22, 10], [9, 19], [13, 22], [22, 21], [18, 18], [11, 15]]) g.set(x, y, 'w');
+      g.ellipse(18.5, 12.5, 3.6, 3.6, 'a');
+      g.ellipse(20.1, 11.4, 3.0, 3.0, 'd');
+      g.set(16, 11, 'w'); g.set(16, 13, 'w');
+    } else {
+      // sky, clouds, a little sun
+      g.ellipse(20.5, 10.5, 2.4, 2.4, 'w');
+      for (const [cx, cy, rx, ry] of [[10.5, 12.5, 2.6, 1.4], [12.5, 12.0, 2.0, 1.5], [19.0, 20.0, 2.8, 1.4], [21.0, 19.4, 2.0, 1.4]]) {
+        g.ellipse(cx, cy, rx, ry, 'w');
+      }
+      g.rect(9, 13, 13, 13, 'l'); g.rect(18, 21, 22, 21, 'l');
+    }
+    // Mullions
+    g.rect(15, 7, 16, 24, 'm');
+    g.rect(7, 15, 24, 16, 'm');
+    g.rect(15, 7, 15, 24, 'l');
+    g.rect(7, 15, 24, 15, 'l');
+    // Sill
+    g.rect(1, 26, 30, 29, 'd');
+    g.rect(2, 27, 29, 28, 'm');
+    g.rect(2, 27, 29, 27, 'l');
+  }
+
+  function drawPicture(g, p) {
+    g.rect(1, 1, 14, 14, 'd');
+    g.rect(2, 2, 13, 13, 'm');
+    g.rect(2, 2, 13, 2, 'l'); g.rect(2, 2, 2, 13, 'l');
+    g.rect(13, 6, 13, 13, 'd'); g.rect(6, 13, 13, 13, 'd');
+    g.rect(4, 4, 11, 11, 'd');
+    g.rect(5, 5, 10, 10, 'w');
+    g.rect(8, 5, 9, 6, 'a');
+    g.rect(5, 10, 10, 10, 'm');
+    g.rect(5, 9, 7, 9, 'm');
+    g.set(6, 8, 'l'); g.set(7, 8, 'l');
+    g.set(9, 8, 'd'); g.set(10, 9, 'd');
+    // little hanging nail
+    g.set(7, 0, 'd'); g.set(8, 0, 'd');
+  }
+
+  function drawClock(g, p) {
+    g.ellipse(8, 8, 6.8, 6.8, 'd');
+    g.ellipse(8, 8, 5.9, 5.9, 'm');
+    g.set(4, 4, 'l'); g.set(5, 3, 'l'); g.set(3, 5, 'l');
+    g.set(10, 12, 'd'); g.set(12, 10, 'd');
+    g.ellipse(8, 8, 4.7, 4.7, 'a');
+    // hands and ticks
+    g.rect(8, 4, 8, 8, 'd');
+    g.rect(8, 8, 10, 8, 'd');
+    g.set(8, 8, 'm');
+    g.set(8, 4, 'd'); g.set(5, 8, 'd'); g.set(11, 8, 'd'); g.set(8, 11, 'd');
+  }
+
+  function drawPoster(g, p) {
+    g.rect(2, 0, 13, 15, 'd');
+    g.rect(3, 1, 12, 14, 'm');
+    g.rect(3, 1, 12, 1, 'l');
+    g.rect(3, 14, 12, 14, 'd');
+    g.star(8, 7, 'a', 3);
+    g.rect(7, 7, 8, 7, 'w'); g.rect(8, 6, 8, 8, 'w');
+    g.set(4, 3, 'w'); g.set(11, 11, 'w'); g.set(10, 2, 'l');
+    g.rect(5, 12, 10, 12, 'l');
+  }
+
+  function drawMirror(g, p) {
+    g.ellipse(8, 8, 6.8, 6.8, 'd');
+    g.ellipse(8, 8, 5.8, 5.8, 'm');
+    g.set(4, 4, 'l'); g.set(5, 3, 'l'); g.set(3, 5, 'l');
+    g.set(11, 12, 'd'); g.set(12, 11, 'd');
+    g.ellipse(8, 8, 4.5, 4.5, 'a');
+    g.set(5, 7, 'w'); g.set(6, 6, 'w'); g.set(7, 5, 'w');
+    g.set(9, 10, 'l'); g.set(10, 9, 'l');
+  }
+
+  function drawBanner(g, p) {
+    g.rect(1, 2, 30, 2, 'd');
+    const widths = [5, 5, 4, 4, 3, 3, 2, 2, 1, 1];
+    for (let i = 0; i < 5; i++) {
+      const base = 1 + i * 6, color = i % 2 ? 'a' : 'm';
+      for (let r = 0; r < widths.length; r++) {
+        const w = widths[r], sx = base + Math.floor((5 - w) / 2), y = 3 + r;
+        for (let k = 0; k < w; k++) {
+          let c = color;
+          if (w === 1) c = color;
+          else if (k === 0) c = (color === 'a') ? 'w' : 'l';
+          else if (k === w - 1) c = 'd';
+          g.set(sx + k, y, c);
+        }
+      }
+      g.set(base + 2, 2, 'w');
+    }
+  }
+
+  function drawTrophyShelf(g, p) {
+    // shelf plank
+    g.rect(1, 10, 30, 13, 'd');
+    g.rect(2, 10, 29, 12, 'm');
+    g.rect(2, 10, 29, 10, 'l');
+    // brackets
+    g.rect(4, 13, 6, 15, 'd'); g.set(5, 13, 'm'); g.set(5, 14, 'm');
+    g.rect(25, 13, 27, 15, 'd'); g.set(26, 13, 'm'); g.set(26, 14, 'm');
+    function cup(x, top) {
+      // bowl x..x+5, stem/ base down to y=9
+      g.rect(x, top, x + 5, top + 4, 'd');
+      g.rect(x + 1, top + 1, x + 4, top + 3, 'a');
+      g.set(x + 1, top + 1, 'w'); g.set(x + 2, top + 1, 'w');
+      g.set(x - 1, top + 1, 'a'); g.set(x + 6, top + 1, 'a');
+      g.rect(x + 2, top + 5, x + 3, 7, 'a');
+      g.rect(x, 8, x + 5, 9, 'd');
+      g.rect(x + 1, 8, x + 4, 8, 'a');
+    }
+    cup(5, 3);
+    cup(13, 1);
+    cup(21, 3);
+  }
+
+  function drawPlant(g, p) {
+    // pot body (footprint)
+    const body = spanSet([[20, 4, 11], [21, 4, 11], [22, 4, 11], [23, 4, 11], [24, 4, 11], [25, 4, 11],
+      [26, 5, 10], [27, 5, 10], [28, 5, 10], [29, 5, 10], [30, 6, 9], [31, 6, 9]]);
+    paintShape(g, body, 'a', 'w', 'd', 'd');
+    for (const [x, y] of [[6, 21], [6, 22], [6, 23], [7, 27], [7, 28]]) g.set(x, y, 'w');
+    // pot rim
+    g.rect(2, 17, 13, 20, 'd');
+    g.rect(3, 18, 12, 19, 'a');
+    g.rect(4, 18, 6, 18, 'w');
+    g.rect(11, 19, 12, 19, 'd');
+    // stem
+    g.rect(7, 12, 8, 17, 'd');
+    g.rect(7, 13, 7, 16, 'l');
+    // leafy canopy (overhang)
+    blob(g, [[8, 7, 5.2, 4.6], [4, 10, 3.0, 2.6], [12, 10, 3.0, 2.6], [5.2, 13, 2.6, 2.2], [10.8, 13, 2.6, 2.2]], 'm', 'l', 'd');
+    // inner leaf accents
+    for (const [x, y] of [[7, 5], [9, 8], [5, 10], [11, 11], [8, 12]]) g.set(x, y, 'd');
+    g.set(6, 4, 'w'); g.set(7, 4, 'w'); g.set(10, 9, 'l'); g.set(3, 9, 'l');
+  }
+
+  function drawLamp(g, p) {
+    // base
+    g.ellipse(8, 29.4, 4.9, 2.3, 'd');
+    g.ellipse(8, 29.4, 4.2, 1.7, 'a');
+    g.set(6, 29, 'w'); g.set(7, 29, 'w'); g.set(9, 30, 'd');
+    // pole
+    g.rect(7, 15, 8, 29, 'd');
+    g.rect(7, 15, 7, 28, 'a');
+    g.set(7, 17, 'w'); g.set(7, 21, 'w');
+    // shade
+    const shade = spanSet([[1, 5, 10], [2, 4, 11], [3, 4, 11], [4, 3, 12], [5, 3, 12], [6, 3, 12],
+      [7, 2, 13], [8, 2, 13], [9, 2, 13], [10, 1, 14], [11, 1, 14], [12, 1, 14], [13, 1, 14], [14, 1, 14]]);
+    paintShape(g, shade, 'm', 'l', 'd', 'd');
+    // light band at the bottom rim
+    for (let x = 2; x <= 13; x++) { if (shade.has(x + ',13')) g.set(x, 13, 'l'); }
+    for (const [x, y] of [[5, 3], [4, 5], [3, 8], [2, 11]]) g.set(x, y, 'w');
+  }
+
+  function drawTree(g, p) {
+    // pot
+    const body = spanSet([[39, 4, 11], [40, 4, 11], [41, 4, 11], [42, 4, 11], [43, 5, 10], [44, 5, 10], [45, 5, 10], [46, 5, 10], [47, 5, 10]]);
+    paintShape(g, body, 'a', 'w', 'd', 'd');
+    for (const [x, y] of [[6, 40], [6, 41], [7, 44]]) g.set(x, y, 'w');
+    g.rect(2, 35, 13, 38, 'd');
+    g.rect(3, 36, 12, 37, 'a');
+    g.rect(4, 36, 6, 36, 'w');
+    g.rect(11, 37, 12, 37, 'd');
+    // trunk
+    g.rect(6, 23, 9, 36, 'd');
+    g.rect(7, 24, 8, 35, 'a');
+    g.set(7, 26, 'w'); g.set(7, 29, 'w'); g.set(8, 32, 'd');
+    // canopy
+    blob(g, [[8, 11, 6.4, 8.2], [8, 4.6, 4.2, 3.2], [3.3, 14, 3.1, 3.6], [12.7, 14, 3.1, 3.6],
+      [8, 21, 5.0, 4.4], [4.5, 20, 2.4, 2.3], [11.5, 20, 2.4, 2.3]], 'm', 'l', 'd');
+    for (const [x, y] of [[7, 9], [10, 12], [5, 14], [11, 17], [8, 20], [6, 6]]) g.set(x, y, 'd');
+    g.set(6, 3, 'w'); g.set(7, 3, 'w'); g.set(4, 12, 'l'); g.set(10, 5, 'l');
+  }
+
+  function drawBigRug(g, p) {
+    g.ellipse(32, 16, 30.4, 14.4, 'd');
+    g.ellipse(32, 16, 29.2, 13.2, 'm');
+    g.ellipse(32, 16, 23.5, 10.2, 'a');
+    g.ellipse(32, 16, 21.8, 9.0, 'm');
+    g.ellipse(32, 16, 14.0, 5.6, 'a');
+    g.ellipse(32, 16, 12.2, 4.4, 'm');
+    g.ellipse(32, 16, 4.2, 1.8, 'a');
+    // highlight / shadow arcs
+    for (const [x, y] of [[9, 9], [10, 8], [11, 7], [13, 6], [14, 5], [16, 4], [8, 11], [7, 13]]) g.set(x, y, 'l');
+    for (const [x, y] of [[54, 21], [53, 19], [52, 18], [50, 24], [48, 25], [46, 26]]) g.set(x, y, 'd');
+    // woven dashes around the outer ring
+    for (let k = 0; k < 28; k++) {
+      const a = (k / 28) * Math.PI * 2;
+      const x = Math.round(32 + Math.cos(a) * 26.2), y = Math.round(16 + Math.sin(a) * 11.6);
+      if ((x + y) % 2 === 0) g.set(x, y, 'l'); else g.set(x, y, 'd');
+    }
+    // small center pattern
+    for (const [x, y] of [[27, 16], [37, 16], [32, 14], [32, 18]]) g.set(x, y, 'a');
+  }
+
+  function drawStarRug(g, p) {
+    g.rect(1, 1, 30, 14, 'd');
+    g.rect(2, 2, 29, 13, 'a');
+    g.rect(3, 3, 28, 12, 'm');
+    g.rect(4, 4, 27, 4, 'l'); g.rect(4, 11, 27, 11, 'l');
+    g.rect(4, 5, 4, 10, 'l'); g.rect(27, 5, 27, 10, 'l');
+    // corner tassels / woven dots
+    for (const [x, y] of [[3, 3], [28, 3], [3, 12], [28, 12]]) g.set(x, y, 'w');
+    g.star(16, 8, 'a', 3);
+    g.rect(15, 7, 16, 8, 'w');
+    for (const [x, y] of [[7, 5], [8, 10], [23, 5], [24, 10]]) g.set(x, y, 'w');
+    for (const [x, y] of [[10, 7], [21, 8]]) g.set(x, y, 'l');
+    // short fringe on left/right
+    for (const y of [4, 7, 10]) { g.set(0, y, 'w'); g.set(31, y, 'w'); }
+  }
+
+  // Hero 34x42 and pet 16x18: direct colors, ink outline (like the sprite engine).
+  function drawHero(g) {
+    const skin = "#f5d0a9", skinD = "#e2ad84", hair = "#6b4226", hairL = "#8f5a2f", hairD = "#4a2d19";
+    const tunic = "#5aa06e", tunicL = "#7fc493", tunicD = "#3d7b54", belt = "#8f5a2f", gold = "#e9b82f";
+    const pants = "#3a3a5c", boots = "#5a3a22", eye = "#232136";
+    // legs + boots
+    g.rect(12, 33, 15, 38, pants); g.rect(19, 33, 22, 38, pants);
+    g.rect(11, 38, 16, 40, boots); g.rect(18, 38, 23, 40, boots);
+    g.rect(11, 40, 16, 40, '#3b2617'); g.rect(18, 40, 23, 40, '#3b2617');
+    // body / tunic
+    g.rect(11, 23, 22, 33, tunic);
+    g.rect(10, 25, 23, 31, tunic);
+    g.rect(12, 24, 12, 30, tunicL);
+    g.rect(22, 25, 22, 31, tunicD);
+    g.rect(11, 31, 22, 32, belt);
+    g.rect(15, 31, 18, 32, gold); g.set(16, 31, '#fffcf6');
+    // arms + hands
+    g.rect(7, 25, 10, 30, tunic); g.rect(23, 25, 26, 30, tunic);
+    g.rect(8, 26, 8, 29, tunicL); g.rect(25, 27, 25, 30, tunicD);
+    g.rect(7, 31, 9, 33, skin); g.rect(24, 31, 26, 33, skin);
+    g.set(9, 33, skinD); g.set(26, 33, skinD);
+    // neck + ears
+    g.rect(15, 21, 19, 24, skin); g.rect(15, 23, 19, 23, skinD);
+    g.rect(9, 16, 10, 19, skin); g.rect(24, 16, 25, 19, skin);
+    // face
+    g.rect(11, 11, 23, 22, skin);
+    g.rect(10, 13, 24, 21, skin);
+    g.rect(12, 22, 22, 22, skinD);
+    g.rect(23, 15, 23, 21, skinD);
+    // eyes
+    g.rect(13, 16, 14, 17, eye); g.rect(20, 16, 21, 17, eye);
+    g.set(13, 16, '#fffcf6'); g.set(20, 16, '#fffcf6');
+    g.set(12, 20, '#eaa6a0'); g.set(22, 20, '#eaa6a0');
+    g.rect(16, 20, 17, 20, '#9c5a4a');
+    // hair cap and side locks
+    g.ellipse(17, 9.5, 8.8, 6.6, hair);
+    g.rect(8, 10, 10, 19, hair); g.rect(24, 10, 26, 19, hair);
+    g.rect(9, 11, 25, 13, hair);
+    // fringe jagged
+    for (const [x, y] of [[11, 14], [12, 14], [13, 13], [14, 13], [15, 14], [16, 14], [17, 13], [18, 13], [19, 14], [20, 14], [21, 13], [22, 13], [23, 14]]) g.set(x, y, hair);
+    // hair highlight / shadow
+    g.rect(12, 6, 16, 6, hairL); g.set(11, 7, hairL); g.set(10, 8, hairL); g.set(9, 9, hairL);
+    g.set(9, 12, hairL); g.set(9, 13, hairL); g.set(9, 14, hairL);
+    g.rect(24, 10, 25, 18, hairD); g.set(23, 5, hairD); g.set(22, 5, hairD);
+    g.outline('#232136');
+  }
+
+  function drawPet(g) {
+    const shell = "#5d8a4a", shellL = "#7fb365", shellD = "#3d6b34", body = "#8fc97a", bodyL = "#b6e19c", dark = "#3d6b34", sprout = "#76f9af";
+    // legs
+    g.rect(4, 13, 5, 16, body); g.rect(10, 13, 11, 16, body);
+    g.set(4, 16, dark); g.set(11, 16, dark);
+    // shell
+    g.ellipse(7.5, 11, 4.8, 3.6, shell);
+    g.ellipse(6.5, 10, 2.2, 1.5, shellL);
+    for (const [x, y] of [[8, 10], [10, 11], [6, 12], [8, 13]]) g.set(x, y, shellD);
+    // head + neck
+    g.rect(10, 8, 13, 11, body);
+    g.rect(11, 7, 13, 7, body);
+    g.set(12, 9, '#232136'); g.set(13, 10, bodyL);
+    // sprout on shell
+    g.rect(7, 5, 7, 7, sprout);
+
+    g.rect(5, 4, 7, 5, sprout);
+    g.rect(8, 2, 10, 4, sprout);
+    g.set(6, 4, '#c9ffdf'); g.set(9, 3, '#c9ffdf');
+    g.outline('#232136');
+  }
+
+  // ---------------------------------------------------------------- piece catalog
+  const PIECES = {
+    cozyBed: piece("Cozy Bed", "bed", 3, 3, 16, "#7692f9", "#c98a52", (g, p) => drawBed(g, p, false)),
+    bookshelf: piece("Oak Bookshelf", "wardrobe", 2, 1, 32, "#a8743e", "#76d4f9", drawBookshelf),
+    desk: piece("Oak Desk", "desk", 3, 1, 24, "#a8743e", "#e9b82f", drawDesk),
+    sunnyWindow: piece("Sunny Window", "window", 2, 2, 0, "#fffcf6", "#76d4f9", (g, p) => drawWindow(g, p, false)),
+    picture: piece("Framed Picture", "picture", 1, 1, 0, "#8f5a2f", "#f9c076", drawPicture),
+    clock: piece("Wall Clock", "picture", 1, 1, 0, "#8f5a2f", "#fffcf6", drawClock),
+    poster: piece("Star Poster", "picture", 1, 1, 0, "#7692f9", "#f9c076", drawPoster),
+    mirror: piece("Wall Mirror", "picture", 1, 1, 0, "#e9b82f", "#86dcef", drawMirror),
+    banner: piece("Pennant Banner", "banner", 2, 1, 0, "#f976e4", "#76e9f9", drawBanner),
+    trophyShelf: piece("Trophy Shelf", "banner", 2, 1, 0, "#8f5a2f", "#e9b82f", drawTrophyShelf),
+    plant: piece("Potted Plant", "plant", 1, 1, 16, "#4caf6a", "#c06a3a", drawPlant),
+    lamp: piece("Floor Lamp", "plant", 1, 1, 16, "#f9c076", "#5d5878", drawLamp),
+    tree: piece("Small Tree", "tree", 1, 1, 32, "#4caf6a", "#a8743e", drawTree),
+    bigRug: piece("Round Rug", "rug", 4, 2, 0, "#f99176", "#f9c076", drawBigRug),
+    starRug: piece("Star Rug", "rug_small", 2, 1, 0, "#7692f9", "#f9c076", drawStarRug),
+  };
+
+  // ---------------------------------------------------------------- placements
+  // Wall pieces use wall grid coordinates (4 rows). Floor pieces use floor-relative rows 0..5.
+  const WALL_ITEMS = [
+    { key: "banner", x: 1, y: 1 },
+    { key: "clock", x: 3, y: 2 },
+    { key: "sunnyWindow", x: 4, y: 0 },
+    { key: "picture", x: 7, y: 1 },
+    { key: "poster", x: 8, y: 2 },
+    { key: "trophyShelf", x: 9, y: 1 },
+    { key: "mirror", x: 12, y: 2 },
+  ];
+  const RUGS = [
+    { key: "bigRug", x: 4, y: 3 },
+    { key: "starRug", x: 0, y: 3 },
+  ];
+  const FLOOR_SOLIDS = [
+    { key: "cozyBed", x: 0, y: 0 },
+    { key: "plant", x: 3, y: 0 },
+    { key: "desk", x: 5, y: 0 },
+    { key: "bookshelf", x: 9, y: 0 },
+    { key: "lamp", x: 12, y: 0 },
+    { key: "tree", x: 12, y: 4 },
+  ];
+  const HERO = { x: 76, bottom: 140, w: 34, h: 42 };
+  const PET = { x: 112, bottom: 138, w: 16, h: 18 };
+
+  // ---------------------------------------------------------------- boxes
+  function wallBox(piece, x, y) {
+    return { x: x * TILE, y: y * TILE, w: piece.w, h: piece.h, bottom: (y + piece.fh) * TILE, footprint: { x: x * TILE, y: y * TILE, w: piece.w, h: piece.h }, overhang: null };
+  }
+  function floorBox(piece, x, y) {
+    const fx = x * TILE;
+    const footTop = FLOOR_Y + y * TILE;
+    const footW = piece.fw * TILE, footH = piece.fh * TILE;
+    const bottom = footTop + footH;
+    const top = bottom - piece.h;
+    return {
+      x: fx, y: top, w: piece.w, h: piece.h, bottom,
+      footprint: { x: fx, y: footTop, w: footW, h: footH },
+      overhang: piece.overhang ? { x: fx, y: top, w: piece.w, h: piece.overhang } : null,
+    };
+  }
+
+  function renderCells(g, palMap) {
+    let out = "";
+    for (const [i, p] of g.cells) {
+      const x = i % g.w, y = Math.floor(i / g.w);
+      const fill = palMap[p] || p;
+      out += `<rect x="${x}" y="${y}" width="1" height="1" fill="${fill}"/>`;
+    }
+    return out;
+  }
+
+  function placePiece(key, box) {
+    const pc = PIECES[key];
+    return `<g class="piece" data-piece="${key}">${renderCells(pc.g, pc.pal)}</g>`
+      .replace('<g class="piece"', `<g class="piece" transform="translate(${box.x} ${box.y})"`);
+  }
+
+  // ---------------------------------------------------------------- build the room
+  const svg = document.getElementById("room");
+  const wallDark = mix(WALLPAPER, INK, 0.18);
+  const floorAlt = mix(FLOOR, "#ffffff", 0.16);
+  let out = "";
+
+  out += `<defs>
+    <pattern id="wp-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="${WALLPAPER}"/>
+      <rect x="7" y="7" width="2" height="2" fill="${mix(WALLPAPER, INK, 0.10)}"/>
+      <rect x="15" y="15" width="1" height="1" fill="${mix(WALLPAPER, "#ffffff", 0.6)}"/>
+    </pattern>
+    <pattern id="fl-check" width="32" height="32" patternUnits="userSpaceOnUse">
+      <rect width="32" height="32" fill="${FLOOR}"/>
+      <rect x="0" y="0" width="16" height="16" fill="${floorAlt}"/>
+      <rect x="16" y="16" width="16" height="16" fill="${floorAlt}"/>
+    </pattern>
+    <pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="4" height="4" fill="rgba(249,192,118,.22)"/>
+      <rect width="2" height="4" fill="rgba(249,145,118,.45)"/>
+    </pattern>
+    <clipPath id="room-clip"><rect x="0" y="0" width="${ROOM_W}" height="${ROOM_H}"/></clipPath>
+  </defs>`;
+
+  // Rule 1: one continuous room; wall = top 4 tile rows, floor = rows below, 2px baseboard.
+  out += `<g clip-path="url(#room-clip)">`;
+  out += `<rect x="0" y="0" width="${ROOM_W}" height="${FLOOR_Y}" fill="url(#wp-dots)"/>`;
+  out += `<rect x="0" y="${FLOOR_Y}" width="${ROOM_W}" height="${ROOM_H - FLOOR_Y}" fill="url(#fl-check)"/>`;
+  // soft light from top-left across the wall, and a gentle floor falloff at the bottom
+  out += `<rect x="0" y="0" width="${ROOM_W}" height="3" fill="rgba(255,255,255,.45)"/>`;
+  out += `<rect x="0" y="0" width="3" height="${ROOM_H}" fill="rgba(255,255,255,.35)"/>`;
+  out += `<rect x="0" y="${FLOOR_Y - 2}" width="${ROOM_W}" height="2" fill="${wallDark}"/>`;
+
+  // 2. rugs (underlays)
+  for (const it of RUGS) {
+    const pc = PIECES[it.key];
+    out += placePiece(it.key, floorBox(pc, it.x, it.y));
+  }
+
+  // contact shadows under every floor piece except rugs (and under hero and pet)
+  const shadow = mix(FLOOR, INK, 0.16);
+  function contactShadow(x, w, bottom) {
+    return `<rect x="${x + 2}" y="${bottom - 2}" width="${w - 4}" height="2" fill="${shadow}"/>` +
+      `<rect x="${x + 1}" y="${bottom - 1}" width="${w - 2}" height="1" fill="${shadow}" opacity=".6"/>`;
+  }
+  for (const it of FLOOR_SOLIDS) {
+    const b = floorBox(PIECES[it.key], it.x, it.y);
+    out += contactShadow(b.x, b.w, b.bottom);
+  }
+  out += contactShadow(HERO.x + 8, HERO.w - 16, HERO.bottom);
+  out += contactShadow(PET.x + 2, PET.w - 4, PET.bottom);
+
+  // 3. wall items
+  for (const it of WALL_ITEMS) {
+    const pc = PIECES[it.key];
+    out += placePiece(it.key, wallBox(pc, it.x, it.y));
+  }
+
+  // 4. floor pieces + pet + hero sorted by footprint bottom, then x
+  const stage = FLOOR_SOLIDS.map((it) => {
+    const pc = PIECES[it.key];
+    return { kind: "piece", key: it.key, box: floorBox(pc, it.x, it.y) };
+  });
+  const heroG = grid(34, 42); drawHero(heroG);
+  const petG = grid(16, 18); drawPet(petG);
+  stage.push({ kind: "hero", box: { x: HERO.x, y: HERO.bottom - HERO.h, w: HERO.w, h: HERO.h, bottom: HERO.bottom } });
+  stage.push({ kind: "pet", box: { x: PET.x, y: PET.bottom - PET.h, w: PET.w, h: PET.h, bottom: PET.bottom } });
+  stage.sort((a, b) => (a.box.bottom - b.box.bottom) || (a.box.x - b.box.x));
+  for (const ent of stage) {
+    if (ent.kind === "piece") {
+      out += placePiece(ent.key, ent.box);
+    } else if (ent.kind === "hero") {
+      out += `<g class="hero" transform="translate(${ent.box.x} ${ent.box.y})">${renderCells(heroG, {})}</g>`;
+    } else {
+      out += `<g class="pet" transform="translate(${ent.box.x} ${ent.box.y})">${renderCells(petG, {})}</g>`;
+    }
+  }
+
+  // overlay (hidden by default)
+  out += `<g id="overlay" style="display:none">`;
+  for (let x = TILE; x < ROOM_W; x += TILE) out += `<line x1="${x}" y1="0" x2="${x}" y2="${ROOM_H}" stroke="rgba(35,33,54,.16)" stroke-width="0.5"/>`;
+  for (let y = TILE; y < ROOM_H; y += TILE) out += `<line x1="0" y1="${y}" x2="${ROOM_W}" y2="${y}" stroke="rgba(35,33,54,.16)" stroke-width="0.5"/>`;
+  out += `<rect x="0" y="${FLOOR_Y}" width="${ROOM_W}" height="0.6" fill="#00a6ff"/>`;
+  function overlayBox(b) {
+    if (!b.footprint) return "";
+    let s = `<rect x="${b.footprint.x + .3}" y="${b.footprint.y + .3}" width="${b.footprint.w - .6}" height="${b.footprint.h - .6}" fill="none" stroke="#00a6ff" stroke-width="0.8" stroke-dasharray="2 1.5"/>`;
+    if (b.overhang) s += `<rect x="${b.overhang.x + .3}" y="${b.overhang.y + .3}" width="${b.overhang.w - .6}" height="${b.overhang.h - .6}" fill="url(#hatch)" stroke="#f99176" stroke-width="0.5"/>`;
+    return s;
+  }
+  for (const it of WALL_ITEMS) out += overlayBox(wallBox(PIECES[it.key], it.x, it.y));
+  for (const it of RUGS) out += overlayBox(floorBox(PIECES[it.key], it.x, it.y));
+  for (const it of FLOOR_SOLIDS) out += overlayBox(floorBox(PIECES[it.key], it.x, it.y));
+  out += `</g>`;
+
+  // outer frame: the only hard border (drawn last, inside the clip)
+  out += `<rect x="0.5" y="0.5" width="${ROOM_W - 1}" height="${ROOM_H - 1}" fill="none" stroke="${INK}" stroke-width="2"/>`;
+  out += `</g>`;
+
+  svg.innerHTML = out;
+  document.getElementById("show-overlay").addEventListener("change", (e) => {
+    document.getElementById("overlay").style.display = e.target.checked ? "" : "none";
+  });
+})();
+</script>
+</body>
+</html>

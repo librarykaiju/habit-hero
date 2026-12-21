@@ -450,7 +450,7 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   display: grid;
   place-items: center;
 }
-.item-tile .icon svg { width: 80%; height: 80%; }
+.item-tile .icon svg { width: 80%; height: 80%; image-rendering: pixelated; }
 .item-tile .nm { font-weight: 700; line-height: 1.15; }
 .item-tile .rar { font-family: var(--display); font-size: .68rem; text-transform: uppercase; }
 .item-tile.equipped::after {
@@ -731,7 +731,7 @@ tr.put-away td:last-child { opacity: 1; }
   background: var(--paper);
 }
 .room-panel .room-scene { border: 0; border-bottom: var(--border); box-shadow: none; }
-.room-svg { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.room-svg { display: block; margin: 0 auto; image-rendering: pixelated; shape-rendering: crispEdges; }
 .room-item { cursor: pointer; }
 .room-item:hover { filter: brightness(1.05); }
 .room-item:focus-visible { outline: none; }
@@ -751,20 +751,8 @@ tr.put-away td:last-child { opacity: 1; }
 }
 .room-sel-bar .actions { display: flex; gap: .4rem; }
 .item-tile.selected { outline: 3px solid var(--ink); outline-offset: 2px; }
-.room-pet {
-  position: absolute;
-  left: 46%;
-  bottom: 9%;
-  width: 10%;
-  pointer-events: none;
-  animation: room-pet-wander 16s ease-in-out infinite alternate;
-}
-.room-pet svg.creature, .room-pet img { width: 100%; height: auto; display: block; }
-@keyframes room-pet-wander {
-  0% { transform: translateX(-34px); }
-  50% { transform: translateX(0); }
-  100% { transform: translateX(42px); }
-}
+.room-svg .room-pet { pointer-events: none; }
+.room-svg .room-pet svg.creature { width: 100%; height: 100%; display: block; }
 .furn-preview {
   display: flex;
   justify-content: center;
@@ -772,4 +760,4 @@ tr.put-away td:last-child { opacity: 1; }
   background: var(--paper);
   border: 2px solid var(--ink);
 }
-.furn-preview svg { width: 8rem; height: 8rem; }
+.furn-preview svg { width: 8rem; height: 8rem; max-width: 100%; image-rendering: pixelated; }

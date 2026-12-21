@@ -1,26 +1,43 @@
-"""Hero rooms: starter furniture, furniture shop, placement and room payload."""
+"""Hero rooms: starter furniture, furniture shop, placement and room payload.
+
+The room art rules are in docs/ROOM-ART-RULES.md. 1 tile = 16 x 16 art pixels,
+the room is 13 tiles wide with 4 wall rows + 6 floor rows, and each piece is
+drawn on a canvas sized to its footprint plus an overhang for tall floor pieces.
+"""
 
 import json
+import math
 
 import loot
 
-W = H = 24
-FURNITURE_SLOTS = ("bed", "desk", "rug", "window", "wall", "corner")
-# Free-placement grid: 13 columns across the room, 3 rows on the wall (above the
-# trophy shelf) and 7 rows on the floor. Each cell is 24x24 scene units.
+TILE = 16
 GRID_COLS = 13
-WALL_ROWS = 2
-FLOOR_ROWS = 7
-CELL = 24
-WALL_SLOTS = ("window", "wall")
-FOOTPRINTS = {
-    "bed": (3, 4),
-    "desk": (3, 3),
-    "rug": (4, 2),
-    "corner": (2, 2),
-    "window": (2, 2),
-    "wall": (2, 2),
+WALL_ROWS = 4
+FLOOR_ROWS = 6
+ROOM_W = GRID_COLS * TILE                 # 208 art px
+FLOOR_Y = WALL_ROWS * TILE                # 64 art px
+ROOM_H = (WALL_ROWS + FLOOR_ROWS) * TILE  # 160 art px
+OLD_W = OLD_H = 24                        # legacy 24 x 24 Workshop canvas
+
+# slot -> footprint (tiles), overhang (art px)
+FURNITURE_TYPES = {
+    "bed": {"label": "Bed", "fw": 3, "fh": 3, "overhang": 16},
+    "desk": {"label": "Desk", "fw": 3, "fh": 1, "overhang": 24},
+    "bookshelf": {"label": "Bookshelf or wardrobe", "fw": 2, "fh": 1, "overhang": 32},
+    "plant": {"label": "Plant or lamp", "fw": 1, "fh": 1, "overhang": 16},
+    "tree": {"label": "Small tree", "fw": 1, "fh": 1, "overhang": 32},
+    "rug": {"label": "Big rug", "fw": 4, "fh": 2, "overhang": 0},
+    "rug_small": {"label": "Small rug", "fw": 2, "fh": 1, "overhang": 0},
+    "window": {"label": "Window", "fw": 2, "fh": 2, "overhang": 0},
+    "picture": {"label": "Picture, clock or poster", "fw": 1, "fh": 1, "overhang": 0},
+    "banner": {"label": "Banner or shelf", "fw": 2, "fh": 1, "overhang": 0},
 }
+FURNITURE_SLOTS = tuple(FURNITURE_TYPES.keys())
+WALL_SLOTS = ("window", "picture", "banner")
+RUG_SLOTS = ("rug", "rug_small")
+FOOTPRINTS = {slot: (t["fw"], t["fh"]) for slot, t in FURNITURE_TYPES.items()}
+OVERHANGS = {slot: t["overhang"] for slot, t in FURNITURE_TYPES.items()}
+
 # Where furniture placed in the old fixed spots lands after migrating to free placement.
 LEGACY_SPOT_COORDS = {
     "wall3": (0, 0), "wall1": (2, 0), "window": (5, 0), "wall2": (8, 0), "wall4": (11, 0),
@@ -34,375 +51,537 @@ FURNITURE_DROP_CHANCE = 0.03
 HEX_COLOR = __import__("re").compile(r"^#[0-9a-fA-F]{6}$")
 
 
+def footprint(slot: str):
+    """Grid tiles (columns, rows) occupied by a furniture slot."""
+    return FOOTPRINTS.get(slot, (1, 1))
+
+
+def overhang(slot: str) -> int:
+    """Art pixels a floor piece's canvas rises above its footprint."""
+    return OVERHANGS.get(slot, 0)
+
+
+def canvas_size(slot: str):
+    fw, fh = footprint(slot)
+    return fw * TILE, fh * TILE + overhang(slot)
+
+
+def is_wall(slot: str) -> bool:
+    return slot in WALL_SLOTS
+
+
+def is_rug(slot: str) -> bool:
+    return slot in RUG_SLOTS
+
+
+def zone_rows(slot: str) -> int:
+    return WALL_ROWS if is_wall(slot) else FLOOR_ROWS
+
+
 # ---------------------------------------------------------------------------
-# 24x24 furniture art helpers
+# 16px-tile furniture art helpers
 # ---------------------------------------------------------------------------
 
 
-def _put(c, x, y, p):
-    if 0 <= x < W and 0 <= y < H:
-        c[(x, y)] = p
+class _Art:
+    """A small pixel canvas using the six furniture paints: m l d a k w."""
+
+    def __init__(self, w, h):
+        self.w = w
+        self.h = h
+        self.cells = {}
+
+    def put(self, x, y, p):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.cells[(x, y)] = p
+
+    def get(self, x, y):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            return self.cells.get((x, y))
+        return None
+
+    def rect(self, x0, y0, x1, y1, p):
+        xa, xb = sorted((x0, x1))
+        ya, yb = sorted((y0, y1))
+        for y in range(ya, yb + 1):
+            for x in range(xa, xb + 1):
+                self.put(x, y, p)
+
+    def ellipse(self, cx, cy, rx, ry, p):
+        for y in range(self.h):
+            for x in range(self.w):
+                if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1:
+                    self.put(x, y, p)
+
+    def star(self, cx, cy, p, s=2):
+        for d in range(-s, s + 1):
+            self.put(cx + d, cy, p)
+            self.put(cx, cy + d, p)
+        if s >= 2:
+            for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                self.put(cx + dx, cy + dy, p)
+
+    def cells_list(self):
+        return [[x, y, p] for (x, y), p in sorted(self.cells.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
 
 
-def _rect(c, x0, y0, x1, y1, p):
-    for y in range(y0, y1 + 1):
-        for x in range(x0, x1 + 1):
-            _put(c, x, y, p)
+def _span_set(spans):
+    return {(x, y) for y, x0, x1 in spans for x in range(x0, x1 + 1)}
 
 
-def _both(c, x0, y0, x1, y1, p):
-    _rect(c, x0, y0, x1, y1, p)
-    _rect(c, W - 1 - x1, y0, W - 1 - x0, y1, p)
+def _paint_shape(art, inside, fill, light, outline, shade=None):
+    for x, y in inside:
+        edge = any((x + dx, y + dy) not in inside for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        art.put(x, y, outline if edge else fill)
+    if light:
+        for x, y in inside:
+            if art.get(x, y) != fill:
+                continue
+            if (x, y - 1) not in inside or (x - 1, y) not in inside:
+                art.put(x, y, light)
+    if shade:
+        for x, y in inside:
+            if art.get(x, y) != fill:
+                continue
+            if (x, y + 1) not in inside or (x + 1, y) not in inside:
+                art.put(x, y, shade)
 
 
-def _ellipse(c, cx, cy, rx, ry, p):
-    for y in range(int(cy - ry) - 1, int(cy + ry) + 2):
-        for x in range(int(cx - rx) - 1, int(cx + rx) + 2):
-            if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1:
-                _put(c, x, y, p)
+def _blob(art, shapes, fill, light, outline):
+    inside = set()
+    for y in range(art.h):
+        for x in range(art.w):
+            for cx, cy, rx, ry in shapes:
+                if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1:
+                    inside.add((x, y))
+                    break
+    _paint_shape(art, inside, fill, light, outline)
 
 
-def _paint(c, pts, p):
-    for x, y in pts:
-        if (x, y) in c:
-            c[(x, y)] = p
-
-
-def _poly(c, pts, p):
-    """Fill a polygon on the 24x24 grid (pixel centers inside the edges)."""
-    n = len(pts)
-    for y in range(H):
-        for x in range(W):
-            px, py = x + 0.5, y + 0.5
-            inside = False
-            j = n - 1
-            for i in range(n):
-                xi, yi = pts[i]
-                xj, yj = pts[j]
-                if (yi > py) != (yj > py) and px < (xj - xi) * (py - yi) / (yj - yi) + xi:
-                    inside = not inside
-                j = i
-            if inside:
-                _put(c, x, y, p)
-
-
-def _cells(c):
-    return [[x, y, p] for (x, y), p in sorted(c.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
-
-
-def _star(c, cx, cy, p, s=2):
-    for d in range(-s, s + 1):
-        _put(c, cx + d, cy, p)
-        _put(c, cx, cy + d, p)
-    for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-        _put(c, cx + dx, cy + dy, p)
-
-
-def _bed_cells(color, accent, starry=False):
-    """Classic wooden-frame bed: headboard flush at the wall, pillow, blanket, footboard."""
-    c = {}
-    # headboard against the wall (starts at row 0 so the bed sits flush)
-    _rect(c, 3, 0, 20, 2, "a")
-    # wooden side rails
-    _rect(c, 3, 3, 4, 19, "a")
-    _rect(c, 19, 3, 20, 19, "a")
-    # sheet / mattress
-    _rect(c, 5, 3, 18, 19, "w")
-    # one wide pillow with a soft shadow
-    _rect(c, 6, 4, 17, 8, "w")
-    _paint(c, [(6, 8), (7, 8), (8, 8), (9, 8), (10, 8), (11, 8), (12, 8), (13, 8), (14, 8),
-               (15, 8), (16, 8), (17, 8)], "l")
-    # turned-back sheet
-    _rect(c, 5, 9, 18, 10, "w")
-    _paint(c, [(5, 9), (6, 9), (7, 9), (8, 9), (9, 9), (10, 9), (11, 9), (12, 9), (13, 9),
-               (14, 9), (15, 9), (16, 9), (17, 9), (18, 9)], "l")
-    # blanket with folded top edge
-    _rect(c, 5, 11, 18, 18, "m")
-    _paint(c, [(6, 11), (7, 11), (8, 11), (9, 11), (10, 11), (11, 11), (12, 11), (13, 11),
-               (14, 11), (15, 11), (16, 11), (17, 11)], "l")
-    _paint(c, [(5, 11), (5, 12), (5, 13), (5, 14), (5, 15), (5, 16), (5, 17), (5, 18),
-               (18, 11), (18, 12), (18, 13), (18, 14), (18, 15), (18, 16), (18, 17), (18, 18),
-               (6, 18), (7, 18), (8, 18), (9, 18), (10, 18), (11, 18), (12, 18), (13, 18),
-               (14, 18), (15, 18), (16, 18), (17, 18)], "d")
+def _draw_bed(art, starry=False):
+    # 48 x 64: 3 tiles wide, 3 deep, 16 px of headboard rising into the wall.
+    for x0 in (1, 43):
+        art.rect(x0, 0, x0 + 3, 63, 'd')
+        art.rect(x0 + 1, 1, x0 + 2, 62, 'a')
+        art.put(x0 + 1, 1, 'w')
+    art.rect(5, 2, 42, 20, 'd')
+    art.rect(6, 3, 41, 19, 'a')
+    art.rect(6, 3, 41, 4, 'w')
+    art.rect(6, 5, 6, 19, 'w')
+    for x in (14, 24, 34):
+        art.rect(x, 7, x, 17, 'd')
+    art.rect(5, 20, 42, 22, 'w')
+    for x0 in (8, 25):
+        art.rect(x0, 15, x0 + 14, 24, 'd')
+        art.rect(x0 + 1, 16, x0 + 13, 23, 'w')
+        art.rect(x0 + 1, 23, x0 + 13, 23, 'l')
+        art.put(x0 + 4, 19, 'l')
+        art.put(x0 + 5, 19, 'l')
+    art.rect(5, 25, 42, 30, 'w')
+    art.rect(5, 29, 42, 30, 'l')
+    art.rect(5, 31, 42, 53, 'd')
+    art.rect(6, 31, 41, 52, 'm')
+    art.rect(6, 31, 41, 32, 'l')
+    art.rect(6, 33, 6, 51, 'l')
+    art.rect(41, 33, 41, 52, 'd')
     if starry:
-        for (x, y) in [(8, 12), (14, 12), (11, 14), (16, 15), (7, 15), (12, 16)]:
-            if (x, y) in c:
-                c[(x, y)] = "a"
-        _put(c, 11, 12, "w")
-        _put(c, 8, 15, "w")
+        for x, y in ((13, 37), (24, 42), (34, 38), (17, 48), (31, 49)):
+            art.put(x, y, 'w')
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                art.put(x + dx, y + dy, 'a')
     else:
-        _paint(c, [(8, 12), (8, 13), (8, 14), (8, 15), (8, 16),
-                   (15, 12), (15, 13), (15, 14), (15, 15), (15, 16)], "d")
-    # footboard and legs
-    _rect(c, 3, 19, 20, 21, "a")
-    _rect(c, 3, 21, 4, 23, "a")
-    _rect(c, 19, 21, 20, 23, "a")
-    return _cells(c)
+        art.rect(6, 41, 41, 42, 'l')
+        for x in range(9, 40, 6):
+            art.put(x, 36, 'l')
+            art.put(x + 3, 47, 'l')
+    art.rect(1, 53, 46, 63, 'd')
+    art.rect(2, 54, 45, 61, 'a')
+    art.rect(2, 54, 45, 54, 'w')
+    art.rect(8, 56, 39, 59, 'd')
+    art.rect(9, 57, 38, 58, 'a')
 
 
-def _rug_cells(color, accent, star=False):
-    """Flat decorative rug lying on the plank floor."""
-    c = {}
-    if star:
-        # woven border
-        _rect(c, 1, 2, 22, 21, "d")
-        _rect(c, 2, 3, 21, 20, "a")
-        _rect(c, 3, 4, 20, 19, "m")
-        # inner border frame
-        for x in range(5, 19):
-            _put(c, x, 6, "a")
-            _put(c, x, 17, "a")
-        for y in range(6, 18):
-            _put(c, 5, y, "a")
-            _put(c, 18, y, "a")
-        # woven lattice dots
-        for (x, y) in ((8, 8), (12, 8), (16, 8), (8, 15), (16, 15)):
-            _put(c, x, y, "l")
-        # central star motif
-        _star(c, 12, 12, "a", 3)
-        _star(c, 12, 12, "m", 1)
-        # fringe along the short edges
-        for x in range(2, 22, 3):
-            _put(c, x, 1, "w")
-            _put(c, x, 22, "w")
+def _draw_bookshelf(art):
+    art.rect(2, 2, 29, 46, 'd')
+    art.rect(3, 3, 28, 45, 'm')
+    art.rect(3, 6, 3, 44, 'l')
+    art.rect(0, 1, 31, 6, 'd')
+    art.rect(1, 2, 30, 4, 'm')
+    art.rect(2, 2, 29, 2, 'l')
+    art.rect(1, 4, 30, 4, 'd')
+    art.rect(2, 45, 5, 47, 'd')
+    art.rect(3, 45, 4, 46, 'm')
+    art.rect(26, 45, 29, 47, 'd')
+    art.rect(27, 45, 28, 46, 'm')
+    art.rect(5, 7, 26, 16, 'd')
+    art.rect(5, 19, 26, 28, 'd')
+    art.rect(5, 31, 26, 42, 'd')
+    for sy in (17, 29, 42):
+        art.rect(4, sy, 27, sy + 1, 'm')
+        art.rect(4, sy, 27, sy, 'l')
+        art.rect(4, sy + 1, 27, sy + 1, 'd')
+
+    def books(x0, x1, base_y, heights, colors):
+        x = x0
+        i = 0
+        while x + 1 <= x1:
+            h = heights[i % len(heights)]
+            c = colors[i % len(colors)]
+            art.rect(x, base_y - h + 1, x + 1, base_y, c)
+            art.put(x, base_y - h + 1, 'l')
+            art.put(x + 1, base_y, 'd')
+            if h >= 8:
+                art.put(x, base_y - h // 2, 'w')
+            x += 3
+            i += 1
+    books(6, 25, 16, [8, 6, 9, 7, 8, 6, 9], ['a', 'w', 'l', 'a', 'w', 'a', 'l'])
+    books(6, 19, 28, [7, 9, 6, 8, 7, 9], ['w', 'a', 'l', 'w', 'a', 'w'])
+    art.rect(21, 24, 26, 25, 'a')
+    art.rect(21, 22, 26, 23, 'w')
+    art.rect(22, 20, 25, 21, 'l')
+    art.rect(21, 25, 26, 25, 'd')
+    art.rect(21, 23, 26, 23, 'd')
+    art.rect(22, 21, 25, 21, 'd')
+    books(6, 25, 41, [8, 9, 7, 8, 6, 9, 7], ['a', 'l', 'w', 'a', 'w', 'l', 'a'])
+    art.rect(3, 43, 28, 44, 'm')
+    art.rect(3, 43, 28, 43, 'l')
+
+
+def _draw_desk(art):
+    art.rect(2, 5, 45, 13, 'd')
+    art.rect(3, 6, 44, 12, 'm')
+    art.rect(4, 6, 43, 8, 'l')
+    art.rect(4, 9, 43, 11, 'm')
+    art.rect(4, 12, 43, 12, 'd')
+    art.rect(6, 2, 17, 7, 'd')
+    art.rect(7, 3, 16, 6, 'a')
+    art.rect(7, 6, 16, 6, 'w')
+    art.rect(9, 3, 14, 3, 'l')
+    art.rect(30, 3, 41, 8, 'd')
+    art.rect(31, 4, 40, 7, 'w')
+    art.rect(32, 5, 37, 5, 'l')
+    art.rect(32, 6, 36, 6, 'l')
+    art.put(39, 5, 'a')
+    art.put(39, 6, 'd')
+    art.put(38, 6, 'a')
+    art.rect(4, 13, 43, 26, 'd')
+    art.rect(5, 14, 42, 25, 'm')
+    art.rect(5, 14, 42, 14, 'd')
+    art.rect(5, 15, 5, 25, 'l')
+    art.rect(42, 15, 42, 25, 'd')
+    for x0, x1, kx in ((8, 21, 14), (26, 39, 32)):
+        art.rect(x0, 16, x1, 24, 'd')
+        art.rect(x0 + 1, 17, x1 - 1, 23, 'm')
+        art.rect(x0 + 1, 17, x1 - 1, 17, 'l')
+        art.rect(x0 + 1, 17, x0 + 1, 23, 'l')
+        art.rect(x1 - 1, 18, x1 - 1, 23, 'd')
+        art.rect(x0 + 1, 23, x1 - 1, 23, 'd')
+        art.rect(kx, 19, kx + 1, 20, 'a')
+        art.put(kx, 19, 'w')
+    for x0 in (6, 37):
+        art.rect(x0 - 1, 26, x0 + 4, 39, 'd')
+        art.rect(x0, 27, x0 + 3, 38, 'm')
+        art.rect(x0, 27, x0, 37, 'l')
+        art.rect(x0 + 3, 28, x0 + 3, 38, 'd')
+        art.rect(x0 - 1, 39, x0 + 4, 39, 'd')
+
+
+def _draw_window(art, night=False):
+    art.rect(2, 2, 29, 29, 'd')
+    art.rect(3, 3, 28, 28, 'm')
+    art.rect(3, 3, 28, 3, 'l')
+    art.rect(3, 3, 3, 28, 'l')
+    art.rect(28, 4, 28, 28, 'd')
+    art.rect(6, 6, 25, 25, 'd')
+    art.rect(7, 7, 24, 24, 'd' if night else 'a')
+    if night:
+        for x, y in ((9, 10), (12, 8), (22, 10), (9, 19), (13, 22), (22, 21), (18, 18), (11, 15)):
+            art.put(x, y, 'w')
+        art.ellipse(18.5, 12.5, 3.6, 3.6, 'a')
+        art.ellipse(20.1, 11.4, 3.0, 3.0, 'd')
+        art.put(16, 11, 'w')
+        art.put(16, 13, 'w')
     else:
-        _ellipse(c, 12, 12, 10.8, 8.8, "d")
-        _ellipse(c, 12, 12, 9.8, 7.8, "m")
-        _ellipse(c, 12, 12, 7.0, 5.4, "a")
-        _ellipse(c, 12, 12, 5.4, 4.2, "m")
-        _ellipse(c, 12, 12, 2.6, 2.0, "a")
-        _paint(c, [(7, 8), (8, 7), (9, 6), (6, 9)], "l")
-        _paint(c, [(16, 16), (17, 15), (18, 14), (18, 15)], "d")
-        # woven dashes in the outer ring
-        for (x, y) in ((6, 11), (7, 9), (9, 7), (12, 5), (15, 7), (17, 10), (17, 14), (15, 16),
-                       (12, 18), (9, 17), (6, 15)):
-            _put(c, x, y, "d")
-    return _cells(c)
+        art.ellipse(20.5, 10.5, 2.4, 2.4, 'w')
+        for cx, cy, rx, ry in ((10.5, 12.5, 2.6, 1.4), (12.5, 12.0, 2.0, 1.5),
+                               (19.0, 20.0, 2.8, 1.4), (21.0, 19.4, 2.0, 1.4)):
+            art.ellipse(cx, cy, rx, ry, 'w')
+        art.rect(9, 13, 13, 13, 'l')
+        art.rect(18, 21, 22, 21, 'l')
+    art.rect(15, 7, 16, 24, 'm')
+    art.rect(7, 15, 24, 16, 'm')
+    art.rect(15, 7, 15, 24, 'l')
+    art.rect(7, 15, 24, 15, 'l')
+    art.rect(1, 26, 30, 29, 'd')
+    art.rect(2, 27, 29, 28, 'm')
+    art.rect(2, 27, 29, 27, 'l')
 
 
-def _desk_cells():
-    """Classic wooden writing desk: desktop flush at the wall, two drawers, legs."""
-    c = {}
-    # desktop slab (rows 0..3 so the desk sits flush over the wall seam)
-    _rect(c, 1, 0, 22, 3, "m")
-    _paint(c, [(2, 0), (3, 0), (4, 0), (5, 0), (6, 0), (7, 0), (8, 0), (9, 0), (10, 0), (11, 0),
-               (12, 0), (13, 0), (14, 0), (15, 0), (16, 0), (17, 0), (18, 0), (19, 0), (20, 0),
-               (21, 0)], "l")
-    _paint(c, [(1, 3), (2, 3), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3),
-               (11, 3), (12, 3), (13, 3), (14, 3), (15, 3), (16, 3), (17, 3), (18, 3), (19, 3),
-               (20, 3), (21, 3), (22, 3)], "d")
-    # book and paper resting on the desktop
-    _rect(c, 5, 0, 9, 2, "a")
-    _paint(c, [(8, 0), (8, 1), (8, 2)], "w")
-    _rect(c, 14, 0, 18, 2, "w")
-    _paint(c, [(14, 2), (15, 2), (17, 2)], "l")
-    # apron with two drawers
-    _rect(c, 3, 4, 20, 12, "m")
-    _paint(c, [(3, 4), (4, 4), (5, 4), (6, 4), (7, 4), (8, 4), (9, 4), (10, 4), (11, 4),
-               (12, 4), (13, 4), (14, 4), (15, 4), (16, 4), (17, 4), (18, 4), (19, 4),
-               (20, 4)], "d")
-    # inset drawer fronts
-    _paint(c, [(4, 6), (5, 6), (6, 6), (7, 6), (8, 6), (9, 6), (10, 6), (11, 6),
-               (12, 6), (13, 6), (14, 6), (15, 6), (16, 6), (17, 6), (18, 6), (19, 6),
-               (4, 11), (5, 11), (6, 11), (7, 11), (8, 11), (9, 11), (10, 11), (11, 11),
-               (12, 11), (13, 11), (14, 11), (15, 11), (16, 11), (17, 11), (18, 11), (19, 11)], "d")
-    for y in range(6, 12):
-        _put(c, 4, y, "d"); _put(c, 11, y, "d")
-        _put(c, 12, y, "d"); _put(c, 19, y, "d")
-    _paint(c, [(7, 8), (8, 8), (7, 9), (8, 9), (15, 8), (16, 8), (15, 9), (16, 9)], "a")
-    # legs
-    _rect(c, 3, 13, 4, 21, "m")
-    _rect(c, 19, 13, 20, 21, "m")
-    _paint(c, [(3, 21), (4, 21), (19, 21), (20, 21)], "d")
-    return _cells(c)
-
-def _window_cells():
-    c = {}
-    _rect(c, 3, 2, 20, 21, "m")
-    _paint(c, [(3, 2), (4, 2), (5, 2), (6, 2), (7, 2), (8, 2), (3, 3), (3, 4), (3, 5)], "l")
-    _paint(c, [(20, 21), (19, 21), (18, 21), (17, 21), (20, 20), (20, 19)], "d")
-    _rect(c, 5, 4, 18, 19, "a")
-    _rect(c, 11, 4, 12, 19, "m")
-    _rect(c, 5, 11, 18, 12, "m")
-    _rect(c, 6, 6, 8, 6, "w")
-    _rect(c, 7, 5, 8, 5, "w")
-    _rect(c, 14, 15, 16, 15, "w")
-    _rect(c, 15, 14, 16, 14, "w")
-    _rect(c, 1, 22, 22, 22, "m")
-    _paint(c, [(1, 22), (2, 22), (3, 22)], "l")
-    _paint(c, [(20, 22), (21, 22), (22, 22)], "d")
-    return _cells(c)
+def _draw_picture(art):
+    art.rect(1, 1, 14, 14, 'd')
+    art.rect(2, 2, 13, 13, 'm')
+    art.rect(2, 2, 13, 2, 'l')
+    art.rect(2, 2, 2, 13, 'l')
+    art.rect(13, 6, 13, 13, 'd')
+    art.rect(6, 13, 13, 13, 'd')
+    art.rect(4, 4, 11, 11, 'd')
+    art.rect(5, 5, 10, 10, 'w')
+    art.rect(8, 5, 9, 6, 'a')
+    art.rect(5, 10, 10, 10, 'm')
+    art.rect(5, 9, 7, 9, 'm')
+    art.put(6, 8, 'l')
+    art.put(7, 8, 'l')
+    art.put(9, 8, 'd')
+    art.put(10, 9, 'd')
+    art.put(7, 0, 'd')
+    art.put(8, 0, 'd')
 
 
-def _moon_window_cells():
-    c = {}
-    _rect(c, 3, 2, 20, 21, "m")
-    _paint(c, [(3, 2), (4, 2), (5, 2), (6, 2), (7, 2), (8, 2), (3, 3), (3, 4), (3, 5)], "l")
-    _paint(c, [(20, 21), (19, 21), (18, 21), (17, 21), (20, 20), (20, 19)], "d")
-    _rect(c, 5, 4, 18, 19, "l")
-    _rect(c, 11, 4, 12, 19, "m")
-    _rect(c, 5, 11, 18, 12, "m")
-    _ellipse(c, 15.0, 9.0, 2.4, 2.4, "a")
-    _ellipse(c, 16.0, 8.4, 1.8, 1.8, "l")
-    for x, y in ((7, 6), (8, 14), (6, 16), (16, 15), (17, 5)):
-        _put(c, x, y, "w")
-    _rect(c, 1, 22, 22, 22, "m")
-    _paint(c, [(1, 22), (2, 22), (3, 22)], "l")
-    _paint(c, [(20, 22), (21, 22), (22, 22)], "d")
-    return _cells(c)
+def _draw_clock(art):
+    art.ellipse(8, 8, 6.8, 6.8, 'd')
+    art.ellipse(8, 8, 5.9, 5.9, 'm')
+    art.put(4, 4, 'l')
+    art.put(5, 3, 'l')
+    art.put(3, 5, 'l')
+    art.put(10, 12, 'd')
+    art.put(12, 10, 'd')
+    art.ellipse(8, 8, 4.7, 4.7, 'a')
+    art.rect(8, 4, 8, 8, 'd')
+    art.rect(8, 8, 10, 8, 'd')
+    art.put(8, 8, 'm')
+    art.put(8, 4, 'd')
+    art.put(5, 8, 'd')
+    art.put(11, 8, 'd')
+    art.put(8, 11, 'd')
 
 
-def _framed_picture_cells():
-    c = {}
-    _rect(c, 3, 2, 20, 21, "m")
-    _paint(c, [(3, 2), (4, 2), (5, 2), (6, 2), (3, 3), (3, 4)], "l")
-    _paint(c, [(20, 21), (19, 21), (18, 21), (20, 20), (20, 19)], "d")
-    _rect(c, 5, 4, 18, 19, "w")
-    _rect(c, 14, 6, 16, 8, "a")
-    _rect(c, 5, 15, 18, 19, "a")
-    _paint(c, [(5, 15), (6, 15), (7, 14), (8, 14), (9, 15), (10, 15), (11, 15), (15, 14),
-               (16, 14), (17, 15), (18, 15)], "m")
-    _paint(c, [(6, 16), (7, 16), (8, 16), (9, 16), (10, 16)], "l")
-    return _cells(c)
+def _draw_poster(art):
+    art.rect(2, 0, 13, 15, 'd')
+    art.rect(3, 1, 12, 14, 'm')
+    art.rect(3, 1, 12, 1, 'l')
+    art.rect(3, 14, 12, 14, 'd')
+    art.star(8, 7, 'a', 3)
+    art.rect(7, 7, 8, 7, 'w')
+    art.rect(8, 6, 8, 8, 'w')
+    art.put(4, 3, 'w')
+    art.put(11, 11, 'w')
+    art.put(10, 2, 'l')
+    art.rect(5, 12, 10, 12, 'l')
 
 
-def _banner_cells():
-    c = {}
-    _rect(c, 1, 3, 22, 3, "d")
-    for x0, p in ((0, "m"), (5, "a"), (10, "m"), (15, "a"), (20, "m")):
-        _rect(c, x0, 4, x0 + 3, 10, p)
-        _rect(c, x0 + 1, 11, x0 + 2, 12, p)
-        if p == "m":
-            _paint(c, [(x0, 4), (x0 + 1, 4)], "l")
-            _paint(c, [(x0 + 3, 9), (x0 + 3, 10)], "d")
-    return _cells(c)
+def _draw_mirror(art):
+    art.ellipse(8, 8, 6.8, 6.8, 'd')
+    art.ellipse(8, 8, 5.8, 5.8, 'm')
+    art.put(4, 4, 'l')
+    art.put(5, 3, 'l')
+    art.put(3, 5, 'l')
+    art.put(11, 12, 'd')
+    art.put(12, 11, 'd')
+    art.ellipse(8, 8, 4.5, 4.5, 'a')
+    art.put(5, 7, 'w')
+    art.put(6, 6, 'w')
+    art.put(7, 5, 'w')
+    art.put(9, 10, 'l')
+    art.put(10, 9, 'l')
 
 
-def _clock_cells():
-    c = {}
-    _ellipse(c, 12, 11, 9, 9, "m")
-    _paint(c, [(5, 5), (6, 4), (7, 3), (8, 3), (9, 3)], "l")
-    _paint(c, [(17, 17), (18, 16), (19, 15), (18, 18), (17, 19), (16, 19)], "d")
-    _ellipse(c, 12, 11, 7, 7, "a")
-    _rect(c, 12, 6, 12, 11, "d")
-    _rect(c, 12, 11, 16, 11, "d")
-    _put(c, 12, 11, "m")
-    for x, y in ((12, 5), (12, 17), (6, 11), (18, 11)):
-        _put(c, x, y, "d")
-    return _cells(c)
+def _draw_banner(art):
+    art.rect(1, 2, 30, 2, 'd')
+    widths = [5, 5, 4, 4, 3, 3, 2, 2, 1, 1]
+    for i in range(5):
+        base = 1 + i * 6
+        color = 'a' if i % 2 else 'm'
+        for r, w in enumerate(widths):
+            sx = base + (5 - w) // 2
+            y = 3 + r
+            for k in range(w):
+                c = color
+                if w > 1 and k == 0:
+                    c = 'w' if color == 'a' else 'l'
+                elif w > 1 and k == w - 1:
+                    c = 'd'
+                art.put(sx + k, y, c)
+        art.put(base + 2, 2, 'w')
 
 
-def _star_poster_cells():
-    c = {}
-    _rect(c, 4, 2, 19, 21, "m")
-    _paint(c, [(4, 2), (5, 2), (6, 2), (4, 3), (4, 4)], "l")
-    _paint(c, [(19, 21), (18, 21), (17, 21), (19, 20), (19, 19)], "d")
-    _rect(c, 6, 4, 17, 19, "l")
-    _star(c, 12, 11, "a", 4)
-    _paint(c, [(8, 6), (9, 6), (8, 7), (15, 15), (16, 15)], "w")
-    _rect(c, 8, 17, 15, 17, "m")
-    return _cells(c)
+def _draw_trophy_shelf(art):
+    art.rect(1, 10, 30, 13, 'd')
+    art.rect(2, 10, 29, 12, 'm')
+    art.rect(2, 10, 29, 10, 'l')
+    art.rect(4, 13, 6, 15, 'd')
+    art.put(5, 13, 'm')
+    art.put(5, 14, 'm')
+    art.rect(25, 13, 27, 15, 'd')
+    art.put(26, 13, 'm')
+    art.put(26, 14, 'm')
+
+    def cup(x, top):
+        art.rect(x, top, x + 5, top + 4, 'd')
+        art.rect(x + 1, top + 1, x + 4, top + 3, 'a')
+        art.put(x + 1, top + 1, 'w')
+        art.put(x + 2, top + 1, 'w')
+        art.put(x - 1, top + 1, 'a')
+        art.put(x + 6, top + 1, 'a')
+        art.rect(x + 2, top + 5, x + 3, 7, 'a')
+        art.rect(x, 8, x + 5, 9, 'd')
+        art.rect(x + 1, 8, x + 4, 8, 'a')
+    cup(5, 3)
+    cup(13, 1)
+    cup(21, 3)
 
 
-def _mirror_cells():
-    c = {}
-    _ellipse(c, 12, 11, 8, 9, "m")
-    _ellipse(c, 12, 11, 6, 7, "a")
-    _paint(c, [(7, 6), (8, 5), (9, 5), (7, 7)], "w")
-    _paint(c, [(9, 13), (8, 12), (10, 5)], "l")
-    _paint(c, [(16, 16), (17, 15), (18, 13)], "d")
-    _rect(c, 11, 20, 12, 22, "m")
-    _put(c, 12, 22, "d")
-    return _cells(c)
+def _draw_plant(art):
+    body = _span_set([[20, 4, 11], [21, 4, 11], [22, 4, 11], [23, 4, 11], [24, 4, 11], [25, 4, 11],
+                      [26, 5, 10], [27, 5, 10], [28, 5, 10], [29, 5, 10], [30, 6, 9], [31, 6, 9]])
+    _paint_shape(art, body, 'a', 'w', 'd', 'd')
+    for x, y in ((6, 21), (6, 22), (6, 23), (7, 27), (7, 28)):
+        art.put(x, y, 'w')
+    art.rect(2, 17, 13, 20, 'd')
+    art.rect(3, 18, 12, 19, 'a')
+    art.rect(4, 18, 6, 18, 'w')
+    art.rect(11, 19, 12, 19, 'd')
+    art.rect(7, 12, 8, 17, 'd')
+    art.rect(7, 13, 7, 16, 'l')
+    _blob(art, [[8, 7, 5.2, 4.6], [4, 10, 3.0, 2.6], [12, 10, 3.0, 2.6],
+                [5.2, 13, 2.6, 2.2], [10.8, 13, 2.6, 2.2]], 'm', 'l', 'd')
+    for x, y in ((7, 5), (9, 8), (5, 10), (11, 11), (8, 12)):
+        art.put(x, y, 'd')
+    art.put(6, 4, 'w')
+    art.put(7, 4, 'w')
+    art.put(10, 9, 'l')
+    art.put(3, 9, 'l')
 
 
-def _potted_plant_cells():
-    """Leafy potted plant in a terracotta pot."""
-    c = {}
-    # pot with a rim and tapered base
-    _rect(c, 6, 14, 17, 15, "a")
-    _paint(c, [(7, 14), (8, 14), (9, 14)], "w")
-    _rect(c, 7, 16, 16, 20, "a")
-    _rect(c, 8, 21, 15, 22, "a")
-    _paint(c, [(8, 15), (7, 16), (7, 17), (8, 22)], "a")
-    # stem
-    _rect(c, 11, 11, 12, 14, "d")
-    # leafy canopy
-    _ellipse(c, 12, 7, 6.2, 4.6, "m")
-    _ellipse(c, 7, 9, 3.0, 2.6, "m")
-    _ellipse(c, 17, 9, 3.0, 2.6, "m")
-    _ellipse(c, 10, 10, 3.0, 2.4, "m")
-    _ellipse(c, 14, 10, 3.0, 2.4, "m")
-    _ellipse(c, 9, 5, 2.4, 1.8, "l")
-    _paint(c, [(8, 3), (9, 3), (10, 3), (7, 5), (8, 4), (11, 2), (12, 2)], "l")
-    _paint(c, [(15, 6), (16, 8), (17, 9), (18, 9), (18, 10), (15, 11), (14, 12), (11, 12),
-               (13, 11), (19, 10)], "d")
-    return _cells(c)
+def _draw_lamp(art):
+    art.ellipse(8, 29.4, 4.9, 2.3, 'd')
+    art.ellipse(8, 29.4, 4.2, 1.7, 'a')
+    art.put(6, 29, 'w')
+    art.put(7, 29, 'w')
+    art.put(9, 30, 'd')
+    art.rect(7, 15, 8, 29, 'd')
+    art.rect(7, 15, 7, 28, 'a')
+    art.put(7, 17, 'w')
+    art.put(7, 21, 'w')
+    shade = _span_set([[1, 5, 10], [2, 4, 11], [3, 4, 11], [4, 3, 12], [5, 3, 12], [6, 3, 12],
+                       [7, 2, 13], [8, 2, 13], [9, 2, 13], [10, 1, 14], [11, 1, 14], [12, 1, 14],
+                       [13, 1, 14], [14, 1, 14]])
+    _paint_shape(art, shade, 'm', 'l', 'd', 'd')
+    for x in range(2, 14):
+        if (x, 13) in shade:
+            art.put(x, 13, 'l')
+    for x, y in ((5, 3), (4, 5), (3, 8), (2, 11)):
+        art.put(x, y, 'w')
 
 
-def _floor_lamp_cells():
-    """3/4 floor lamp with a tall shade and stand."""
-    c = {}
-    _ellipse(c, 12, 21, 5, 2, "a")
-    _rect(c, 11, 10, 12, 20, "a")
-    _rect(c, 10, 3, 13, 3, "m")
-    _rect(c, 9, 4, 14, 4, "m")
-    _rect(c, 8, 5, 15, 6, "m")
-    _rect(c, 7, 7, 16, 9, "m")
-    _paint(c, [(10, 3), (9, 4), (8, 5), (7, 7), (7, 8), (8, 6)], "l")
-    _paint(c, [(15, 6), (16, 7), (16, 8), (16, 9), (15, 9), (14, 9)], "d")
-    _rect(c, 8, 10, 15, 10, "a")
-    return _cells(c)
+def _draw_tree(art):
+    body = _span_set([[39, 4, 11], [40, 4, 11], [41, 4, 11], [42, 4, 11], [43, 5, 10],
+                      [44, 5, 10], [45, 5, 10], [46, 5, 10], [47, 5, 10]])
+    _paint_shape(art, body, 'a', 'w', 'd', 'd')
+    for x, y in ((6, 40), (6, 41), (7, 44)):
+        art.put(x, y, 'w')
+    art.rect(2, 35, 13, 38, 'd')
+    art.rect(3, 36, 12, 37, 'a')
+    art.rect(4, 36, 6, 36, 'w')
+    art.rect(11, 37, 12, 37, 'd')
+    art.rect(6, 23, 9, 36, 'd')
+    art.rect(7, 24, 8, 35, 'a')
+    art.put(7, 26, 'w')
+    art.put(7, 29, 'w')
+    art.put(8, 32, 'd')
+    _blob(art, [[8, 11, 6.4, 8.2], [8, 4.6, 4.2, 3.2], [3.3, 14, 3.1, 3.6], [12.7, 14, 3.1, 3.6],
+                [8, 21, 5.0, 4.4], [4.5, 20, 2.4, 2.3], [11.5, 20, 2.4, 2.3]], 'm', 'l', 'd')
+    for x, y in ((7, 9), (10, 12), (5, 14), (11, 17), (8, 20), (6, 6)):
+        art.put(x, y, 'd')
+    art.put(6, 3, 'w')
+    art.put(7, 3, 'w')
+    art.put(4, 12, 'l')
+    art.put(10, 5, 'l')
 
 
-def _small_tree_cells():
-    """3/4 small tree in a pot."""
-    c = {}
-    _rect(c, 8, 18, 15, 21, "a")
-    _paint(c, [(8, 18), (9, 18)], "w")
-    _paint(c, [(14, 21), (15, 19)], "d")
-    _rect(c, 11, 13, 12, 18, "a")
-    _paint(c, [(12, 13), (12, 14), (12, 15), (12, 16), (12, 17)], "d")
-    _ellipse(c, 12, 7, 8, 6, "m")
-    _ellipse(c, 6, 10, 3, 3, "m")
-    _ellipse(c, 18, 10, 3, 3, "m")
-    _ellipse(c, 12, 11, 5, 2.5, "m")
-    _paint(c, [(8, 3), (9, 2), (10, 2), (11, 2), (12, 2), (13, 3), (7, 5), (8, 4), (5, 8), (4, 9)], "l")
-    _paint(c, [(15, 9), (16, 10), (17, 10), (19, 11), (14, 12), (13, 12), (16, 7), (15, 4)], "d")
-    return _cells(c)
+def _draw_big_rug(art):
+    art.ellipse(32, 16, 30.4, 14.4, 'd')
+    art.ellipse(32, 16, 29.2, 13.2, 'm')
+    art.ellipse(32, 16, 23.5, 10.2, 'a')
+    art.ellipse(32, 16, 21.8, 9.0, 'm')
+    art.ellipse(32, 16, 14.0, 5.6, 'a')
+    art.ellipse(32, 16, 12.2, 4.4, 'm')
+    art.ellipse(32, 16, 4.2, 1.8, 'a')
+    for x, y in ((9, 9), (10, 8), (11, 7), (13, 6), (14, 5), (16, 4), (8, 11), (7, 13)):
+        art.put(x, y, 'l')
+    for x, y in ((54, 21), (53, 19), (52, 18), (50, 24), (48, 25), (46, 26)):
+        art.put(x, y, 'd')
+    for k in range(28):
+        a = (k / 28) * math.pi * 2
+        x = round(32 + math.cos(a) * 26.2)
+        y = round(16 + math.sin(a) * 11.6)
+        art.put(x, y, 'l' if (x + y) % 2 == 0 else 'd')
+    for x, y in ((27, 16), (37, 16), (32, 14), (32, 18)):
+        art.put(x, y, 'a')
+
+
+def _draw_star_rug(art):
+    art.rect(1, 1, 30, 14, 'd')
+    art.rect(2, 2, 29, 13, 'a')
+    art.rect(3, 3, 28, 12, 'm')
+    art.rect(4, 4, 27, 4, 'l')
+    art.rect(4, 11, 27, 11, 'l')
+    art.rect(4, 5, 4, 10, 'l')
+    art.rect(27, 5, 27, 10, 'l')
+    for x, y in ((3, 3), (28, 3), (3, 12), (28, 12)):
+        art.put(x, y, 'w')
+    art.star(16, 8, 'a', 3)
+    art.rect(15, 7, 16, 8, 'w')
+    for x, y in ((7, 5), (8, 10), (23, 5), (24, 10)):
+        art.put(x, y, 'w')
+    for x, y in ((10, 7), (21, 8)):
+        art.put(x, y, 'l')
+    for y in (4, 7, 10):
+        art.put(0, y, 'w')
+        art.put(31, y, 'w')
+
+
+def _starter_art(slot, draw_fn, **kw):
+    cw, ch = canvas_size(slot)
+    art = _Art(cw, ch)
+    draw_fn(art, **kw)
+    return art.cells_list()
 
 
 STARTER_FURNITURE = [
     {"name": "Cozy Bed", "slot": "bed", "rarity": "common", "price": 15, "color": "#7692f9", "accent": "#c98a52",
-     "pixels": _bed_cells("#7692f9", "#a8743e")},
+     "pixels": _starter_art("bed", _draw_bed, starry=False)},
     {"name": "Starry Bed", "slot": "bed", "rarity": "rare", "price": 60, "color": "#5d5878", "accent": "#f9c076",
-     "pixels": _bed_cells("#5d5878", "#f9c076", starry=True)},
+     "pixels": _starter_art("bed", _draw_bed, starry=True)},
     {"name": "Oak Desk", "slot": "desk", "rarity": "common", "price": 20, "color": "#a8743e", "accent": "#e9b82f",
-     "pixels": _desk_cells()},
+     "pixels": _starter_art("desk", _draw_desk)},
+    {"name": "Oak Bookshelf", "slot": "bookshelf", "rarity": "common", "price": 25, "color": "#a8743e", "accent": "#76d4f9",
+     "pixels": _starter_art("bookshelf", _draw_bookshelf)},
     {"name": "Round Rug", "slot": "rug", "rarity": "common", "price": 10, "color": "#f99176", "accent": "#f9c076",
-     "pixels": _rug_cells("#f99176", "#f9c076")},
-    {"name": "Star Rug", "slot": "rug", "rarity": "uncommon", "price": 30, "color": "#7692f9", "accent": "#f9c076",
-     "pixels": _rug_cells("#7692f9", "#f9c076", star=True)},
+     "pixels": _starter_art("rug", _draw_big_rug)},
+    {"name": "Star Rug", "slot": "rug_small", "rarity": "uncommon", "price": 30, "color": "#7692f9", "accent": "#f9c076",
+     "pixels": _starter_art("rug_small", _draw_star_rug)},
     {"name": "Sunny Window", "slot": "window", "rarity": "common", "price": 15, "color": "#fffcf6", "accent": "#76d4f9",
-     "pixels": _window_cells()},
+     "pixels": _starter_art("window", _draw_window, night=False)},
     {"name": "Moon Window", "slot": "window", "rarity": "rare", "price": 60, "color": "#3a3a5c", "accent": "#f9c076",
-     "pixels": _moon_window_cells()},
-    {"name": "Framed Picture", "slot": "wall", "rarity": "common", "price": 10, "color": "#8f5a2f", "accent": "#f9c076",
-     "pixels": _framed_picture_cells()},
-    {"name": "Pennant Banner", "slot": "wall", "rarity": "common", "price": 12, "color": "#f976e4", "accent": "#76e9f9",
-     "pixels": _banner_cells()},
-    {"name": "Wall Clock", "slot": "wall", "rarity": "common", "price": 15, "color": "#8f5a2f", "accent": "#fffcf6",
-     "pixels": _clock_cells()},
-    {"name": "Star Poster", "slot": "wall", "rarity": "uncommon", "price": 25, "color": "#7692f9", "accent": "#f9c076",
-     "pixels": _star_poster_cells()},
-    {"name": "Wall Mirror", "slot": "wall", "rarity": "uncommon", "price": 30, "color": "#e9b82f", "accent": "#86dcef",
-     "pixels": _mirror_cells()},
-    {"name": "Potted Plant", "slot": "corner", "rarity": "common", "price": 15, "color": "#4caf6a", "accent": "#c06a3a",
-     "pixels": _potted_plant_cells()},
-    {"name": "Floor Lamp", "slot": "corner", "rarity": "common", "price": 20, "color": "#f9c076", "accent": "#5d5878",
-     "pixels": _floor_lamp_cells()},
-    {"name": "Small Tree", "slot": "corner", "rarity": "uncommon", "price": 30, "color": "#4caf6a", "accent": "#a8743e",
-     "pixels": _small_tree_cells()},
+     "pixels": _starter_art("window", _draw_window, night=True)},
+    {"name": "Framed Picture", "slot": "picture", "rarity": "common", "price": 10, "color": "#8f5a2f", "accent": "#f9c076",
+     "pixels": _starter_art("picture", _draw_picture)},
+    {"name": "Pennant Banner", "slot": "banner", "rarity": "common", "price": 12, "color": "#f976e4", "accent": "#76e9f9",
+     "pixels": _starter_art("banner", _draw_banner)},
+    {"name": "Trophy Shelf", "slot": "banner", "rarity": "common", "price": 15, "color": "#8f5a2f", "accent": "#e9b82f",
+     "pixels": _starter_art("banner", _draw_trophy_shelf)},
+    {"name": "Wall Clock", "slot": "picture", "rarity": "common", "price": 15, "color": "#8f5a2f", "accent": "#fffcf6",
+     "pixels": _starter_art("picture", _draw_clock)},
+    {"name": "Star Poster", "slot": "picture", "rarity": "uncommon", "price": 25, "color": "#7692f9", "accent": "#f9c076",
+     "pixels": _starter_art("picture", _draw_poster)},
+    {"name": "Wall Mirror", "slot": "picture", "rarity": "uncommon", "price": 30, "color": "#e9b82f", "accent": "#86dcef",
+     "pixels": _starter_art("picture", _draw_mirror)},
+    {"name": "Potted Plant", "slot": "plant", "rarity": "common", "price": 15, "color": "#4caf6a", "accent": "#c06a3a",
+     "pixels": _starter_art("plant", _draw_plant)},
+    {"name": "Floor Lamp", "slot": "plant", "rarity": "common", "price": 20, "color": "#f9c076", "accent": "#5d5878",
+     "pixels": _starter_art("plant", _draw_lamp)},
+    {"name": "Small Tree", "slot": "tree", "rarity": "uncommon", "price": 30, "color": "#4caf6a", "accent": "#a8743e",
+     "pixels": _starter_art("tree", _draw_tree)},
 ]
 
 
@@ -411,17 +590,18 @@ STARTER_FURNITURE = [
 # ---------------------------------------------------------------------------
 
 
-def _clean_pixels(raw) -> str:
+def _clean_pixels(raw, cw: int, ch: int) -> str:
     if not isinstance(raw, list) or not raw:
         raise ValueError("Draw the furniture first")
-    if len(raw) > W * H:
+    if len(raw) > cw * ch:
         raise ValueError("Too many pixels")
     seen = {}
     for cell in raw:
         if not (isinstance(cell, list) and len(cell) == 3):
             raise ValueError("Bad pixel")
         x, y, paint = cell
-        if not (isinstance(x, int) and isinstance(y, int) and 0 <= x < W and 0 <= y < H and paint in "mldakw"):
+        if not (isinstance(x, int) and isinstance(y, int) and 0 <= x < cw and 0 <= y < ch
+                and paint in "mldakw"):
             raise ValueError("Bad pixel")
         seen[(x, y)] = paint
     return json.dumps([[x, y, c] for (x, y), c in sorted(seen.items(), key=lambda kv: (kv[0][1], kv[0][0]))])
@@ -429,33 +609,91 @@ def _clean_pixels(raw) -> str:
 
 def furniture_dict(row) -> dict:
     d = dict(row)
+    t = FURNITURE_TYPES.get(d.get("slot"), {"fw": 1, "fh": 1, "overhang": 0})
+    d["fw"] = int(d["fw"]) if d.get("fw") is not None else t["fw"]
+    d["fh"] = int(d["fh"]) if d.get("fh") is not None else t["fh"]
+    d["overhang"] = int(d["overhang"]) if d.get("overhang") is not None else t["overhang"]
+    d["canvas_w"] = d["fw"] * TILE
+    d["canvas_h"] = d["fh"] * TILE + d["overhang"]
     d["key"] = f"furn:{row['id']}"
     d["shape"] = "custom"
     d["pixels"] = json.loads(row["pixels"]) if isinstance(row["pixels"], str) else row["pixels"]
     return d
 
 
+def _legacy_slot(slot: str, name: str) -> str:
+    if slot in FURNITURE_TYPES:
+        return slot
+    low = (name or "").lower()
+    if slot == "wall":
+        return "banner" if any(word in low for word in ("banner", "shelf", "trophy")) else "picture"
+    if slot == "corner":
+        return "tree" if "tree" in low else "plant"
+    return "plant"
+
+
+def _resample_legacy_pixels(raw, cw: int, ch: int):
+    """Map old 24x24 Workshop art into a new canvas by nearest pixel."""
+    if not isinstance(raw, list):
+        return []
+    seen = {}
+    for cell in raw:
+        if not (isinstance(cell, (list, tuple)) and len(cell) == 3):
+            continue
+        x, y, paint = cell
+        if not (isinstance(x, int) and isinstance(y, int)):
+            continue
+        nx = min(cw - 1, max(0, x * cw // OLD_W))
+        ny = min(ch - 1, max(0, y * ch // OLD_H))
+        seen[(nx, ny)] = paint
+    return [[x, y, p] for (x, y), p in sorted(seen.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
+
+
+def migrate_furniture(conn):
+    """Move saved 24x24 designs and old slot names onto the new piece canvases."""
+    rows = conn.execute(
+        "SELECT * FROM custom_furniture WHERE fw IS NULL OR fh IS NULL OR overhang IS NULL"
+    ).fetchall()
+    for row in rows:
+        slot = _legacy_slot(row["slot"], row["name"])
+        t = FURNITURE_TYPES[slot]
+        cw, ch = t["fw"] * TILE, t["fh"] * TILE + t["overhang"]
+        try:
+            raw = json.loads(row["pixels"]) if isinstance(row["pixels"], str) else (row["pixels"] or [])
+        except (TypeError, ValueError):
+            raw = []
+        pixels = _resample_legacy_pixels(raw, cw, ch)
+        conn.execute(
+            "UPDATE custom_furniture SET slot=?, fw=?, fh=?, overhang=?, pixels=? WHERE id=?",
+            (slot, t["fw"], t["fh"], t["overhang"], json.dumps(pixels), row["id"]),
+        )
+    return len(rows)
+
+
 def ensure_starter_furniture(conn):
     """Seed the official starter furniture pieces, refreshing their art on boot."""
+    migrate_furniture(conn)
     n = "2026-12-21T00:00:00"
     for item in STARTER_FURNITURE:
+        slot = item["slot"]
+        t = FURNITURE_TYPES[slot]
         pixels = json.dumps(item["pixels"])
         row = conn.execute("SELECT * FROM custom_furniture WHERE lower(name)=lower(?)", (item["name"],)).fetchone()
         if row:
             if row["official"] and row["artist"] == "Habit Hero":
                 conn.execute(
-                    """UPDATE custom_furniture SET slot=?, rarity=?, price=?, color=?, accent=?, pixels=?
-                       WHERE id=?""",
-                    (item["slot"], item["rarity"], item["price"], item["color"], item["accent"],
-                     pixels, row["id"]),
+                    """UPDATE custom_furniture SET slot=?, fw=?, fh=?, overhang=?, rarity=?, price=?,
+                              color=?, accent=?, pixels=? WHERE id=?""",
+                    (slot, t["fw"], t["fh"], t["overhang"], item["rarity"], item["price"],
+                     item["color"], item["accent"], pixels, row["id"]),
                 )
             continue
         conn.execute(
-            """INSERT INTO custom_furniture (name, slot, rarity, price, color, accent, pixels,
-                                             official, artist, license, credit_url, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'Habit Hero', 'CC-BY-4.0', NULL, ?, ?)""",
-            (item["name"], item["slot"], item["rarity"], item["price"], item["color"], item["accent"],
-             pixels, n, n),
+            """INSERT INTO custom_furniture (name, slot, fw, fh, overhang, rarity, price, color, accent,
+                                             pixels, official, artist, license, credit_url, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'Habit Hero', 'CC-BY-4.0', NULL, ?, ?)""",
+            (item["name"], slot, t["fw"], t["fh"], t["overhang"], item["rarity"], item["price"],
+             item["color"], item["accent"], pixels, n, n),
         )
 
 
@@ -469,8 +707,11 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
     if not name:
         raise ValueError("Give the furniture a name")
     slot = data.get("slot")
-    if slot not in FURNITURE_SLOTS:
+    if slot not in FURNITURE_TYPES:
         raise ValueError("Pick where it goes in the room")
+    t = FURNITURE_TYPES[slot]
+    fw, fh, oh = t["fw"], t["fh"], t["overhang"]
+    cw, ch = fw * TILE, fh * TILE + oh
     rarity = data.get("rarity") or "common"
     if rarity not in loot.RARITIES:
         raise ValueError("Unknown rarity")
@@ -484,7 +725,7 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
         price = RARITY_PRICES.get(rarity, 20)
     if price < 0:
         raise ValueError("Price cannot be negative")
-    pixels = _clean_pixels(data.get("pixels"))
+    pixels = _clean_pixels(data.get("pixels"), cw, ch)
     n = heroes.now_iso()
     item_id = data.get("id")
     if item_id:
@@ -495,18 +736,20 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
         if old["official"] and not official:
             raise ValueError("Official designs can't be edited. Copy it as a new design instead.")
         conn.execute(
-            """UPDATE custom_furniture SET name=?, slot=?, rarity=?, price=?, color=?, accent=?, pixels=?, updated=?
-               WHERE id=?""", (name, slot, rarity, price, color, accent, pixels, n, item_id),
+            """UPDATE custom_furniture SET name=?, slot=?, fw=?, fh=?, overhang=?, rarity=?, price=?,
+                      color=?, accent=?, pixels=?, updated=? WHERE id=?""",
+            (name, slot, fw, fh, oh, rarity, price, color, accent, pixels, n, item_id),
         )
         conn.execute(
             "UPDATE player_furniture SET updated=? WHERE furniture_id=?", (n, item_id)
         )
+        reconcile_placements(conn, item_id)
     else:
         item_id = conn.execute(
-            """INSERT INTO custom_furniture (name, slot, rarity, price, color, accent, pixels,
+            """INSERT INTO custom_furniture (name, slot, fw, fh, overhang, rarity, price, color, accent, pixels,
                                              official, artist, license, credit_url, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (name, slot, rarity, price, color, accent, pixels,
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (name, slot, fw, fh, oh, rarity, price, color, accent, pixels,
              1 if official else 0,
              (artist or data.get("artist") or ("Habit Hero" if official else None)) if official else None,
              (license or data.get("license") or ("CC-BY-4.0" if official else None)) if official else None,
@@ -598,11 +841,6 @@ def buy_furniture(conn, data: dict, by_player) -> dict:
     return {"ledger_id": lid, "owned_id": cur.lastrowid}
 
 
-def footprint(slot: str):
-    """Grid cells (width, height) occupied by a furniture slot."""
-    return FOOTPRINTS.get(slot, (2, 2))
-
-
 def _placed_rows(conn, player_id):
     return conn.execute(
         """SELECT pf.*, cf.slot FROM player_furniture pf
@@ -628,6 +866,71 @@ def migrate_legacy_spots(conn):
                      (coords[0], coords[1], row["id"]))
 
 
+def _placement_fits(x, y, slot):
+    fw, fh = footprint(slot)
+    return 0 <= x and 0 <= y and x + fw <= GRID_COLS and y + fh <= zone_rows(slot)
+
+
+def _collides(x, y, slot, accepted):
+    if is_rug(slot):
+        return False
+    fw, fh = footprint(slot)
+    wall = is_wall(slot)
+    for ax, ay, aslot in accepted:
+        if is_rug(aslot) or is_wall(aslot) != wall:
+            continue
+        aw, ah = footprint(aslot)
+        if _overlaps(x, y, fw, fh, ax, ay, aw, ah):
+            return True
+    return False
+
+
+def reconcile_placements(conn, furniture_id=None):
+    """Fit saved placements to the current grid/canvases.
+
+    A piece that is now off-grid or overlaps another piece is moved to the nearest
+    free tile; if there is no room it goes back into storage instead of being lost.
+    """
+    query = """SELECT pf.id, pf.player_id, pf.furniture_id, pf.x, pf.y, cf.slot
+               FROM player_furniture pf JOIN custom_furniture cf ON cf.id = pf.furniture_id
+               WHERE pf.x IS NOT NULL AND pf.y IS NOT NULL"""
+    rows = conn.execute(query + " ORDER BY pf.id").fetchall()
+    by_player = {}
+    for row in rows:
+        by_player.setdefault(row["player_id"], []).append(row)
+    moved = 0
+    for row_list in by_player.values():
+        ordered = sorted(
+            row_list,
+            key=lambda r: (0 if furniture_id is not None and r["furniture_id"] == furniture_id else 1, r["id"]),
+        )
+        accepted = []
+        for row in ordered:
+            slot = row["slot"]
+            x, y = row["x"], row["y"]
+            if not _placement_fits(x, y, slot) or _collides(x, y, slot, accepted):
+                fw, fh = footprint(slot)
+                rows_max = zone_rows(slot)
+                best = None
+                best_d = None
+                for ny in range(max(0, rows_max - fh) + 1):
+                    for nx in range(max(0, GRID_COLS - fw) + 1):
+                        if _collides(nx, ny, slot, accepted):
+                            continue
+                        d = (nx - x) ** 2 + (ny - y) ** 2
+                        if best_d is None or d < best_d or (d == best_d and (ny, nx) < (best[1], best[0])):
+                            best, best_d = (nx, ny), d
+                if best is None:
+                    conn.execute("UPDATE player_furniture SET x=NULL, y=NULL, spot=NULL WHERE id=?", (row["id"],))
+                    moved += 1
+                    continue
+                x, y = best
+                conn.execute("UPDATE player_furniture SET x=?, y=?, spot=NULL WHERE id=?", (x, y, row["id"]))
+                moved += 1
+            accepted.append((x, y, slot))
+    return moved
+
+
 def place_furniture(conn, data: dict, by_player) -> dict:
     import heroes
 
@@ -638,9 +941,11 @@ def place_furniture(conn, data: dict, by_player) -> dict:
     _assert_owner_or_gm(conn, by_player, row["player_id"])
     item = conn.execute("SELECT * FROM custom_furniture WHERE id=?", (row["furniture_id"],)).fetchone()
     slot = item["slot"]
+    if slot not in FURNITURE_TYPES:
+        raise ValueError("Furniture not found")
     fw, fh = footprint(slot)
-    on_wall = slot in WALL_SLOTS
-    rows_max = WALL_ROWS if on_wall else FLOOR_ROWS
+    on_wall = is_wall(slot)
+    rows_max = zone_rows(slot)
     try:
         x = int(data["x"])
         y = int(data["y"])
@@ -650,13 +955,13 @@ def place_furniture(conn, data: dict, by_player) -> dict:
         raise ValueError("That doesn't fit there")
     # Rugs are underlays: they may overlap anything. Other pieces cannot overlap
     # another solid piece in the same zone (wall pieces vs floor pieces).
-    if slot != "rug":
+    if not is_rug(slot):
         for other in _placed_rows(conn, row["player_id"]):
             if other["id"] == owned_id:
                 continue
-            if (other["slot"] in WALL_SLOTS) != on_wall:
+            if is_wall(other["slot"]) != on_wall:
                 continue
-            if other["slot"] == "rug":
+            if is_rug(other["slot"]):
                 continue
             ow, oh = footprint(other["slot"])
             if _overlaps(x, y, fw, fh, other["x"], other["y"], ow, oh):
@@ -728,6 +1033,8 @@ def room_payload(conn, player_ids) -> dict:
                 "spot": r["spot"], "x": r["x"], "y": r["y"], "source": r["source"],
                 "name": f["name"], "slot": f["slot"], "rarity": f["rarity"], "price": f["price"],
                 "color": f["color"], "accent": f["accent"], "pixels": f["pixels"],
+                "fw": f["fw"], "fh": f["fh"], "overhang": f["overhang"],
+                "canvas_w": f["canvas_w"], "canvas_h": f["canvas_h"],
                 "official": f["official"], "artist": f.get("artist"), "license": f.get("license"),
             })
     rooms = [get_room(conn, pid) for pid in player_ids]

@@ -132,14 +132,31 @@ Gear is cosmetic. It never changes XP, gold or stats.
 
 `GET /api/payload` also includes `furniture` (catalog), `player_furniture`
 (owned rows with `x`/`y` grid coordinates, or null when in storage) and `rooms`
-(`player_id, wallpaper, floor`).
+(`player_id, wallpaper, floor`). Furniture rows carry `fw`, `fh`, `overhang`,
+`canvas_w` and `canvas_h` (1 tile = 16×16 art pixels; canvas height is footprint
+rows × 16 plus overhang).
 
-- `POST /api/furniture` `{id?, name, slot, rarity?, price?, color, accent, pixels}` (game master). `slot` is `bed`, `desk`, `rug`, `window`, `wall` or `corner`; `pixels` are `[x, y, paint]` cells on the 24x24 furniture grid. Official designs can't be edited.
+- `POST /api/furniture` `{id?, name, slot, rarity?, price?, color, accent, pixels}` (game master). `slot` sets the footprint and canvas:
+
+  | `slot` | Footprint | Canvas | Overhang |
+  |---|---|---|---|
+  | `bed` | 3×3 | 48×64 | 16 |
+  | `desk` | 3×1 | 48×40 | 24 |
+  | `bookshelf` | 2×1 | 32×48 | 32 |
+  | `plant` | 1×1 | 16×32 | 16 |
+  | `tree` | 1×1 | 16×48 | 32 |
+  | `rug` | 4×2 | 64×32 | 0 |
+  | `rug_small` | 2×1 | 32×16 | 0 |
+  | `window` | 2×2 | 32×32 | 0 |
+  | `picture` | 1×1 | 16×16 | 0 |
+  | `banner` | 2×1 | 32×16 | 0 |
+
+  `pixels` are `[x, y, paint]` cells inside that piece's canvas (paint `m`, `l`, `d`, `a`, `k` or `w`; furniture outlines use the dark shade, not ink). Official designs can't be edited.
 - `POST /api/furniture/delete` `{id}` (game master). Refused for official designs or furniture heroes own.
 - `POST /api/furniture/buy` `{furniture_id, player_id?}`: buys a piece with gold and puts it in storage.
-- `POST /api/room/place` `{owned_id, x, y}`: free placement on a 13-column grid. `x` is the left column (0–12); `y` is the top row, `0`–`1` on the wall for `window`/`wall` pieces and `0`–`6` on the floor for `bed`/`desk`/`rug`/`corner` pieces. Footprints in tiles: bed 3×4, desk 3×3, rug 4×2, corner 2×2, window 2×2, wall 2×2. Rugs may overlap anything (they are drawn under); other pieces can't overlap another solid piece in the same zone.
+- `POST /api/room/place` `{owned_id, x, y}`: free placement on a 13-column, 10-row room (4 wall rows + 6 floor rows). `x` is the left column (0–12). For wall pieces (`window`, `picture`, `banner`), `y` is the top wall row (0–3 for 1-high pieces, 0–2 for a 2-high window). For floor pieces (`bed`, `desk`, `bookshelf`, `plant`, `tree`, `rug`, `rug_small`), `y` is the top floor row (0–5). Rugs (`rug`, `rug_small`) may overlap anything (they are drawn under); other pieces can't overlap another solid piece in the same zone. Floor pieces are anchored by the bottom of their canvas, so a tall piece on the back floor row overlaps the bottom of the wall naturally.
 - `POST /api/room/remove` `{owned_id}`: puts a piece back in storage.
-- Old fixed `spot` placements are migrated once to grid coordinates on boot; `x`/`y` are null while a piece is in storage.
+- Old fixed `spot` placements and old 24×24 designs are migrated on boot; saved placements that no longer fit the new grid are moved to the nearest free tile (or returned to storage if there is no room). `x`/`y` are null while a piece is in storage.
 - `POST /api/room/colors` `{wallpaper?, floor?, player_id?}`: free room color presets (hex colors).
 
 ## Family dashboard bridge

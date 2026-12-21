@@ -1,15 +1,30 @@
 // Habit Hero: Hero rooms tab (free-placement grid room, furniture shop, colors).
+// Art/layout rules: docs/ROOM-ART-RULES.md. 1 tile = 16 art px, 13 cols,
+// 4 wall rows + 6 floor rows, canvases sized to each piece + overhang.
 (function () {
   "use strict";
   const HH = (window.HH = window.HH || {});
   const INK = "#232136";
-  // Free-placement grid on the room canvas (viewBox 0 0 340 300). Must match rooms.py.
-  const COLS = 13, WALL_ROWS = 2, FLOOR_ROWS = 7, CELL = 24;
-  const WALL_X = 14, WALL_Y = 18, FLOOR_X = 14, FLOOR_Y = 122;
-  const ROOM_W = 340, ROOM_H = 300;
-  const FOOTPRINTS = { bed: [3, 4], desk: [3, 3], rug: [4, 2], corner: [2, 2], window: [2, 2], wall: [2, 2] };
-  const WALL_SLOTS = new Set(["window", "wall"]);
-  const SLOT_LABELS = { bed: "Bed", desk: "Desk", rug: "Rug", window: "Window", wall: "Wall decor", corner: "Corner" };
+  const TILE = 16, COLS = 13, WALL_ROWS = 4, FLOOR_ROWS = 6;
+  const ROOM_W = COLS * TILE, FLOOR_Y = WALL_ROWS * TILE, ROOM_H = (WALL_ROWS + FLOOR_ROWS) * TILE;
+  const FRAME = 2;
+  const VIEW_X = -FRAME, VIEW_Y = -FRAME, VIEW_W = ROOM_W + FRAME * 2, VIEW_H = ROOM_H + FRAME * 2;
+
+  const FURN_TYPES = {
+    bed: { label: "Bed", fw: 3, fh: 3, overhang: 16 },
+    desk: { label: "Desk", fw: 3, fh: 1, overhang: 24 },
+    bookshelf: { label: "Bookshelf or wardrobe", fw: 2, fh: 1, overhang: 32 },
+    plant: { label: "Plant or lamp", fw: 1, fh: 1, overhang: 16 },
+    tree: { label: "Small tree", fw: 1, fh: 1, overhang: 32 },
+    rug: { label: "Big rug", fw: 4, fh: 2, overhang: 0 },
+    rug_small: { label: "Small rug", fw: 2, fh: 1, overhang: 0 },
+    window: { label: "Window", fw: 2, fh: 2, overhang: 0 },
+    picture: { label: "Picture, clock or poster", fw: 1, fh: 1, overhang: 0 },
+    banner: { label: "Banner or shelf", fw: 2, fh: 1, overhang: 0 },
+  };
+  const WALL_SLOTS = new Set(["window", "picture", "banner"]);
+  const RUG_SLOTS = new Set(["rug", "rug_small"]);
+  const SLOT_LABELS = Object.fromEntries(Object.entries(FURN_TYPES).map(([k, v]) => [k, v.label]));
   const WALLPAPERS = ["#fbf3e6", "#fde7d6", "#f9d6e0", "#d7eefc", "#d9f5e0", "#e9dcfb", "#fbf0bf", "#e6e3dd"];
   const FLOORS = ["#f0e6d8", "#e8d4bd", "#d9b98c", "#b98a5e", "#d9e4ef", "#cfe8dd", "#eddcda", "#cfc9c2", "#6d6a86"];
   const DEFAULT_WALL = "#fbf3e6", DEFAULT_FLOOR = "#f0e6d8";
@@ -24,7 +39,25 @@
 
   function palette(f) {
     const m = f.color || "#8f5a2f", a = f.accent || "#f9c076";
-    return { m, l: mix(m, "#ffffff", 0.4), d: mix(m, INK, 0.35), a, k: INK, w: "#fffcf6" };
+    return { m, l: mix(m, "#ffffff", 0.4), d: mix(m, "#232136", 0.35), a, k: INK, w: "#fffcf6" };
+  }
+
+  function typeOf(slot) {
+    return FURN_TYPES[slot] || { label: slot || "Furniture", fw: 1, fh: 1, overhang: 0 };
+  }
+
+  function meta(o) {
+    const t = typeOf(o.slot);
+    const fw = o.fw != null ? +o.fw : t.fw;
+    const fh = o.fh != null ? +o.fh : t.fh;
+    const overhang = o.overhang != null ? +o.overhang : t.overhang;
+    const wall = WALL_SLOTS.has(o.slot);
+    const rug = RUG_SLOTS.has(o.slot);
+    return {
+      fw, fh, overhang: wall ? 0 : overhang,
+      cw: fw * TILE, ch: fh * TILE + (wall ? 0 : overhang),
+      wall, rug, label: t.label,
+    };
   }
 
   function pixelRects(f, pal) {
@@ -32,15 +65,16 @@
       `<rect x="${x}" y="${y}" width="1" height="1" fill="${pal[p] || pal.m}"/>`).join("");
   }
 
-  // A 24x24 furniture piece drawn in the room at scene coordinates.
-  function furnAt(f, x, y, w, h) {
-    const pal = palette(f);
-    return `<svg x="${x}" y="${y}" width="${w || 48}" height="${h || 48}" viewBox="0 0 24 24" preserveAspectRatio="none" shape-rendering="crispEdges" overflow="visible">${pixelRects(f, pal)}</svg>`;
+  // A piece drawn inside the room SVG at 1 art px per scene unit, anchored by the
+  // bottom of its canvas. No stretching; keep the aspect ratio and never use "none".
+  function furnSprite(f, x, y) {
+    const m = meta(f), pal = palette(f);
+    return `<svg x="${x}" y="${y}" width="${m.cw}" height="${m.ch}" viewBox="0 0 ${m.cw} ${m.ch}" preserveAspectRatio="xMidYMax meet" shape-rendering="crispEdges" overflow="visible">${pixelRects(f, pal)}</svg>`;
   }
 
   function furnIcon(f) {
-    const pal = palette(f);
-    return `<svg viewBox="0 0 24 24" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(f.name || "furniture")}" xmlns="http://www.w3.org/2000/svg">${pixelRects(f, pal)}</svg>`;
+    const m = meta(f), pal = palette(f);
+    return `<svg viewBox="0 0 ${m.cw} ${m.ch}" preserveAspectRatio="xMidYMax meet" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(f.name || "furniture")}" xmlns="http://www.w3.org/2000/svg">${pixelRects(f, pal)}</svg>`;
   }
   HH.furnIcon = furnIcon;
 
@@ -48,40 +82,48 @@
     return (state.payload.rooms || []).find((r) => r.player_id === playerId) || { wallpaper: DEFAULT_WALL, floor: DEFAULT_FLOOR };
   }
 
-  function footprint(slot) { return FOOTPRINTS[slot] || [2, 2]; }
   function isWall(slot) { return WALL_SLOTS.has(slot); }
-  function gridRows(slot) { return isWall(slot) ? WALL_ROWS : FLOOR_ROWS; }
+  function isRug(slot) { return RUG_SLOTS.has(slot); }
+  function zoneRows(slot) { return isWall(slot) ? WALL_ROWS : FLOOR_ROWS; }
   function isPlaced(o) { return o.x != null && o.y != null; }
 
-  function itemRect(o) {
-    const [fw, fh] = footprint(o.slot);
-    const wall = isWall(o.slot);
+  function wallBox(o) {
+    const m = meta(o), x = o.x * TILE, y = o.y * TILE;
+    const box = { x, y, w: m.cw, h: m.ch, bottom: y + m.ch, foot: { x, y, w: m.cw, h: m.ch }, overhang: 0 };
+    return box;
+  }
+  function floorBox(o) {
+    const m = meta(o), x = o.x * TILE;
+    const footTop = FLOOR_Y + o.y * TILE, footH = m.fh * TILE, bottom = footTop + footH;
     return {
-      x: (wall ? WALL_X : FLOOR_X) + o.x * CELL,
-      y: (wall ? WALL_Y : FLOOR_Y) + o.y * CELL,
-      w: fw * CELL, h: fh * CELL,
+      x, y: bottom - m.ch, w: m.cw, h: m.ch, bottom,
+      foot: { x, y: footTop, w: m.cw, h: footH }, overhang: m.overhang,
     };
+  }
+  function boxFor(o) { return isWall(o.slot) ? wallBox(o) : floorBox(o); }
+
+  // The same geometry for a piece at a candidate grid cell (used by the ghost).
+  function candidate(o, x, y) {
+    return boxFor({ ...o, x, y });
   }
 
   function validPlace(owned, item, x, y) {
-    const [fw, fh] = footprint(item.slot);
-    if (x < 0 || y < 0 || x + fw > COLS || y + fh > gridRows(item.slot)) return false;
-    if (item.slot === "rug") return true; // rugs are underlays and can overlap anything
-    const wall = isWall(item.slot);
+    const m = meta(item);
+    if (x < 0 || y < 0 || x + m.fw > COLS || y + m.fh > zoneRows(item.slot)) return false;
+    if (m.rug) return true; // rugs are underlays and can overlap anything
     for (const p of owned) {
       if (p.id === item.id || !isPlaced(p)) continue;
-      if (isWall(p.slot) !== wall) continue;
-      if (p.slot === "rug") continue;
-      const [pw, ph] = footprint(p.slot);
-      if (x < p.x + pw && p.x < x + fw && y < p.y + ph && p.y < y + fh) return false;
+      const pm = meta(p);
+      if (pm.wall !== m.wall || pm.rug) continue;
+      if (x < p.x + pm.fw && p.x < x + m.fw && y < p.y + pm.fh && p.y < y + m.fh) return false;
     }
     return true;
   }
 
   // Nearest valid tile around the tapped cell (makes small taps forgiving on phones).
   function bestCell(owned, item, cell) {
-    const [fw, fh] = footprint(item.slot);
-    const maxX = COLS - fw, maxY = gridRows(item.slot) - fh;
+    const m = meta(item);
+    const maxX = COLS - m.fw, maxY = zoneRows(item.slot) - m.fh;
     let best = null, bestD = Infinity;
     for (let dy = -2; dy <= 2; dy++) {
       for (let dx = -2; dx <= 2; dx++) {
@@ -95,82 +137,150 @@
     return best;
   }
 
-  function sceneSvg(state, me, room, owned, inventory, pet, selItem) {
+  // Floor cell for the pet: prefer the open spot near the middle of the room,
+  // never inside a solid floor piece (rugs are fine to stand on).
+  function petCellFor(placed) {
+    const blocked = new Set();
+    for (const o of placed) {
+      const m = meta(o);
+      if (m.wall || m.rug) continue;
+      for (let dy = 0; dy < m.fh; dy++) for (let dx = 0; dx < m.fw; dx++) blocked.add(`${o.x + dx},${o.y + dy}`);
+    }
+    const cells = [];
+    for (let y = 0; y < FLOOR_ROWS; y++) for (let x = 0; x < COLS; x++) {
+      if (!blocked.has(`${x},${y}`)) cells.push({ x, y });
+    }
+    cells.sort((a, b) =>
+      (Math.abs(a.x - 7) + Math.abs(a.y - 4) * 1.5) - (Math.abs(b.x - 7) + Math.abs(b.y - 4) * 1.5)
+      || b.y - a.y || a.x - b.x);
+    return cells[0] || null;
+  }
+
+  function petSprite(pet, x, y) {
+    if (!pet || !HH.creatureSvg) return "";
+    const inner = HH.creatureSvg(pet, { mood: pet.mood });
+    if (inner.startsWith("<img")) {
+      const m = /src="([^"]*)"/.exec(inner);
+      const src = m ? m[1] : "";
+      return `<g class="room-pet" pointer-events="none"><svg x="${x}" y="${y}" width="16" height="18" viewBox="0 0 16 18" preserveAspectRatio="xMidYMax meet"><image href="${src}" x="1" y="0" width="14" height="18" preserveAspectRatio="xMidYMax meet"/></svg></g>`;
+    }
+    return `<g class="room-pet" pointer-events="none"><svg x="${x}" y="${y}" width="16" height="18" viewBox="0 0 16 18" preserveAspectRatio="xMidYMax meet">${inner}</svg></g>`;
+  }
+
+  function sceneSvg(state, me, room, owned, pet, selItem) {
     const wall = room.wallpaper || DEFAULT_WALL;
     const floor = room.floor || DEFAULT_FLOOR;
-    const pid = "room-wall-" + me.id, fid = "room-floor-" + me.id, tid = "room-tiles-" + me.id;
+    const pid = "room-wall-" + me.id, fid = "room-floor-" + me.id, cid = "room-clip-" + me.id;
+    const wallDot = mix(wall, INK, 0.10), wallDark = mix(wall, INK, 0.18);
+    const floorAlt = mix(floor, "#ffffff", 0.16), shadowFill = mix(floor, INK, 0.16);
     let out = `<defs>
       <pattern id="${pid}" width="16" height="16" patternUnits="userSpaceOnUse">
         <rect width="16" height="16" fill="${HH.esc(wall)}"/>
-        <path d="M0 8h16M8 0v16" stroke="rgba(35,33,54,.055)" stroke-width="1"/>
+        <rect x="7" y="7" width="2" height="2" fill="${wallDot}"/>
+        <rect x="15" y="15" width="1" height="1" fill="rgba(255,255,255,.6)"/>
       </pattern>
-      <pattern id="${tid}" width="48" height="48" patternUnits="userSpaceOnUse">
-        <rect width="24" height="24" fill="rgba(255,255,255,.05)"/>
-        <rect x="24" y="24" width="24" height="24" fill="rgba(255,255,255,.05)"/>
+      <pattern id="${fid}" width="32" height="32" patternUnits="userSpaceOnUse">
+        <rect width="32" height="32" fill="${HH.esc(floor)}"/>
+        <rect x="0" y="0" width="16" height="16" fill="${floorAlt}"/>
+        <rect x="16" y="16" width="16" height="16" fill="${floorAlt}"/>
       </pattern>
-      <clipPath id="${fid}"><rect x="14" y="122" width="312" height="168"/></clipPath>
+      <clipPath id="${cid}"><rect x="0" y="0" width="${ROOM_W}" height="${ROOM_H}"/></clipPath>
     </defs>`;
-    // flat back wall with a soft ceiling shadow
-    out += `<rect x="14" y="14" width="312" height="100" fill="url(#${pid})" stroke="${INK}" stroke-width="3"/>`;
-    out += `<rect x="16" y="16" width="308" height="7" fill="rgba(35,33,54,.10)"/>`;
-    // baseboard between wall and floor
-    out += `<rect x="14" y="114" width="312" height="8" fill="rgba(35,33,54,.18)" stroke="${INK}" stroke-width="3"/>`;
-    // tiled floor (the 24px tiles are the placement grid)
-    out += `<rect x="14" y="122" width="312" height="168" fill="${HH.esc(floor)}" stroke="${INK}" stroke-width="3"/>`;
-    out += `<rect x="14" y="122" width="312" height="168" fill="url(#${tid})"/>`;
-    out += `<g clip-path="url(#${fid})" stroke="rgba(35,33,54,.11)" stroke-width="1">`;
-    for (let k = 1; k < COLS; k++) out += `<path d="M${14 + k * CELL} 122V290"/>`;
-    for (let k = 1; k < FLOOR_ROWS; k++) out += `<path d="M14 ${122 + k * CELL}H326"/>`;
-    out += `</g>`;
 
-    // placed furniture: rugs first (underlays), then wall pieces, then floor pieces
+    out += `<g clip-path="url(#${cid})">`;
+    // Rule 1: one continuous room; wall = top 4 tile rows, floor = 6 rows below.
+    out += `<rect x="0" y="0" width="${ROOM_W}" height="${FLOOR_Y}" fill="url(#${pid})"/>`;
+    out += `<rect x="0" y="${FLOOR_Y}" width="${ROOM_W}" height="${ROOM_H - FLOOR_Y}" fill="url(#${fid})"/>`;
+    out += `<rect x="0" y="0" width="${ROOM_W}" height="3" fill="rgba(255,255,255,.4)"/>`;
+    out += `<rect x="0" y="0" width="3" height="${ROOM_H}" fill="rgba(255,255,255,.3)"/>`;
+    out += `<rect x="0" y="${FLOOR_Y - 2}" width="${ROOM_W}" height="2" fill="${wallDark}"/>`;
+
     const placed = owned.filter(isPlaced);
-    const rugs = placed.filter((o) => o.slot === "rug").sort((a, b) => a.id - b.id);
+    const rugs = placed.filter((o) => isRug(o.slot))
+      .sort((a, b) => boxFor(a).bottom - boxFor(b).bottom || a.x - b.x || a.id - b.id);
     const wallItems = placed.filter((o) => isWall(o.slot)).sort((a, b) => a.id - b.id);
-    const floorItems = placed.filter((o) => !isWall(o.slot) && o.slot !== "rug")
-      .sort((a, b) => (a.y - b.y) || (a.id - b.id));
-    const drawItem = (o) => {
-      const r = itemRect(o);
-      const ring = selItem && selItem.id === o.id
-        ? `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="none" stroke="#76f9af" stroke-width="2" stroke-dasharray="5 3"/>` : "";
-      return `<g class="room-item${selItem && selItem.id === o.id ? " selected" : ""}" data-act="room-item" data-id="${o.id}" role="button" tabindex="0">
-        <title>${HH.esc(o.name)}</title>
-        <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="transparent"/>
-        ${furnAt(o, r.x, r.y, r.w, r.h)}${ring}</g>`;
-    };
-    for (const o of rugs) out += drawItem(o);
-    for (const o of wallItems) out += drawItem(o);
-    for (const o of floorItems) out += drawItem(o);
+    const solids = placed.filter((o) => !isWall(o.slot) && !isRug(o.slot));
 
-    // automatic trophy shelf on the back wall (below the 2 wall rows)
-    out += `<polygon points="138,80 202,80 198,88 142,88" fill="#8f5a2f" stroke="${INK}" stroke-width="1.5"/>`;
-    const trophies = inventory.filter((i) => i.player_id === me.id && i.source === "trophy");
-    if (trophies.length && HH.itemSvg) {
-      trophies.slice(0, 6).forEach((t, i) => {
-        const svg = HH.itemSvg(t);
-        out += svg.replace("<svg ", `<svg x="${142 + i * 9}" y="66" width="9" height="13" `);
-      });
-      if (trophies.length > 6) out += `<text x="198" y="78" text-anchor="end" font-family="Space Mono, monospace" font-size="7" fill="${INK}">+${trophies.length - 6}</text>`;
-    } else {
-      out += `<text x="170" y="76" text-anchor="middle" font-family="Space Mono, monospace" font-size="7" fill="#5d5878">trophy shelf</text>`;
+    const itemSvg = (o, box) => {
+      const sel = selItem && selItem.id === o.id;
+      const f = box.foot;
+      const ring = sel
+        ? `<rect class="sel-ring" x="${f.x + 0.5}" y="${f.y + 0.5}" width="${f.w - 1}" height="${f.h - 1}" fill="rgba(118,249,175,.12)" stroke="#76f9af" stroke-width="1.5" stroke-dasharray="4 2.5"/>`
+        : "";
+      return `<g class="room-item${sel ? " selected" : ""}" data-act="room-item" data-id="${o.id}" role="button" tabindex="0">
+        <title>${HH.esc(o.name)}</title>
+        <rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" fill="transparent"/>
+        ${furnSprite(o, box.x, box.y)}${ring}
+      </g>`;
+    };
+
+    // 2. rugs (underlays)
+    for (const o of rugs) out += itemSvg(o, floorBox(o));
+
+    // Soft contact shadow: one row of a darker floor shade under each floor piece
+    // except rugs (Rule: colors and outlines).
+    for (const o of solids) {
+      const box = floorBox(o), sy = box.foot.y + box.foot.h;
+      if (sy < ROOM_H && box.foot.w > 4) {
+        out += `<rect x="${box.foot.x + 2}" y="${sy}" width="${box.foot.w - 4}" height="1" fill="${shadowFill}"/>`;
+      }
+    }
+
+    // 3. wall items
+    for (const o of wallItems) out += itemSvg(o, wallBox(o));
+
+    // 4. floor pieces + pet, sorted by the bottom row of the footprint, then left to right
+    const stage = solids.map((o) => {
+      const box = floorBox(o);
+      return { kind: "item", o, box, sortBottom: box.foot.y + box.foot.h, sortX: box.x, id: o.id };
+    });
+    if (pet) {
+      const cell = petCellFor(placed);
+      if (cell) {
+        const bottom = FLOOR_Y + (cell.y + 1) * TILE;
+        stage.push({
+          kind: "pet", html: petSprite(pet, cell.x * TILE, bottom - 18),
+          sortBottom: bottom, sortX: cell.x * TILE, id: -1,
+        });
+      }
+    }
+    stage.sort((a, b) => (a.sortBottom - b.sortBottom) || (a.sortX - b.sortX) || (a.id - b.id));
+    for (const ent of stage) {
+      out += ent.kind === "item" ? itemSvg(ent.o, ent.box) : ent.html;
     }
 
     // placement grid + ghost preview while a piece is picked up
     if (selItem) {
       const wallMode = isWall(selItem.slot);
-      const x0 = wallMode ? WALL_X : FLOOR_X, y0 = wallMode ? WALL_Y : FLOOR_Y;
-      const rows = gridRows(selItem.slot);
-      out += `<g class="room-grid-guide" stroke="rgba(255,255,255,.45)" stroke-width="1" aria-hidden="true">`;
-      for (let k = 0; k <= COLS; k++) out += `<path d="M${x0 + k * CELL} ${y0}V${y0 + rows * CELL}"/>`;
-      for (let k = 0; k <= rows; k++) out += `<path d="M${x0} ${y0 + k * CELL}H${x0 + COLS * CELL}"/>`;
+      const x0 = 0, y0 = wallMode ? 0 : FLOOR_Y, rows = wallMode ? WALL_ROWS : FLOOR_ROWS;
+      out += `<g class="room-grid-guide" stroke="rgba(35,33,54,.20)" stroke-width="0.75" aria-hidden="true">`;
+      for (let k = 0; k <= COLS; k++) out += `<path d="M${x0 + k * TILE} ${y0}V${y0 + rows * TILE}"/>`;
+      for (let k = 0; k <= rows; k++) out += `<path d="M${x0} ${y0 + k * TILE}H${x0 + COLS * TILE}"/>`;
       out += `</g>`;
     }
     out += `<g id="room-ghost" class="room-ghost" pointer-events="none"></g>`;
+    out += `</g>`;
 
-    const petHtml = pet && HH.creatureSvg
-      ? `<div class="room-pet" title="${HH.esc(pet.name || "Pet")}">${HH.creatureSvg(pet, { mood: pet.mood })}</div>` : "";
-    return `<div class="room-scene"><svg class="room-svg" viewBox="0 0 ${ROOM_W} ${ROOM_H}" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(me.name)}'s room" xmlns="http://www.w3.org/2000/svg">${out}</svg>${petHtml}</div>`;
+    // Outer frame: the only hard border, drawn outside the room canvas so edge tiles are never clipped.
+    out += `<rect x="${-FRAME}" y="${-FRAME}" width="${VIEW_W}" height="${FRAME}" fill="${INK}"/>`;
+    out += `<rect x="${-FRAME}" y="${ROOM_H}" width="${VIEW_W}" height="${FRAME}" fill="${INK}"/>`;
+    out += `<rect x="${-FRAME}" y="0" width="${FRAME}" height="${ROOM_H}" fill="${INK}"/>`;
+    out += `<rect x="${ROOM_W}" y="0" width="${FRAME}" height="${ROOM_H}" fill="${INK}"/>`;
+
+    return `<div class="room-scene"><svg class="room-svg" viewBox="${VIEW_X} ${VIEW_Y} ${VIEW_W} ${VIEW_H}" width="${VIEW_W * 3}" height="${VIEW_H * 3}" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(me.name)}'s room" xmlns="http://www.w3.org/2000/svg">${out}</svg></div>`;
   }
+
+  // Render the room at a whole-number pixel scale that fits its panel.
+  function fitRoomScale() {
+    const scene = document.querySelector(".room-scene");
+    const svg = scene && scene.querySelector(".room-svg");
+    if (!svg) return;
+    const avail = scene.clientWidth || VIEW_W * 3;
+    const scale = Math.min(4, Math.max(1, Math.floor(avail / VIEW_W)));
+    svg.style.width = `${VIEW_W * scale}px`;
+    svg.style.height = `${VIEW_H * scale}px`;
+  }
+  HH.fitRoomScale = fitRoomScale;
 
   function furnitureTile(c, f, opts) {
     const credit = f.official ? ` · by ${c.esc(f.artist || "Unknown artist")}` : "";
@@ -190,7 +300,7 @@
     const selItem = selId != null ? owned.find((o) => o.id === selId) : null;
     const room = roomFor(st, me.id);
     const pet = (st.payload.pets || []).find((p) => p.player_id === me.id && p.active);
-    const scene = sceneSvg(st, me, room, owned, st.payload.inventory || [], pet, selItem);
+    const scene = sceneSvg(st, me, room, owned, pet, selItem);
 
     const colorRow = (label, colors, current, act) => `
       <div class="form-row"><span class="field-label">${label}</span><div class="swatches">
@@ -199,17 +309,17 @@
 
     let selBar;
     if (selItem) {
-      const [fw, fh] = footprint(selItem.slot);
-      const where = isWall(selItem.slot) ? "on the wall" : "on the floor";
+      const m = meta(selItem);
+      const where = m.wall ? "on the wall" : "on the floor";
       selBar = `<div class="room-sel-bar">
-        <span>Placing <b>${c.esc(selItem.name)}</b> (${fw}×${fh}) — tap a tile ${where}.</span>
+        <span>Placing <b>${c.esc(selItem.name)}</b> (${m.fw}×${m.fh}) — tap a tile ${where}.</span>
         <span class="actions">
           ${isPlaced(selItem) ? `<button class="small ghost" data-act="room-remove" data-id="${selItem.id}">Put away</button>` : ""}
           <button class="small" data-act="room-cancel">Cancel</button>
         </span>
       </div>`;
     } else {
-      selBar = `<p class="muted small-text" style="margin-top:.4rem">Pick a piece from Your furniture below, then tap a tile in the room to place it. Tap a placed piece to move or put it away. Your pet wanders around and earned trophies fill the shelf.</p>`;
+      selBar = `<p class="muted small-text" style="margin-top:.4rem">Pick a piece from Your furniture below, then tap a tile in the room to place it. Tap a placed piece to move or put it away. Your pet sits in the room with your furniture.</p>`;
     }
 
     const roomPanel = `<section class="panel room-panel">
@@ -272,19 +382,25 @@
     return item ? { st, owned, item } : null;
   }
 
+  function artPoint(ev, svg) {
+    const r = svg.getBoundingClientRect();
+    return {
+      x: VIEW_X + ((ev.clientX - r.left) / r.width) * VIEW_W,
+      y: VIEW_Y + ((ev.clientY - r.top) / r.height) * VIEW_H,
+    };
+  }
+
   function eventToCell(ev, item) {
     const svg = document.querySelector(".room-svg");
     if (!svg) return null;
-    const r = svg.getBoundingClientRect();
-    const vx = ((ev.clientX - r.left) / r.width) * ROOM_W;
-    const vy = ((ev.clientY - r.top) / r.height) * ROOM_H;
-    const [fw, fh] = footprint(item.slot);
+    const p = artPoint(ev, svg);
+    const m = meta(item);
     const wall = isWall(item.slot);
-    const ox = wall ? WALL_X : FLOOR_X, oy = wall ? WALL_Y : FLOOR_Y;
-    let gx = Math.round((vx - ox) / CELL - fw / 2);
-    let gy = Math.round((vy - oy) / CELL - fh / 2);
-    gx = Math.max(0, Math.min(COLS - fw, gx));
-    gy = Math.max(0, Math.min(gridRows(item.slot) - fh, gy));
+    const ox = 0, oy = wall ? 0 : FLOOR_Y;
+    let gx = Math.round((p.x - ox) / TILE - m.fw / 2);
+    let gy = Math.round((p.y - oy) / TILE - m.fh / 2);
+    gx = Math.max(0, Math.min(COLS - m.fw, gx));
+    gy = Math.max(0, Math.min(zoneRows(item.slot) - m.fh, gy));
     return { x: gx, y: gy };
   }
 
@@ -293,7 +409,8 @@
     const ghost = document.getElementById("room-ghost");
     if (!ghost) return;
     if (!ctx) { ghost.innerHTML = ""; return; }
-    const svg = ghost.ownerSVGElement;
+    const svg = ghost.ownerSVGElement || document.querySelector(".room-svg");
+    if (!svg) return;
     const r = svg.getBoundingClientRect();
     if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) {
       ghost.innerHTML = "";
@@ -302,13 +419,11 @@
     const cell = eventToCell(ev, ctx.item);
     if (!cell) return;
     const ok = validPlace(ctx.owned, ctx.item, cell.x, cell.y);
-    const [fw, fh] = footprint(ctx.item.slot);
-    const wall = isWall(ctx.item.slot);
-    const x = (wall ? WALL_X : FLOOR_X) + cell.x * CELL;
-    const y = (wall ? WALL_Y : FLOOR_Y) + cell.y * CELL;
-    ghost.innerHTML = `<g opacity=".85">
-      <rect x="${x}" y="${y}" width="${fw * CELL}" height="${fh * CELL}" fill="${ok ? "rgba(118,249,175,.22)" : "rgba(249,118,118,.28)"}" stroke="${ok ? "#76f9af" : "#f97676"}" stroke-width="2" stroke-dasharray="5 3"/>
-      ${furnAt(ctx.item, x, y, fw * CELL, fh * CELL)}
+    const box = candidate(ctx.item, cell.x, cell.y);
+    const f = box.foot;
+    ghost.innerHTML = `<g opacity=".9">
+      <rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" fill="${ok ? "rgba(118,249,175,.24)" : "rgba(249,118,118,.28)"}" stroke="${ok ? "#76f9af" : "#f97676"}" stroke-width="1.5" stroke-dasharray="3 2"/>
+      ${furnSprite(ctx.item, box.x, box.y)}
     </g>`;
   }
 
@@ -347,6 +462,7 @@
     };
     const afterSelect = () => {
       if (HH.rerender) HH.rerender();
+      fitRoomScale();
       const panel = document.querySelector(".room-panel");
       if (panel && panel.scrollIntoView) panel.scrollIntoView({ block: "center", behavior: "smooth" });
     };
@@ -357,6 +473,7 @@
     HH.actions["room-cancel"] = () => {
       selId = null;
       if (HH.rerender) HH.rerender();
+      fitRoomScale();
     };
     HH.actions["room-remove"] = (el) => {
       const id = +el.dataset.id;
@@ -386,6 +503,7 @@
         ev.preventDefault();
         selId = null;
         if (HH.rerender) HH.rerender();
+        fitRoomScale();
       }
     });
 
@@ -396,8 +514,10 @@
       if (!t || !t.classList || !t.classList.contains("room-item")) return;
       ev.preventDefault();
       selId = +t.dataset.id;
-      if (HH.rerender) HH.rerender();
+      afterSelect();
     });
+
+    window.addEventListener("resize", fitRoomScale);
   }
   boot();
 })();

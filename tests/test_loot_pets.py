@@ -354,9 +354,34 @@ class TestRooms(EngineCase):
     def test_starter_furniture_and_shop_and_placement(self):
         import rooms
         furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
-        self.assertEqual(len(furn), 15)
+        self.assertEqual(len(furn), 17)
         self.assertTrue(all(f["official"] == 1 and f["artist"] == "Habit Hero" for f in furn))
-        self.assertTrue(all(0 <= p[0] < 24 and 0 <= p[1] < 24 for f in furn for p in json.loads(f["pixels"])))
+        for f in furn:
+            t = rooms.FURNITURE_TYPES[f["slot"]]
+            self.assertEqual((f["fw"], f["fh"], f["overhang"]), (t["fw"], t["fh"], t["overhang"]), f["name"])
+            cw, ch = rooms.canvas_size(f["slot"])
+            pixels = json.loads(f["pixels"])
+            self.assertTrue(all(0 <= p[0] < cw and 0 <= p[1] < ch for p in pixels), f["name"])
+            # No ink outlines on furniture: starter art uses main/light/dark/accent/white only.
+            self.assertTrue(all(p[2] in "mldaw" for p in pixels), f["name"])
+        self.assertEqual(rooms.FOOTPRINTS, {
+            "bed": (3, 3), "desk": (3, 1), "bookshelf": (2, 1), "plant": (1, 1), "tree": (1, 1),
+            "rug": (4, 2), "rug_small": (2, 1), "window": (2, 2), "picture": (1, 1), "banner": (2, 1),
+        })
+        self.assertEqual(rooms.canvas_size("bed"), (48, 64))
+        self.assertEqual(rooms.canvas_size("desk"), (48, 40))
+        self.assertEqual(rooms.canvas_size("bookshelf"), (32, 48))
+        self.assertEqual(rooms.canvas_size("plant"), (16, 32))
+        self.assertEqual(rooms.canvas_size("tree"), (16, 48))
+        self.assertEqual(rooms.canvas_size("rug"), (64, 32))
+        self.assertEqual(rooms.canvas_size("rug_small"), (32, 16))
+        self.assertEqual(rooms.canvas_size("window"), (32, 32))
+        self.assertEqual(rooms.canvas_size("picture"), (16, 16))
+        self.assertEqual(rooms.canvas_size("banner"), (32, 16))
+        self.assertEqual((rooms.GRID_COLS, rooms.WALL_ROWS, rooms.FLOOR_ROWS), (13, 4, 6))
+        self.assertEqual((rooms.ROOM_W, rooms.ROOM_H, rooms.FLOOR_Y), (208, 160, 64))
+        names = {f["name"] for f in furn}
+        self.assertTrue({"Oak Bookshelf", "Trophy Shelf", "Cozy Bed", "Round Rug", "Star Rug"} <= names)
         bed = next(f for f in furn if f["slot"] == "bed")
         heroes._apply_xp_gold(self.conn, self.kid_id, 0, 50)
         res = rooms.buy_furniture(self.conn, {"furniture_id": bed["id"]}, self.heroes)
@@ -367,7 +392,7 @@ class TestRooms(EngineCase):
         self.assertEqual((placed["x"], placed["y"]), (2, 0))
         owned = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (res["owned_id"],)).fetchone()
         self.assertEqual((owned["x"], owned["y"]), (2, 0))
-        # A 3x4 bed at column 11 runs off the 13-column grid.
+        # A 3-tile-wide bed at column 11 runs off the 13-column grid.
         with self.assertRaises(ValueError):
             rooms.place_furniture(self.conn, {"owned_id": res["owned_id"], "x": 11, "y": 0}, self.heroes)
         rooms.remove_furniture(self.conn, {"owned_id": res["owned_id"]}, self.heroes)
@@ -383,34 +408,49 @@ class TestRooms(EngineCase):
     def test_wall_spots_and_furniture_loot_drop_and_undo(self):
         import rooms
         furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
-        walls = [f for f in furn if f["slot"] == "wall"]
+        pictures = [f for f in furn if f["slot"] == "picture"]
         rugs = [f for f in furn if f["slot"] == "rug"]
+        small_rugs = [f for f in furn if f["slot"] == "rug_small"]
         heroes._apply_xp_gold(self.conn, self.kid_id, 0, 200)
-        a = rooms.buy_furniture(self.conn, {"furniture_id": walls[0]["id"]}, self.heroes)
-        b = rooms.buy_furniture(self.conn, {"furniture_id": walls[1]["id"]}, self.heroes)
-        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "x": 2, "y": 0}, self.heroes)
-        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "x": 8, "y": 0}, self.heroes)
+        a = rooms.buy_furniture(self.conn, {"furniture_id": pictures[0]["id"]}, self.heroes)
+        b = rooms.buy_furniture(self.conn, {"furniture_id": pictures[1]["id"]}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "x": 2, "y": 1}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": a["owned_id"], "x": 8, "y": 3}, self.heroes)
         row = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (a["owned_id"],)).fetchone()
-        self.assertEqual((row["x"], row["y"]), (8, 0))
-        rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 2, "y": 0}, self.heroes)
+        self.assertEqual((row["x"], row["y"]), (8, 3))
+        rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 2, "y": 1}, self.heroes)
         with self.assertRaises(ValueError):
-            rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 8, "y": 0}, self.heroes)
-        # Wall pieces can't go off the 3-row wall grid.
+            rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 8, "y": 3}, self.heroes)
+        # Wall pieces can't go off the 4-row wall grid.
         with self.assertRaises(ValueError):
-            rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 2, "y": 2}, self.heroes)
-        # Rugs are underlays: two rugs can share tiles.
+            rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 2, "y": 4}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": b["owned_id"], "x": 2, "y": 2}, self.heroes)
+        # A 2x2 window cannot hang at row 3 (3 + 2 > 4), but fits at row 2.
+        window = next(f for f in furn if f["slot"] == "window")
+        w = rooms.buy_furniture(self.conn, {"furniture_id": window["id"]}, self.heroes)
+        with self.assertRaises(ValueError):
+            rooms.place_furniture(self.conn, {"owned_id": w["owned_id"], "x": 4, "y": 3}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": w["owned_id"], "x": 4, "y": 2}, self.heroes)
+        # Rugs are underlays: both rugs can share tiles.
         r1 = rooms.buy_furniture(self.conn, {"furniture_id": rugs[0]["id"]}, self.heroes)
-        r2 = rooms.buy_furniture(self.conn, {"furniture_id": rugs[1]["id"]}, self.heroes)
+        r2 = rooms.buy_furniture(self.conn, {"furniture_id": small_rugs[0]["id"]}, self.heroes)
         rooms.place_furniture(self.conn, {"owned_id": r1["owned_id"], "x": 3, "y": 3}, self.heroes)
         rooms.place_furniture(self.conn, {"owned_id": r2["owned_id"], "x": 3, "y": 3}, self.heroes)
+        # A 4x2 rug can't sit at floor row 5 (5 + 2 > 6); a 2x1 small rug can.
+        with self.assertRaises(ValueError):
+            rooms.place_furniture(self.conn, {"owned_id": r1["owned_id"], "x": 3, "y": 5}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": r2["owned_id"], "x": 3, "y": 5}, self.heroes)
         # Solid floor pieces can't overlap each other.
         desk = next(f for f in furn if f["slot"] == "desk")
         d = rooms.buy_furniture(self.conn, {"furniture_id": desk["id"]}, self.heroes)
         rooms.place_furniture(self.conn, {"owned_id": d["owned_id"], "x": 4, "y": 4}, self.heroes)
-        corner = next(f for f in furn if f["slot"] == "corner")
-        c = rooms.buy_furniture(self.conn, {"furniture_id": corner["id"]}, self.heroes)
+        plant = next(f for f in furn if f["slot"] == "plant")
+        c = rooms.buy_furniture(self.conn, {"furniture_id": plant["id"]}, self.heroes)
         with self.assertRaises(ValueError):
             rooms.place_furniture(self.conn, {"owned_id": c["owned_id"], "x": 4, "y": 4}, self.heroes)
+        rooms.place_furniture(self.conn, {"owned_id": c["owned_id"], "x": 4, "y": 5}, self.heroes)
+        # A floor piece can overlap a rug (rugs are drawn underneath).
+        rooms.place_furniture(self.conn, {"owned_id": c["owned_id"], "x": 3, "y": 3}, self.heroes)
         # a furniture drop from loot is granted and undone with its ledger entry
         item = rooms.roll_furniture_drop(self.conn, AlwaysDrop(), self.kid_id, 999)
         self.assertIsNotNone(item)
@@ -422,7 +462,7 @@ class TestRooms(EngineCase):
         import rooms
         furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
         bed = next(f for f in furn if f["slot"] == "bed")
-        wall = next(f for f in furn if f["slot"] == "wall")
+        wall = next(f for f in furn if f["slot"] == "picture")
         heroes._apply_xp_gold(self.conn, self.kid_id, 0, 100)
         b = rooms.buy_furniture(self.conn, {"furniture_id": bed["id"]}, self.heroes)
         w = rooms.buy_furniture(self.conn, {"furniture_id": wall["id"]}, self.heroes)
@@ -433,15 +473,65 @@ class TestRooms(EngineCase):
         rw = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (w["owned_id"],)).fetchone()
         self.assertEqual((rb["x"], rb["y"], rb["spot"]), (2, 0, None))
         self.assertEqual((rw["x"], rw["y"], rw["spot"]), (0, 0, None))
+        # Every legacy fixed spot lands on a valid tile for its new footprint.
+        self.assertEqual(rooms.LEGACY_SPOT_COORDS["corner2"], (11, 5))
+        self.assertTrue(rooms._placement_fits(11, 5, "plant"))
+        self.assertTrue(rooms._placement_fits(2, 0, "bed"))
+        self.assertTrue(rooms._placement_fits(8, 0, "desk"))
+
+    def test_legacy_furniture_art_and_placements_migrate(self):
+        import rooms
+        n = heroes.now_iso()
+        old_pixels = json.dumps([[0, 0, "m"], [12, 12, "a"], [23, 23, "d"]])
+        custom = self.conn.execute(
+            """INSERT INTO custom_furniture (name, slot, rarity, price, color, accent, pixels, official, created, updated)
+               VALUES ('Old Corner Thing', 'corner', 'common', 20, '#4caf6a', '#c06a3a', ?, 0, ?, ?)""",
+            (old_pixels, n, n),
+        ).lastrowid
+        old_wall = self.conn.execute(
+            """INSERT INTO custom_furniture (name, slot, rarity, price, color, accent, pixels, official, created, updated)
+               VALUES ('Old Banner', 'wall', 'common', 20, '#f976e4', '#76e9f9', ?, 0, ?, ?)""",
+            (old_pixels, n, n),
+        ).lastrowid
+        self.assertEqual(rooms.migrate_furniture(self.conn), 2)
+        row = self.conn.execute("SELECT * FROM custom_furniture WHERE id=?", (custom,)).fetchone()
+        self.assertEqual((row["slot"], row["fw"], row["fh"], row["overhang"]), ("plant", 1, 1, 16))
+        px = json.loads(row["pixels"])
+        cw, ch = rooms.canvas_size("plant")
+        self.assertTrue(px and all(0 <= x < cw and 0 <= y < ch for x, y, _ in px))
+        wall = self.conn.execute("SELECT * FROM custom_furniture WHERE id=?", (old_wall,)).fetchone()
+        self.assertEqual((wall["slot"], wall["fw"], wall["fh"], wall["overhang"]), ("banner", 2, 1, 0))
+        # migrate_furniture is idempotent
+        self.assertEqual(rooms.migrate_furniture(self.conn), 0)
+        # An old free placement that is now off-grid gets moved to the nearest free tile.
+        heroes._apply_xp_gold(self.conn, self.kid_id, 0, 50)
+        bed = self.conn.execute("SELECT * FROM custom_furniture WHERE slot='bed' ORDER BY id").fetchone()
+        b = rooms.buy_furniture(self.conn, {"furniture_id": bed["id"]}, self.heroes)
+        self.conn.execute("UPDATE player_furniture SET x=0, y=4 WHERE id=?", (b["owned_id"],))
+        self.assertEqual(rooms.reconcile_placements(self.conn), 1)
+        row = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (b["owned_id"],)).fetchone()
+        self.assertEqual((row["x"], row["y"]), (0, 3))
+        self.assertTrue(rooms._placement_fits(row["x"], row["y"], "bed"))
 
     def test_gm_furniture_draw_and_official_protection(self):
         import rooms
-        data = {"name": "Test Lamp", "slot": "corner", "rarity": "common", "color": "#f9c076",
+        data = {"name": "Test Lamp", "slot": "plant", "rarity": "common", "color": "#f9c076",
                 "accent": "#5d5878", "pixels": [[1, 1, "m"], [2, 2, "a"]]}
         item = rooms.save_custom_furniture(self.conn, data, self.gm)
-        self.assertEqual((item["slot"], item["price"], item["official"]), ("corner", 20, 0))
-        owned = self.conn.execute("SELECT * FROM custom_furniture WHERE id=?", (item["id"],)).fetchone()
+        self.assertEqual((item["slot"], item["price"], item["official"]), ("plant", 20, 0))
+        self.assertEqual((item["fw"], item["fh"], item["overhang"], item["canvas_w"], item["canvas_h"]),
+                         (1, 1, 16, 16, 32))
+        # Editing a piece to a larger canvas keeps its art and re-fits hero placements.
         rooms.give_furniture(self.conn, self.kid_id, item["id"])
+        owned_row = self.conn.execute("SELECT * FROM player_furniture WHERE furniture_id=?", (item["id"],)).fetchone()
+        rooms.place_furniture(self.conn, {"owned_id": owned_row["id"], "x": 12, "y": 5}, self.heroes)
+        edited = rooms.save_custom_furniture(self.conn, {
+            "id": item["id"], "name": "Test Tree", "slot": "tree", "rarity": "common",
+            "color": "#f9c076", "accent": "#5d5878", "pixels": [[1, 1, "m"], [2, 2, "a"]],
+        }, self.gm)
+        self.assertEqual((edited["slot"], edited["fw"], edited["fh"], edited["overhang"]), ("tree", 1, 1, 32))
+        placed = self.conn.execute("SELECT * FROM player_furniture WHERE id=?", (owned_row["id"],)).fetchone()
+        self.assertEqual((placed["x"], placed["y"]), (12, 5))
         with self.assertRaises(ValueError):
             rooms.delete_custom_furniture(self.conn, {"id": item["id"]}, self.gm)
         official = self.conn.execute("SELECT * FROM custom_furniture WHERE official=1 LIMIT 1").fetchone()
@@ -451,7 +541,9 @@ class TestRooms(EngineCase):
         with self.assertRaises(ValueError):
             rooms.delete_custom_furniture(self.conn, {"id": official["id"]}, self.gm)
         for bad in ({"name": "Bad", "slot": "sofa", "pixels": [[1, 1, "m"]]},
-                    {"name": "Bad", "slot": "bed", "pixels": [[30, 1, "m"]]},
+                    {"name": "Bad", "slot": "bed", "pixels": [[48, 1, "m"]]},
+                    {"name": "Bad", "slot": "bed", "pixels": [[0, 64, "m"]]},
+                    {"name": "Bad", "slot": "picture", "pixels": [[16, 1, "m"]]},
                     {"name": "Bad", "slot": "bed", "pixels": []}):
             with self.assertRaises(ValueError):
                 rooms.save_custom_furniture(self.conn, bad, self.gm)

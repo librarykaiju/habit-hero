@@ -447,6 +447,9 @@ def _schema_sql() -> str:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             slot TEXT NOT NULL,
+            fw INTEGER,
+            fh INTEGER,
+            overhang INTEGER,
             rarity TEXT NOT NULL DEFAULT 'common',
             price INTEGER NOT NULL DEFAULT 20,
             color TEXT NOT NULL DEFAULT '#8f5a2f',
@@ -523,6 +526,9 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "player_furniture", "x", "INTEGER")
     _ensure_column(conn, "player_furniture", "y", "INTEGER")
+    _ensure_column(conn, "custom_furniture", "fw", "INTEGER")
+    _ensure_column(conn, "custom_furniture", "fh", "INTEGER")
+    _ensure_column(conn, "custom_furniture", "overhang", "INTEGER")
     for table in ("custom_items", "custom_looks"):
         _ensure_column(conn, table, "official", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, table, "artist", "TEXT")
@@ -540,6 +546,7 @@ def init_db():
         _mark_starter_art_official(conn)
         rooms.ensure_starter_furniture(conn)
         rooms.migrate_legacy_spots(conn)
+        rooms.reconcile_placements(conn)
 
 
 DEFAULT_IMPORT_PIN = "0000"
