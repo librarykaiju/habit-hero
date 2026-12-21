@@ -63,10 +63,6 @@ def _star(c, cx, cy, p, s=2):
 def _bed_cells(color, accent, starry=False):
     """Top-down bed, headboard at the top (24x24 grid)."""
     c = {}
-    _rect(c, 3, 0, 20, 0, "k")
-    _rect(c, 2, 1, 2, 23, "k")
-    _rect(c, 21, 1, 21, 23, "k")
-    _rect(c, 3, 23, 20, 23, "k")
     _rect(c, 4, 1, 19, 22, "a")
     _paint(c, [(4, 1), (5, 1), (6, 1), (7, 1)], "w")
     _rect(c, 5, 4, 18, 21, "w")
@@ -89,15 +85,15 @@ def _rug_cells(color, accent, star=False):
     """Top-down rug filling the tile."""
     c = {}
     if star:
-        _rect(c, 1, 1, 22, 22, "k")
-        _rect(c, 2, 2, 21, 21, "d")
+        _rect(c, 1, 1, 22, 22, "d")
+        _rect(c, 2, 2, 21, 21, "m")
         _rect(c, 3, 3, 20, 20, "m")
         _rect(c, 5, 5, 18, 18, "a")
         _rect(c, 6, 6, 17, 17, "m")
         _star(c, 12, 12, "a", 4)
         _paint(c, [(7, 7), (8, 7), (7, 8), (16, 16), (17, 16)], "w")
     else:
-        _ellipse(c, 12, 12, 11.0, 11.0, "k")
+        _ellipse(c, 12, 12, 11.0, 11.0, "d")
         _ellipse(c, 12, 12, 10.0, 10.0, "m")
         _ellipse(c, 12, 12, 7.5, 7.5, "a")
         _ellipse(c, 12, 12, 5.5, 5.5, "m")
@@ -109,7 +105,7 @@ def _rug_cells(color, accent, star=False):
 def _desk_cells():
     """Top-down desk with a chair, seen from above."""
     c = {}
-    _rect(c, 2, 2, 21, 16, "k")
+    _rect(c, 2, 2, 21, 16, "d")
     _rect(c, 3, 3, 20, 15, "m")
     _paint(c, [(3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (3, 4), (3, 5), (3, 6)], "l")
     _paint(c, [(20, 15), (19, 15), (18, 15), (17, 15), (20, 14), (20, 13), (14, 15)], "d")
@@ -120,7 +116,7 @@ def _desk_cells():
     _rect(c, 13, 5, 18, 7, "w")
     _paint(c, [(13, 7), (14, 7), (15, 7), (16, 7)], "l")
     # chair below the desk
-    _rect(c, 8, 17, 15, 23, "k")
+    _rect(c, 8, 17, 15, 23, "d")
     _rect(c, 9, 18, 14, 22, "m")
     _paint(c, [(9, 18), (10, 18), (11, 18), (9, 19)], "l")
     _paint(c, [(14, 22), (13, 22), (12, 22), (14, 21)], "d")
@@ -230,7 +226,7 @@ def _mirror_cells():
 def _potted_plant_cells():
     """Top-down potted plant."""
     c = {}
-    _ellipse(c, 12, 12, 8.0, 8.0, "k")
+    _ellipse(c, 12, 12, 8.0, 8.0, "d")
     _ellipse(c, 12, 12, 7.0, 7.0, "a")
     _ellipse(c, 12, 12, 5.6, 5.6, "d")
     _ellipse(c, 12, 11, 5.0, 4.6, "m")
@@ -247,11 +243,11 @@ def _potted_plant_cells():
 def _floor_lamp_cells():
     """Top-down lamp: round shade with a glowing centre."""
     c = {}
-    _ellipse(c, 12, 12, 9.5, 9.5, "k")
+    _ellipse(c, 12, 12, 9.5, 9.5, "d")
     _ellipse(c, 12, 12, 8.5, 8.5, "m")
     _ellipse(c, 12, 12, 5.5, 5.5, "l")
     _ellipse(c, 12, 12, 2.6, 2.6, "a")
-    _ellipse(c, 12, 12, 1.0, 1.0, "k")
+    _ellipse(c, 12, 12, 1.0, 1.0, "d")
     _paint(c, [(8, 6), (9, 5), (10, 5)], "w")
     _paint(c, [(16, 18), (17, 17), (18, 16)], "d")
     return _cells(c)
@@ -260,7 +256,7 @@ def _floor_lamp_cells():
 def _small_tree_cells():
     """Top-down small tree canopy."""
     c = {}
-    _ellipse(c, 12, 12, 11.2, 11.2, "k")
+    _ellipse(c, 12, 12, 11.2, 11.2, "d")
     _ellipse(c, 12, 12, 10.0, 10.0, "m")
     _ellipse(c, 9, 9, 5.0, 4.6, "l")
     _ellipse(c, 15, 15, 4.4, 4.0, "d")
