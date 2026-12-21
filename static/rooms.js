@@ -7,7 +7,7 @@
   const SPOT_LABELS = {
     bed: "Bed", desk: "Desk", rug: "Rug", rug2: "Second rug", window: "Window",
     wall1: "Back wall left", wall2: "Back wall right", wall3: "Left wall", wall4: "Right wall",
-    corner: "Back-right corner", corner2: "Front-right corner",
+    corner: "Right corner", corner2: "Front-left corner",
   };
   // Animal-Crossing-style 3/4 cutaway room: back wall plus angled left and right walls.
   const WALL_SPOTS = new Set(["window", "wall1", "wall2", "wall3", "wall4"]);
@@ -22,12 +22,12 @@
     wall4: { side: "right", t0: 0.20, t1: 0.64, bottom: 28, height: 44 },
   };
   const SPOT_RECTS = {
-    rug: [78, 136, 184, 104],
-    rug2: [132, 204, 88, 40],
-    bed: [62, 150, 86, 90],
-    desk: [146, 124, 82, 64],
-    corner: [238, 122, 44, 44],
-    corner2: [252, 198, 46, 46],
+    rug: [86, 172, 160, 70],
+    rug2: [206, 194, 88, 46],
+    bed: [78, 124, 80, 80],
+    desk: [160, 124, 84, 64],
+    corner: [250, 148, 46, 46],
+    corner2: [38, 204, 46, 46],
   };
   const DRAW_ORDER = ["rug", "rug2", "bed", "desk", "corner", "corner2", "wall1", "window", "wall2", "wall3", "wall4"];
   const SLOT_LABELS = { bed: "Bed", desk: "Desk", rug: "Rug", window: "Window", wall: "Wall decor", corner: "Corner" };

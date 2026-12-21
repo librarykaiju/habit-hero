@@ -87,23 +87,23 @@ def _bed_cells(color, accent, starry=False):
     """3/4 view bed: narrower headboard at the back, wider foot at the front."""
     c = {}
     # headboard at the back (slightly narrower than the foot)
-    _poly(c, [(7, 1), (16, 1), (17, 7), (6, 7)], "a")
+    _poly(c, [(7, 1), (16, 1), (16.6, 7), (6.4, 7)], "a")
     _paint(c, [(9, 2), (10, 2), (11, 2), (12, 2), (13, 2), (8, 3), (9, 3), (10, 3)], "w")
     # mattress top surface, widening gently toward the foot
-    _poly(c, [(6, 7), (17, 7), (20, 13), (3, 13)], "l")
+    _poly(c, [(6.4, 7), (16.6, 7), (18.6, 13), (5.4, 13)], "l")
     # pillow near the headboard
-    _poly(c, [(7.2, 7.6), (15.8, 7.6), (16.4, 9.4), (6.6, 9.4)], "w")
+    _poly(c, [(7.4, 7.6), (15.6, 7.6), (16.2, 9.4), (6.8, 9.4)], "w")
     _paint(c, [(9, 8), (10, 8), (11, 8), (12, 8), (13, 8), (8, 9), (14, 9)], "l")
     # blanket covering the front of the bed
-    _poly(c, [(7, 10), (16, 10), (20, 17), (4, 17)], "m")
+    _poly(c, [(7.2, 10), (15.8, 10), (18.2, 17), (5.8, 17)], "m")
     _paint(c, [(8, 10), (9, 10), (10, 10), (11, 10), (12, 10), (13, 10)], "l")
     _paint(c, [(10, 12), (11, 13), (12, 14), (13, 15), (14, 12), (15, 13), (16, 14), (9, 15),
                (12, 12), (17, 15)], "d")
     # foot/front frame, wider and closer
-    _poly(c, [(4, 17), (20, 17), (20, 21), (4, 21)], "a")
-    _rect(c, 4, 21, 5, 23, "a")
-    _rect(c, 18, 21, 20, 23, "a")
-    _paint(c, [(5, 18), (6, 18), (7, 18)], "w")
+    _poly(c, [(5.8, 17), (18.2, 17), (18.2, 21), (5.8, 21)], "a")
+    _rect(c, 5, 21, 6, 23, "a")
+    _rect(c, 18, 21, 19, 23, "a")
+    _paint(c, [(6, 18), (7, 18), (8, 18)], "w")
     if starry:
         for (x, y) in [(9, 11), (15, 11), (7, 14), (17, 14), (12, 15), (10, 16), (14, 16)]:
             if (x, y) in c:
@@ -116,9 +116,9 @@ def _rug_cells(color, accent, star=False):
     """3/4 view floor rug: narrower at the back, wider toward the viewer."""
     c = {}
     if star:
-        _poly(c, [(5, 2), (19, 2), (21, 22), (3, 22)], "d")
-        _poly(c, [(6.4, 4), (17.6, 4), (19, 20), (5, 20)], "m")
-        _poly(c, [(7.6, 6), (16.4, 6), (17.4, 18), (6.6, 18)], "a")
+        _poly(c, [(5, 2), (19, 2), (20, 22), (4, 22)], "d")
+        _poly(c, [(6.4, 4), (17.6, 4), (18.4, 20), (5.6, 20)], "m")
+        _poly(c, [(7.6, 6), (16.4, 6), (17.2, 18), (6.8, 18)], "a")
         _poly(c, [(8.8, 8), (15.2, 8), (16, 16), (8, 16)], "m")
         _star(c, 12, 12, "a", 2)
         _paint(c, [(8, 8), (9, 7), (10, 7), (7, 9)], "w")
@@ -136,10 +136,10 @@ def _rug_cells(color, accent, star=False):
 def _desk_cells():
     """3/4 view desk: narrower back edge, wider front edge and drawers."""
     c = {}
-    # top surface: slightly narrower at the back, wider at the front
-    _poly(c, [(4, 5), (19, 5), (20, 12), (3, 12)], "m")
+    # top surface: barely narrower at the back, slightly wider at the front
+    _poly(c, [(3.5, 5), (19.5, 5), (20, 12), (3, 12)], "m")
     _paint(c, [(4, 5), (5, 5), (6, 5), (7, 5), (8, 5), (9, 5), (10, 5), (11, 5), (12, 5), (13, 5),
-               (14, 5), (15, 5), (16, 5), (17, 5), (18, 5)], "l")
+               (14, 5), (15, 5), (16, 5), (17, 5), (18, 5), (19, 5)], "l")
     _paint(c, [(4, 6), (19, 6), (3, 10), (20, 10)], "l")
     # front face / drawers
     _poly(c, [(3, 12), (20, 12), (20, 19), (3, 19)], "m")
