@@ -307,7 +307,8 @@
     const seam = mix(floor, INK, 0.28), edge = mix(floor, "#ffffff", 0.22);
     const tints = [floor, mix(floor, "#ffffff", 0.07), mix(floor, INK, 0.06), mix(floor, "#ffffff", 0.03)];
     const grain = mix(floor, INK, 0.13);
-    const offsets = [0, 48, 24, 72];
+    // Offsets differ mod 48 (the plank length), so every row is staggered from the one above.
+    const offsets = [0, 24, 40, 16];
     let out = `<rect width="96" height="32" fill="${base}"/>`;
     offsets.forEach((off, row) => {
       const y = row * 8;
