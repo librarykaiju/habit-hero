@@ -117,7 +117,10 @@
     const { rows, egg } = rowsFor(pet);
     const body = pet.color || LINE_COLORS[pet.line] || "#f9c076";
     const mix = HH.mix || ((c) => c);
-    const palette = egg
+    const sil = opts && opts.silhouette;
+    const palette = sil
+      ? { o: "#232136", b: "#4a4766", l: "#5a5778", d: "#3a3754", e: "#4a4766", w: "#4a4766", p: "#4a4766", a: "#4a4766", g: "#4a4766", s: "#4a4766" }
+      : egg
       ? { o: "#232136", l: "#fffcf6", b: "#f9c076", w: "#ffffff" }
       : {
           o: "#232136", b: body, l: mix(body, "#ffffff", 0.45), d: mix(body, "#232136", 0.3), e: "#232136",
@@ -125,7 +128,7 @@
         };
     // Pad to a common canvas so babies look small next to elders.
     const H = 18, W = 16;
-    const drawn = egg ? rows : eyes(rows, mood);
+    const drawn = egg || sil ? rows : eyes(rows, mood);
     const padTop = Math.max(0, H - drawn.length);
     const canvas = Array.from({ length: padTop }, () => ".".repeat(W)).concat(drawn);
     return HH.pixels(canvas, palette, pet.name || "pet").replace("<svg ", '<svg class="creature" ');
@@ -151,7 +154,7 @@
       const have = Math.min(pet.hatch_days || 0, pet.hatch_need || 7), need = pet.hatch_need || 7;
       main = c.panel("A mysterious egg", c.PILLS[3], "~/pets/egg.txt", `
         <div class="pet-stage" style="--pet-bg:${HH.mix("#f9c076", "#fffcf6", 0.5)}">${creatureSvg(pet)}</div>
-        <p style="margin-top:.75rem"><strong>${have} of ${need} habit days.</strong> Your egg hatches after a week of habit days, into a pet that matches the habits you did most.</p>
+        <p style="margin-top:.75rem"><strong>${have} of ${need} habit days.</strong> Your egg hatches after a week of habit days, into a pet that matches the habits you did most${mine.some((p) => p.line) ? ", picking a kind you don't have yet" : ""}.</p>
         ${c.bar(Math.round(have / need * 100), c.PILLS[3])}`);
     } else {
       const bubble = pet.mood === "hungry" ? "treat?" : pet.mood === "napping" ? "z Z" : "♥";
@@ -174,13 +177,46 @@
           <button class="primary" data-act="pet-feed" data-id="${pet.id}" ${treats < 1 ? "disabled" : ""}>Give a treat (${treats} left)</button>
           <button class="gold" data-act="pet-play" data-id="${pet.id}" ${pet.played_today ? "disabled" : ""}>${pet.played_today ? "Played today" : "Play"}</button>
         </div>
-        <p class="muted small-text" style="margin-top:.6rem">Each habit day earns a treat. Pets never get sick or run away; when meters are low they just nap. ${next ? `Bond ${pet.bond} of ${next} to grow.` : "Fully grown into an elder."}</p>
+        <p class="muted small-text" style="margin-top:.6rem">When meters are low, pets just nap. ${next ? `Bond ${pet.bond} of ${next} to grow.` : "Fully grown into an elder."}</p>
         <details><summary>Rename</summary><form class="actions" data-form="pet-rename" data-id="${pet.id}" style="margin-top:.5rem"><input name="name" maxlength="24" value="${c.esc(pet.name)}" aria-label="Pet name"><button class="small primary" type="submit">Save</button></form></details>`);
     }
+    const shimmers = me.shimmers || 0;
+    const shimmerBtn = pet && pet.stage !== "egg" && shimmers > 0
+      ? `<button class="small" data-act="pet-shimmer" data-id="${pet.id}">Give a Shimmer treat (${shimmers})</button>` : "";
+    if (shimmerBtn) main = main.replace(/(<button class="gold" data-act="pet-play"[^>]*>[^<]*<\/button>)/, `$1${shimmerBtn}`);
+
+    const about = c.panel("About pets", c.PILLS[5], "~/pets/readme.txt", `
+      <div class="pet-about">
+        <p><strong>Hatching.</strong> Every hero starts with an egg. A week of habit days hatches it into the pet that matches the habits you did most.</p>
+        <p><strong>Care.</strong> Treats fill Full, play fills Happy, and care builds Bond, which only goes up. Each habit day earns a treat, and quests earn one (two if hard). Pets never get sick or run away.</p>
+        <p><strong>Collecting.</strong> Each time a pet grows up, a new egg appears. It hatches into a kind you don't have yet. Once you have all six, an extra egg cracks into a Shimmer treat that gives a pet a new color. Rare pets come from loot.</p>
+      </div>`);
+
+    // Field guide: every kind of pet, with the ones not found yet as silhouettes.
+    const owned = new Set(mine.map((p) => p.line).filter(Boolean));
+    const guideOrder = ["pebblepup", "sproutle", "dustbunny", "bookwyrm", "moonmoth", "emberkit", "slime", "kaiju"];
+    const guide = c.panel("Pet field guide", c.PILLS[7], "~/pets/field-guide.txt", `
+      <div class="pet-guide">${guideOrder.map((line) => {
+        const info = lines[line] || {};
+        const have = owned.has(line);
+        const sample = { line, stage: "grown", name: info.name || line, mood: "happy" };
+        const pic = have ? creatureSvg(sample) : creatureSvg({ ...sample, color: "#232136" }, { silhouette: true });
+        const how = info.stat ? `${info.stat} habits` : "rare loot";
+        return `<div class="guide-entry ${have ? "found" : "unfound"}">${pic}<strong>${have ? c.esc(info.name || line) : "???"}</strong><span class="muted">${how}</span></div>`;
+      }).join("")}</div>
+      <p class="muted small-text" style="margin-top:.6rem">${owned.size} of ${guideOrder.length} found.</p>`);
+
+    // Stable room: the pets that aren't out wander around. Tap one to bring it out.
+    const resting = mine.filter((p) => p !== pet);
     const stable = mine.length > 1 ? c.panel("Stable", c.PILLS[5], "~/pets/stable.txt", `
-      <div class="stable">${mine.map((p) => `<button class="${p.active ? "active" : ""}" data-act="pet-active" data-id="${p.id}" ${p.active ? "disabled" : ""}>
-        ${creatureSvg(p, { mood: p.active ? p.mood : "napping" })}<span>${c.esc(p.name)}</span><span class="muted">${p.active ? "out and about" : "resting"}</span></button>`).join("")}</div>
-      <p class="muted small-text" style="margin-top:.6rem">Only the pet that's out has meters that move. Rare pets come from loot.</p>`) : "";
+      <div class="pet-room" style="--room-n:${resting.length}">${resting.map((p, i) => {
+        const dur = 9 + (i * 3.7) % 7, delay = -((i * 2.3) % dur);
+        return `<button class="stable-pet" data-act="pet-active" data-id="${p.id}" title="Bring ${c.esc(p.name)} out"
+          style="--x:${Math.round(6 + (i + 0.5) / resting.length * 76)}%;--dur:${dur.toFixed(1)}s;--delay:${delay.toFixed(1)}s;--hop:${(0.7 + (i % 3) * 0.15).toFixed(2)}s">
+          <span class="stable-pet-body">${creatureSvg(p, { mood: p.stage === "egg" ? "egg" : "happy" })}</span><span class="stable-pet-name">${p.stage === "egg" ? `Egg ${Math.min(p.hatch_days || 0, p.hatch_need || 7)}/${p.hatch_need || 7}` : c.esc(p.name)}</span></button>`;
+      }).join("")}</div>
+      <p class="muted small-text" style="margin-top:.6rem">Tap a pet to bring it out. Only the pet that's out gets hungry or sleepy.</p>`) : "";
+
     const drawingsOn = ["1", "true", "on"].includes(String(c.setting("pet_drawings", "0")));
     const gm = me.is_gm && drawingsOn ? c.panel("Drawing to pet", c.PILLS[2], "~/gm/drawing.txt", `
       <form class="form" data-form="pet-drawing">
@@ -190,9 +226,9 @@
         <div class="form-row"><label>Drawing</label><input type="file" name="image" accept="image/png,image/jpeg,image/webp" required></div>
         <div class="actions"><button class="primary" type="submit">Bring it to life</button></div>
       </form>`) : "";
-    return `<div class="grid two"><div class="stack">${main}</div><div class="stack">${stable}${gm}${!stable && !gm ? c.panel("About pets", c.PILLS[5], "~/pets/readme.txt", `
-      <p>Every hero starts with an egg. A week of habit days hatches it into one of six lines: Pebblepup (STR), Sproutle (CON), Dust Bunny (DEX), Bookwyrm (INT), Moonmoth (WIS) or Emberkit (CHA).</p>
-      <p>Treats fill Full, play fills Happy, and care builds Bond, which only ever goes up. Rare pets like the Slime Buddy and the Kaiju Hatchling only come from loot.</p>`) : ""}</div></div>`;
+    return `<div class="stack">${about}
+      <div class="grid two"><div class="stack">${main}</div><div class="stack">${guide}</div></div>
+      ${stable}${gm}</div>`;
   };
 
   function hearts() {
@@ -233,6 +269,7 @@
       const res = await HH.act(() => HH.api("POST", "/pet/play", { pet_id: +el.dataset.id }), "So much fun!");
       if (res) hearts();
     };
+    HH.actions["pet-shimmer"] = (el) => HH.act(() => HH.api("POST", "/pet/shimmer", { pet_id: +el.dataset.id }), "Sparkle! A brand new color.");
     HH.actions["pet-active"] = (el) => HH.act(() => HH.api("POST", "/pet/active", { pet_id: +el.dataset.id }), "Swapped pets.");
     HH.forms["pet-rename"] = (f, d) => HH.act(() => HH.api("POST", "/pet/rename", { pet_id: +f.dataset.id, name: d.name }), "Renamed.");
     HH.forms["pet-drawing"] = async (f, d) => {

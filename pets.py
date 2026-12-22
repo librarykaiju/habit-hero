@@ -4,13 +4,18 @@ Pure functions; heroes.py owns the database rows.
 
 - Two meters, Full and Happy, 0 to 100. Each drifts down 20 a day and
   never goes below 20. Only the active pet's meters move.
-- Each habit day earns 1 treat (backlogged days count). Feeding a treat
-  adds 20 Full and 3 Bond.
+- Each habit day earns 1 treat (backlogged days count). Each finished
+  quest or bounty earns 1, or 2 if it's hard. Feeding a treat adds 20 Full
+  and 3 Bond.
 - One play a day adds 25 Happy and 5 Bond.
 - Bond only rises. Stages: egg, then baby, grown at 60 Bond, elder at 200.
 - The first egg hatches after 7 habit days, into the line of the stat
   those days leaned toward. Ties go to the stat ticked most recently, then
   to the usual STR, CON, DEX, INT, WIS, CHA order.
+- Each time a pet grows up, the hero gets a new egg. It hatches after 7
+  more habit days into the top stat's line among lines the hero doesn't
+  own yet. Once all six are owned, an egg cracks into a Shimmer treat,
+  which gives any pet a random new color.
 """
 
 from datetime import date, datetime, timezone
@@ -88,9 +93,10 @@ def mood(full: int, happy: int) -> str:
     return "happy"
 
 
-def hatch_line(ticks: list[tuple[str, str]]) -> str:
+def hatch_line(ticks: list[tuple[str, str]], owned: set | frozenset = frozenset()) -> str | None:
     """ticks: (log_date, stat) for the habit days that hatched the egg.
-    Returns the pet line for the stat they leaned toward."""
+    Returns the pet line for the stat they leaned toward, skipping lines in
+    `owned`. None when every stat line is already owned."""
     counts: dict[str, int] = {}
     latest: dict[str, str] = {}
     for day, stat in ticks:
@@ -98,12 +104,22 @@ def hatch_line(ticks: list[tuple[str, str]]) -> str:
             continue
         counts[stat] = counts.get(stat, 0) + 1
         latest[stat] = max(latest.get(stat, ""), day)
-    if not counts:
-        return LINE_FOR_STAT["CON"]
-    best = max(counts.values())
-    tied = [s for s in STAT_ORDER if counts.get(s) == best]
-    tied.sort(key=lambda s: (latest[s], -STAT_ORDER.index(s)), reverse=True)
-    return LINE_FOR_STAT[tied[0]]
+    free = [s for s in STAT_ORDER if LINE_FOR_STAT[s] not in owned]
+    if not free:
+        return None
+    # Rank: most ticks, then most recent, then the usual order. CON leads when nothing was ticked.
+    def rank(s):
+        return (counts.get(s, 0), latest.get(s, ""), not counts.get(s) and s == "CON", -STAT_ORDER.index(s))
+    return LINE_FOR_STAT[max(free, key=rank)]
+
+
+# Shimmer treat colors: bright, kid-friendly, and readable with the ink outline.
+SHIMMER_COLORS = ("#f976e4", "#76f9af", "#f9c076", "#76d4f9", "#7692f9", "#f99176", "#c776f9",
+                  "#f9f176", "#76f9e8", "#f97676", "#a8f976", "#f9a8d8", "#ffd700", "#b0b8ff")
+
+
+def shimmer_color(rng, current: str | None) -> str:
+    return rng.choice([c for c in SHIMMER_COLORS if c != (current or "").lower()])
 
 
 def played_today(last_play: str | None, today: date) -> bool:

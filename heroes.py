@@ -500,6 +500,8 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str)
     cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
     if column not in cols:
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        return True
+    return False
 
 
 def _migrate(conn: sqlite3.Connection):
@@ -524,6 +526,12 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "habits", "target", "INTEGER")
     _ensure_column(conn, "armory", "item_key", "TEXT")
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "players", "shimmers", "INTEGER NOT NULL DEFAULT 0")
+    if _ensure_column(conn, "players", "eggs_given", "INTEGER"):
+        # Existing heroes: every egg-born pet (or egg) so far was one egg given.
+        conn.execute("""UPDATE players SET eggs_given=(SELECT COUNT(*) FROM pets
+                        WHERE pets.player_id=players.id AND rare=0 AND drawing IS NULL)""")
+    _ensure_column(conn, "pets", "color", "TEXT")
     _ensure_column(conn, "player_furniture", "x", "INTEGER")
     _ensure_column(conn, "player_furniture", "y", "INTEGER")
     _ensure_column(conn, "custom_furniture", "fw", "INTEGER")
@@ -1270,7 +1278,13 @@ def backfill_player_extras(conn):
     imports and for databases from before loot existed)."""
     for p in conn.execute("SELECT id, xp FROM players").fetchall():
         ensure_egg(conn, p["id"])
+        maybe_new_egg(conn, p["id"], announce=False)
         grant_level_chests(conn, p["id"], level_of(p["xp"] or 0))
+
+
+def quest_treats(diff: str | None) -> int:
+    """Pet treats for a finished quest or bounty: 2 for a hard one, else 1."""
+    return 2 if diff == "hard" else 1
 
 
 def on_entry_applied(conn, ledger_id: int):
@@ -1291,6 +1305,9 @@ def on_entry_applied(conn, ledger_id: int):
         if item:
             grant_item(conn, row["player_id"], item, "loot", ledger_id=ledger_id,
                        event={"type": "loot", "from": row["note"] or row["kind"]})
+    if row["kind"] == "quest":
+        conn.execute("UPDATE players SET treats=COALESCE(treats,0)+? WHERE id=?",
+                     (quest_treats(tier), row["player_id"]))
     if row["kind"] == "habit":
         _habit_day_applied(conn, row)
     if row["kind"] in ("quest", "habit", "goal"):
@@ -1476,6 +1493,11 @@ def on_entry_reverted(conn, row):
         conn.execute("DELETE FROM pets WHERE id=?", (pet["id"],))
         if pet["active"]:
             _activate_fallback(conn, pet["player_id"])
+    if row["kind"] == "quest":
+        ref = row["ref_id"] if "ref_id" in row.keys() else None
+        q = conn.execute("SELECT diff FROM quests WHERE id=?", (ref,)).fetchone() if ref else None
+        conn.execute("UPDATE players SET treats=MAX(0, COALESCE(treats,0)-?) WHERE id=?",
+                     (quest_treats(q["diff"] if q else "easy"), row["player_id"]))
     if row["kind"] != "habit":
         return
     pid = row["player_id"]
@@ -1897,6 +1919,40 @@ def add_pet(conn, player_id: int, line: str | None, rare: bool = False, ledger_i
 def ensure_egg(conn, player_id: int):
     if not conn.execute("SELECT 1 FROM pets WHERE player_id=?", (player_id,)).fetchone():
         add_pet(conn, player_id, None)
+        conn.execute("UPDATE players SET eggs_given=MAX(1, COALESCE(eggs_given,0)) WHERE id=?", (player_id,))
+
+
+def maybe_new_egg(conn, player_id: int, announce: bool = True):
+    """A hero earns one egg to start plus one for every pet that has grown up.
+    Give the next one if it's due and they aren't already holding an egg."""
+    if conn.execute("SELECT 1 FROM pets WHERE player_id=? AND stage='egg'", (player_id,)).fetchone():
+        return
+    grown = conn.execute(
+        "SELECT COUNT(*) c FROM pets WHERE player_id=? AND stage IN ('grown','elder')", (player_id,)
+    ).fetchone()["c"]
+    given = conn.execute("SELECT eggs_given FROM players WHERE id=?", (player_id,)).fetchone()
+    if not given:
+        return
+    if (given["eggs_given"] or 1) < 1 + grown:
+        pid = add_pet(conn, player_id, None)
+        conn.execute("UPDATE players SET eggs_given=COALESCE(eggs_given,1)+1 WHERE id=?", (player_id,))
+        if announce:
+            emit({"type": "pet", "egg": True, "player_id": player_id, "pet": pet_dict(conn, pid),
+                  "message": "Your pet grew up, and a new egg appeared! A week of habit days will hatch it."})
+
+
+def _egg_days(conn, egg) -> list[str]:
+    """Habit days that count toward an egg: all of them for a hero's first
+    egg, otherwise only days from when the egg arrived."""
+    first = not conn.execute(
+        "SELECT 1 FROM pets WHERE player_id=? AND id<>? AND stage<>'egg'", (egg["player_id"], egg["id"])
+    ).fetchone()
+    since = "" if first else (egg["created"] or "")[:10]
+    return [r["log_date"] for r in conn.execute(
+        """SELECT DISTINCT log_date FROM ledger WHERE player_id=? AND kind='habit' AND pending=0 AND undone=0
+           AND log_date>=? ORDER BY log_date LIMIT ?""",
+        (egg["player_id"], since, petrules.HATCH_DAYS),
+    )]
 
 
 def _activate_fallback(conn, player_id: int):
@@ -1909,20 +1965,27 @@ def maybe_hatch(conn, player_id: int):
     egg = conn.execute("SELECT * FROM pets WHERE player_id=? AND stage='egg'", (player_id,)).fetchone()
     if not egg:
         return
-    days = [r["log_date"] for r in conn.execute(
-        """SELECT DISTINCT log_date FROM ledger WHERE player_id=? AND kind='habit' AND pending=0 AND undone=0
-           ORDER BY log_date LIMIT ?""",
-        (player_id, petrules.HATCH_DAYS),
-    )]
+    days = _egg_days(conn, egg)
     if len(days) < petrules.HATCH_DAYS:
         return
     ticks = [(r["log_date"], r["stat"]) for r in conn.execute(
         """SELECT l.log_date, h.stat FROM ledger l JOIN habits h ON h.id=l.ref_id
-           WHERE l.player_id=? AND l.kind='habit' AND l.pending=0 AND l.undone=0 AND l.log_date<=?""",
-        (player_id, days[-1]),
+           WHERE l.player_id=? AND l.kind='habit' AND l.pending=0 AND l.undone=0 AND l.log_date>=? AND l.log_date<=?""",
+        (player_id, days[0], days[-1]),
     )]
-    line = petrules.hatch_line(ticks)
+    owned = {r["line"] for r in conn.execute(
+        "SELECT line FROM pets WHERE player_id=? AND line IS NOT NULL", (player_id,))}
+    line = petrules.hatch_line(ticks, owned)
     n = now_iso()
+    if line is None:
+        # Every stat pet is already in the stable: the egg cracks into a Shimmer treat.
+        conn.execute("DELETE FROM pets WHERE id=?", (egg["id"],))
+        conn.execute("UPDATE players SET shimmers=COALESCE(shimmers,0)+1 WHERE id=?", (player_id,))
+        if egg["active"]:
+            _activate_fallback(conn, player_id)
+        emit({"type": "pet", "shimmer": True, "player_id": player_id,
+              "message": "You already have every kind of pet, so your egg cracked open into a Shimmer treat!"})
+        return
     conn.execute(
         "UPDATE pets SET line=?, name=?, stage='baby', full=?, happy=?, last_tick=?, updated=? WHERE id=?",
         (line, petrules.line_name(line), petrules.START_METER, petrules.START_METER, n, n, egg["id"]),
@@ -1947,16 +2010,12 @@ def pet_dict(conn, pet_id_or_row) -> dict:
     full, happy = _pet_now(row)
     d["full"], d["happy"] = full, happy
     d["mood"] = "egg" if row["stage"] == "egg" else petrules.mood(full, happy)
-    d["color"] = petrules.line_color(row["line"])
+    d["color"] = row["color"] or petrules.line_color(row["line"])
     d["line_name"] = petrules.line_name(row["line"])
     d["played_today"] = petrules.played_today(row["last_play"], date.today())
     d["next_stage_at"] = {"baby": petrules.GROWN_AT, "grown": petrules.ELDER_AT}.get(row["stage"])
     if row["stage"] == "egg":
-        d["hatch_days"] = conn.execute(
-            """SELECT COUNT(DISTINCT log_date) AS c FROM ledger WHERE player_id=? AND kind='habit'
-               AND pending=0 AND undone=0""",
-            (row["player_id"],),
-        ).fetchone()["c"]
+        d["hatch_days"] = len(_egg_days(conn, row))
         d["hatch_need"] = petrules.HATCH_DAYS
     return d
 
@@ -1983,6 +2042,7 @@ def _care(conn, pet, full_add: int, happy_add: int, bond_add: int, played: bool 
     )
     if stage != old_stage:
         emit({"type": "stage", "player_id": pet["player_id"], "pet": pet_dict(conn, pet["id"])})
+        maybe_new_egg(conn, pet["player_id"])
 
 
 def feed_pet(conn, data, by_player) -> dict:
@@ -1993,9 +2053,23 @@ def feed_pet(conn, data, by_player) -> dict:
         raise ValueError("Bring this pet out of the stable first")
     treats = conn.execute("SELECT treats FROM players WHERE id=?", (pet["player_id"],)).fetchone()["treats"] or 0
     if treats < 1:
-        raise ValueError("No treats left. Each habit day earns one.")
+        raise ValueError("No treats left. Each habit day earns one, and quests earn one or two.")
     conn.execute("UPDATE players SET treats=treats-1 WHERE id=?", (pet["player_id"],))
     _care(conn, pet, petrules.TREAT_FULL, 0, petrules.TREAT_BOND)
+    return pet_dict(conn, pet["id"])
+
+
+def shimmer_pet(conn, data, by_player) -> dict:
+    """Use a Shimmer treat: the pet gets a random new color."""
+    pet = _load_pet(conn, data, by_player)
+    if pet["stage"] == "egg":
+        raise ValueError("Eggs can't eat a Shimmer treat")
+    have = conn.execute("SELECT shimmers FROM players WHERE id=?", (pet["player_id"],)).fetchone()["shimmers"] or 0
+    if have < 1:
+        raise ValueError("No Shimmer treats. An extra egg cracks into one once you have every kind of pet.")
+    color = petrules.shimmer_color(LOOT_RNG, pet["color"] or petrules.line_color(pet["line"]))
+    conn.execute("UPDATE players SET shimmers=shimmers-1 WHERE id=?", (pet["player_id"],))
+    conn.execute("UPDATE pets SET color=?, updated=? WHERE id=?", (color, now_iso(), pet["id"]))
     return pet_dict(conn, pet["id"])
 
 
@@ -3613,6 +3687,8 @@ class Handler(SimpleHTTPRequestHandler):
             return feed_pet(conn, body, p)
         if path == "/api/pet/play":
             return play_pet(conn, body, p)
+        if path == "/api/pet/shimmer":
+            return shimmer_pet(conn, body, p)
         if path == "/api/pet/active":
             return set_active_pet(conn, body, p)
         if path == "/api/pet/rename":
