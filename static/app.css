@@ -857,3 +857,22 @@ tr.put-away td:last-child { opacity: 1; }
 .bounty-grid form.actions select { flex: 1 1 7rem; min-width: 0; }
 @media (max-width: 900px) { .bounty-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .bounty-grid { grid-template-columns: 1fr; } }
+
+/* Character sheet habits: compact rows. */
+.habit-rows { display: grid; }
+.habit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; align-items: center;
+  padding: .55rem 0; border-bottom: 2px dashed rgb(35 33 54 / .18); }
+.habit-rows .habit-row:last-child { border-bottom: 0; }
+.habit-name { font-family: var(--display); font-weight: 700; font-size: .9rem; line-height: 1.25; }
+.habit-sub { font-size: .75rem; color: var(--muted, #6b6580); margin-top: .15rem; }
+.habit-sub .pill.tag { font-size: .62rem; padding: 0 .3rem; }
+.habit-row .week { grid-template-columns: repeat(7, 1.9rem); gap: .2rem; }
+.habit-row .week button { box-shadow: 1px 1px 0 var(--sh); }
+.habit-amount { display: grid; gap: .3rem; min-width: 15.5rem; }
+.habit-log { flex-wrap: nowrap; gap: .3rem; align-items: center; }
+.habit-log input[type=number] { width: 4rem; }
+.habit-log select { width: auto; }
+.habit-row.met .habit-name { text-decoration: line-through; text-decoration-thickness: 2px; opacity: .7; }
+.habit-done { margin-top: .5rem; padding-top: .5rem; border-top: 2px solid var(--ink); }
+.habit-done summary { cursor: pointer; font-family: var(--display); font-weight: 700; font-size: .85rem; }
+@media (max-width: 560px) { .habit-row { grid-template-columns: 1fr; } .habit-amount { min-width: 0; } }

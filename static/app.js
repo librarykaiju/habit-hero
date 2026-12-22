@@ -38,6 +38,7 @@
     token: localStorage.getItem(TOKEN_KEY),
     tab: localStorage.getItem(TAB_KEY) || "character",
     gmSection: localStorage.getItem("habit_hero_gm_section") || "today",
+    logAll: false,
     view: document.body.dataset.view || "app",
     payload: null,
     me: null,
@@ -570,14 +571,16 @@
   }
 
   function renderMyLog() {
-    const mine = (state.payload.ledger || []).filter((l) => l.player_id === state.me.id).slice(0, 12);
+    const all = (state.payload.ledger || []).filter((l) => l.player_id === state.me.id).slice(0, 12);
+    const mine = state.logAll ? all : all.slice(0, 5);
     if (!mine.length) return `<p class="empty">Nothing logged yet. Tick a habit or finish a quest above.</p>`;
     return `<div class="table-wrap"><table><thead><tr><th>Day</th><th>What</th><th>XP</th><th>Gold</th><th></th></tr></thead><tbody>
       ${mine.map((l) => `<tr class="${l.undone ? "undone" : ""}">
         <td>${esc(fmtDay(l.log_date))}</td><td>${esc(l.note || l.kind)}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}</td>
         <td class="num">${l.xp}</td><td class="num">${l.gold}</td>
         <td>${!l.undone && !l.pending && l.log_date === today() && ["quest", "habit", "fit"].includes(l.kind) ? `<button class="small ghost" data-act="undo" data-id="${l.id}">Undo</button>` : ""}</td>
-      </tr>`).join("")}</tbody></table></div>`;
+      </tr>`).join("")}</tbody></table></div>
+      ${all.length > 5 ? `<div class="actions" style="margin-top:.5rem"><button class="small ghost" data-act="log-more">${state.logAll ? "Show less" : `Show more (${all.length - 5})`}</button></div>` : ""}`;
   }
 
   // ------------------------------------------------------------------ bounty board
@@ -611,8 +614,8 @@
     const cards = open.concat(claimed);
     const body = cards.length ? `<div class="bounty-grid">${cards.map(card).join("")}</div>`
       : `<p class="empty">No bounties right now. ${state.me.is_gm ? "Post one from Game master > Quests." : "Your game master can post some."}</p>`;
-    return panel("Bounty board", PILLS[3], "~/bounty/board.txt", body +
-      `<p class="muted small-text" style="margin-top:.6rem">One-off jobs anyone can do. The first to finish one claims it. Claimed bounties stay up for a week, then come down${state.me.is_gm ? "; reopen them from here or from Game master, Quests" : ""}.</p>`);
+    return panel("Bounty board", PILLS[3], "~/bounty/board.txt",
+      `<p class="muted small-text" style="margin:0 0 .75rem">One-off jobs anyone can do. The first to finish one claims it. Claimed bounties stay up for a week, then come down${state.me.is_gm ? "; reopen them from here or from Game master, Quests" : ""}.</p>` + body);
   }
 
   function renderQuests() {
@@ -636,46 +639,53 @@
     return Array.from({ length: 7 }, (_, i) => addDays(start, i));
   }
 
+  // Habits are compact rows; ones that met their weekly aim tuck into a "done" fold.
+  function habitTickButton(h, d, done, wait, t, earliest) {
+    const cls = [done.has(d) ? "on" : "", wait.has(d) ? "wait" : "", d === t ? "today" : "", d > t ? "future" : ""].join(" ");
+    const can = d <= t && d >= earliest && !done.has(d) && !wait.has(d);
+    const day = new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "narrow" });
+    return `<button class="${cls}" ${can ? `data-act="tick" data-id="${h.id}" data-date="${d}"` : "disabled"} title="${esc(fmtDay(d))}${done.has(d) ? " (done)" : wait.has(d) ? " (waiting for approval)" : ""}">
+      <span>${day}</span><span class="d">${done.has(d) ? "✓" : wait.has(d) ? "…" : "·"}</span></button>`;
+  }
+
+  function habitAmountForm(h, unit) {
+    return `<form class="actions habit-log" data-form="habit-amount" data-id="${h.id}">
+      <input type="number" name="amount" min="1" max="600" value="${unit === "minutes" ? 30 : 10}" aria-label="Amount in ${esc(unit)}">
+      <span class="muted small-text">${esc(unit)}</span>${dateSelect("date")}<button class="small primary" type="submit">Log</button></form>`;
+  }
+
   function renderHabits() {
     const week = state.me.week || {};
     const habits = (state.payload.habits || []).filter((h) => assignedToMe(h) && !h.template);
     const days = weekDays();
     const t = today();
     const earliest = addDays(t, -backlogDays());
-    const body = habits.length ? `<div class="list">${habits.map((h) => {
+    const info = habits.map((h) => {
       const done = new Set((week.habits || {})[h.id] || []);
       const wait = new Set((week.pending_habits || {})[h.id] || []);
       const trophy = (state.payload.trophies || []).find((x) => x.habit_id === h.id && x.player_id === state.me.id);
-      if ((h.count_mode || "tick") === "amount") {
-        const total = (week.habit_amounts || {})[String(h.id)] || 0;
-        const waiting = (week.pending_habit_amounts || {})[String(h.id)] || 0;
-        const target = h.target || 0;
-        const pct = target ? Math.min(100, Math.round(total / target * 100)) : 0;
-        const unit = h.unit || "units";
-        return `<div class="card">
-          <div class="card-head"><h5>${esc(h.title)}</h5><span class="pill tag">${esc(h.stat)}</span></div>
-          <div class="meta"><span>${total}/${target} ${esc(unit)} this week${target && total >= target ? ", target met" : ""}</span>${waiting ? `· <span>${waiting} ${esc(unit)} waiting</span>` : ""}${trophy ? `· <span>trophy: ${esc(trophy.material)}, ${plural(trophy.weeks, "week")}</span>` : ""}</div>
-          ${bar(pct, PILLS[4], true)}
-          <form class="actions" data-form="habit-amount" data-id="${h.id}" style="margin-top:.5rem">
-            <input type="number" name="amount" min="1" max="600" value="${unit === "minutes" ? 30 : 10}" aria-label="Amount in ${esc(unit)}">
-            <span class="muted small-text">${esc(unit)}</span>
-            ${dateSelect("date")}
-            <button class="small primary" type="submit">Log</button>
-          </form>
-          <p class="muted small-text" style="margin-top:.35rem">1 XP per 3 ${esc(unit)}, up to 60 XP a day. Reach ${target} ${esc(unit)} in a week for +50 XP and +10 gold.</p>
-        </div>`;
-      }
-      return `<div class="card">
-        <div class="card-head"><h5>${esc(h.title)}</h5><span class="pill tag">${esc(h.stat)}</span></div>
-        <div class="meta"><span>${done.size >= h.week_aim ? `${done.size} days this week, aim met` : `${done.size}/${h.week_aim} days this week`}</span>${trophy ? `· <span>trophy: ${esc(trophy.material)}, ${plural(trophy.weeks, "week")}</span>` : ""}</div>
-        <div class="week">${days.map((d) => {
-          const cls = [done.has(d) ? "on" : "", wait.has(d) ? "wait" : "", d === t ? "today" : "", d > t ? "future" : ""].join(" ");
-          const can = d <= t && d >= earliest && !done.has(d) && !wait.has(d);
-          return `<button class="${cls}" ${can ? `data-act="tick" data-id="${h.id}" data-date="${d}"` : "disabled"} title="${esc(fmtDay(d))}${done.has(d) ? " (done)" : wait.has(d) ? " (waiting for approval)" : ""}">
-            <span>${new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "narrow" })}</span><span class="d">${done.has(d) ? "✓" : wait.has(d) ? "…" : "·"}</span></button>`;
-        }).join("")}</div>
+      const amount = (h.count_mode || "tick") === "amount";
+      const total = (week.habit_amounts || {})[String(h.id)] || 0;
+      const target = h.target || 0;
+      const met = amount ? !!target && total >= target : done.size >= h.week_aim;
+      return { h, done, wait, trophy, amount, total, target, met, unit: h.unit || "units",
+        waiting: (week.pending_habit_amounts || {})[String(h.id)] || 0 };
+    });
+    const progress = (x) => (x.amount ? `${x.total}/${x.target} ${esc(x.unit)}${x.waiting ? `, ${x.waiting} waiting` : ""}` : `${x.done.size}/${x.h.week_aim} days`)
+      + (x.trophy ? ` · trophy: ${esc(x.trophy.material)}, ${plural(x.trophy.weeks, "week")}` : "");
+    const pct = (x) => (x.target ? Math.min(100, Math.round(x.total / x.target * 100)) : 0);
+    let body;
+    if (!habits.length) body = `<p class="empty">No habits yet.</p>`;
+    else {
+      const row = (x) => `<div class="habit-row ${x.met ? "met" : ""}">
+        <div class="habit-info"><div class="habit-name">${esc(x.h.title)}</div><div class="habit-sub"><span class="pill tag">${esc(x.h.stat)}</span> ${progress(x)}${x.met ? ", aim met" : ""}</div></div>
+        ${x.amount ? `<div class="habit-amount">${bar(pct(x), PILLS[4], true)}${habitAmountForm(x.h, x.unit)}</div>`
+          : `<div class="week">${days.map((d) => habitTickButton(x.h, d, x.done, x.wait, t, earliest)).join("")}</div>`}
       </div>`;
-    }).join("")}</div>` : `<p class="empty">No habits yet.</p>`;
+      const todo = info.filter((x) => !x.met), met = info.filter((x) => x.met);
+      body = (todo.length ? `<div class="habit-rows">${todo.map(row).join("")}</div>` : `<p class="empty">Every habit met its aim this week. Nice!</p>`)
+        + (met.length ? `<details class="habit-done"><summary>Done for this week (${met.length})</summary><div class="habit-rows">${met.map(row).join("")}</div></details>` : "");
+    }
     return panel("Your habits", PILLS[4], `~/heroes/${slug(state.me.name)}.habits`, body + `<p class="muted small-text" style="margin-top:.6rem">Tap a day to tick it. Missed days never cost anything.</p>`);
   }
 
@@ -1664,6 +1674,7 @@
     "draw-undo": (el) => stepHistory(el.dataset.ed, true),
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
+    "log-more": () => { state.logAll = !state.logAll; render(); },
     "gm-section": (el) => { state.gmSection = el.dataset.tab; localStorage.setItem("habit_hero_gm_section", el.dataset.tab); render(); window.scrollTo({ top: 0 }); },
     "model-paint": (el) => setPaint("model", el.dataset.paint),
     "model-clear": () => { remember("model"); state.model[state.model.layer] = new Map(); refreshModel(); },
