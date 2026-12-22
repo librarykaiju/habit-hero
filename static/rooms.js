@@ -286,7 +286,20 @@
     const pal = palette(bed);
     const base = "rgba(255,255,255,.14)";
     const light = mix(pal.m, "#ffffff", 0.45), dark = mix(pal.m, INK, 0.4);
-    const cx = 24, top = asleep ? 31 : 33;        // sitting up: the lap starts a little lower
+    const cx = 24;
+    if (!asleep) {
+      // Sitting up: only the two legs show, short, running from the lap to the feet.
+      let legs = "";
+      for (const lx of [cx - 6, cx + 1]) {
+        legs += `<rect x="${lx}" y="34" width="5" height="9" fill="${base}"/>`;
+        legs += `<rect x="${lx}" y="34" width="5" height="1" fill="${light}"/><rect x="${lx}" y="35" width="1" height="8" fill="${light}"/>`;
+        legs += `<rect x="${lx + 4}" y="35" width="1" height="8" fill="${dark}"/>`;
+        legs += `<rect x="${lx}" y="43" width="5" height="3" fill="rgba(255,255,255,.2)"/><rect x="${lx}" y="43" width="5" height="1" fill="${light}"/><rect x="${lx + 4}" y="44" width="1" height="2" fill="${dark}"/>`;
+      }
+      legs += `<rect x="${cx - 6}" y="46" width="12" height="1" fill="${dark}"/>`;
+      return `<g class="blanket-lump" pointer-events="none" transform="translate(${b.x} ${b.y})">${legs}</g>`;
+    }
+    const top = 31;
     // [y, half-width] rows of the shape, in bed-canvas pixels
     const rows = [];
     for (let y = top; y <= 51; y++) {
