@@ -946,3 +946,11 @@ body.kiosk .party-foot { display: none; }
 .party-top { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem; }
 body.kiosk .party-spot .room-svg { height: 520px !important; }
 body.kiosk .party-side { gap: 1rem; }
+/* Habit day boxes are squares; on a phone they stretch across the whole row. */
+.habit-row .week { grid-template-columns: repeat(7, 2.4rem); }
+.habit-row .week button { aspect-ratio: 1; height: auto; min-height: 0; padding: 0; align-content: center; line-height: 1.05; }
+@media (max-width: 560px) {
+  .habit-row .week { grid-template-columns: repeat(7, minmax(0, 1fr)); max-width: none; gap: .35rem; }
+  .habit-row .week button { font-size: .85rem; }
+  .habit-row .week button .d { font-size: 1.05rem; }
+}
