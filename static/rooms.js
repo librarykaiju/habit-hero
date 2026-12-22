@@ -137,10 +137,134 @@
     return best;
   }
 
+  // ---------------------------------------------------------------- hero in the room
+  // Where the hero stands comes from the time of day; what they are doing comes from
+  // the stat of the last habit or quest point they earned.
+  const ACTIVITIES = {
+    STR: { verb: "working out", cls: "act-lift" },
+    CON: { verb: "having a healthy snack", cls: "act-bob" },
+    DEX: { verb: "sweeping up", cls: "act-sweep" },
+    INT: { verb: "reading", cls: "act-read" },
+    WIS: { verb: "meditating", cls: "act-float" },
+    CHA: { verb: "waving hello", cls: "act-wave" },
+  };
+
+  function lastStat(payload, playerId) {
+    const habits = new Map((payload.habits || []).map((h) => [h.id, h.stat]));
+    const quests = new Map((payload.quests || []).map((q) => [q.id, q.stat]));
+    for (const l of payload.ledger || []) {  // newest first
+      if (l.player_id !== playerId || l.undone || !(l.xp > 0)) continue;
+      const stat = l.kind === "habit" ? habits.get(l.ref_id) : l.kind === "quest" ? quests.get(l.ref_id) : null;
+      if (stat && ACTIVITIES[stat]) return stat;
+    }
+    return null;
+  }
+
+  function dayPart(hour) {
+    if (hour >= 21 || hour < 7) return "night";
+    if (hour < 12) return "morning";
+    if (hour < 18) return "day";
+    return "evening";
+  }
+
+  function blockedCells(placed) {
+    const blocked = new Set();
+    for (const o of placed) {
+      const m = meta(o);
+      if (m.wall || m.rug) continue;
+      for (let dy = 0; dy < m.fh; dy++) for (let dx = 0; dx < m.fw; dx++) blocked.add(`${o.x + dx},${o.y + dy}`);
+    }
+    return blocked;
+  }
+
+  // Nearest open spot for a 2-tile-wide hero to a target cell.
+  function nearestOpen(blocked, tx, ty) {
+    let best = null, bestD = Infinity;
+    for (let y = 0; y < FLOOR_ROWS; y++) for (let x = 0; x < COLS - 1; x++) {
+      if (blocked.has(`${x},${y}`) || blocked.has(`${x + 1},${y}`)) continue;
+      const d = Math.abs(x - tx) + Math.abs(y - ty) * 1.5;
+      if (d < bestD) { best = { x, y }; bestD = d; }
+    }
+    return best;
+  }
+
+  function heroPlan(payload, me, placed, now) {
+    const part = dayPart((now || new Date()).getHours());
+    const find = (slots) => placed.find((o) => slots.includes(o.slot));
+    const bed = find(["bed"]);
+    if (part === "night" && bed) return { part, sleeping: true, bed };
+    const blocked = blockedCells(placed);
+    let target = { x: 6, y: 3 }, where = "in the middle of the room";
+    const win = find(["window"]), desk = find(["desk"]), rug = find(["rug"]) || find(["rug_small"]);
+    if (part === "morning" && win) { target = { x: win.x, y: 0 }; where = "by the window"; }
+    else if (part === "day" && desk) { target = { x: desk.x + 1, y: desk.y + 1 }; where = "at the desk"; }
+    else if (part === "evening" && rug) {
+      const m = meta(rug);
+      target = { x: rug.x + Math.max(0, Math.floor(m.fw / 2) - 1), y: rug.y + m.fh - 1 }; where = "on the rug";
+    }
+    const cell = nearestOpen(blocked, target.x, target.y);
+    const stat = lastStat(payload, me.id);
+    return { part, sleeping: part === "night", cell, where, stat };
+  }
+
+  // Tiny pixel props, drawn in hero-sprite coordinates (34 x 42).
+  function propSvg(stat) {
+    const r = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+    const ink = INK;
+    switch (stat) {
+      case "STR": // dumbbell curl in the right hand
+        return `<g class="prop">${r(24, 30, 7, 2, "#5d5878")}${r(23, 28, 2, 6, ink)}${r(30, 28, 2, 6, ink)}${r(23, 29, 1, 3, "#8c87a8")}${r(30, 29, 1, 3, "#8c87a8")}</g>`;
+      case "CON": // apple in hand
+        return `<g class="prop">${r(26, 27, 6, 5, "#e2574c")}${r(27, 26, 4, 1, "#e2574c")}${r(27, 27, 2, 1, "#f59a90")}${r(29, 24, 1, 2, "#6b4226")}${r(30, 24, 2, 1, "#4caf6a")}</g>`;
+      case "DEX": // broom
+        return `<g class="prop">${r(28, 14, 1, 20, "#a8743e")}${r(26, 34, 5, 6, "#e9b82f")}${r(26, 34, 5, 1, "#c98a52")}${r(27, 39, 1, 1, "#c98a52")}${r(29, 39, 1, 1, "#c98a52")}</g>`;
+      case "INT": // open book held in front
+        return `<g class="prop">${r(9, 27, 16, 8, "#4f64ae")}${r(10, 27, 7, 7, "#fffcf6")}${r(17, 27, 7, 7, "#fffcf6")}${r(17, 27, 1, 7, "#b8c8fb")}${r(11, 29, 5, 1, "#b8c8fb")}${r(11, 31, 4, 1, "#b8c8fb")}${r(19, 29, 4, 1, "#b8c8fb")}${r(19, 31, 5, 1, "#b8c8fb")}</g>`;
+      case "WIS": // sparkles
+        return `<g class="prop">${r(2, 8, 1, 3, "#f9c076")}${r(1, 9, 3, 1, "#f9c076")}${r(31, 14, 1, 3, "#76d4f9")}${r(30, 15, 3, 1, "#76d4f9")}${r(16, 0, 1, 1, "#fffcf6")}</g>`;
+      case "CHA": // heart rising
+        return `<g class="prop">${r(28, 4, 2, 1, "#f976a0")}${r(31, 4, 2, 1, "#f976a0")}${r(27, 5, 7, 2, "#f976a0")}${r(28, 7, 5, 1, "#f976a0")}${r(29, 8, 3, 1, "#f976a0")}${r(30, 9, 1, 1, "#f976a0")}${r(28, 5, 1, 1, "#fffcf6")}</g>`;
+      default:
+        return "";
+    }
+  }
+
+  function heroSprite(me, cell, stat) {
+    if (!HH.heroAvatar) return "";
+    const inner = HH.heroAvatar(me).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+    const bottom = FLOOR_Y + (cell.y + 1) * TILE;
+    const x = cell.x * TILE - 1, y = bottom - 42;
+    const act = stat ? ACTIVITIES[stat].cls : "act-idle";
+    return `<g class="room-hero ${act}" pointer-events="none" transform="translate(${x} ${y})">
+      <rect class="hero-shadow" x="9" y="40" width="16" height="2" fill="rgba(35,33,54,.18)"/>
+      <g class="hero-body">${inner}</g>${propSvg(stat)}
+    </g>`;
+  }
+
+  function sleepSvg(bed) {
+    const b = floorBox(bed), x = b.x + 30, y = b.y + 4;
+    return `<g class="room-zzz" pointer-events="none" fill="#4f64ae">
+      <g class="z z1"><rect x="${x}" y="${y}" width="4" height="1"/><rect x="${x + 2}" y="${y + 1}" width="1" height="1"/><rect x="${x + 1}" y="${y + 2}" width="1" height="1"/><rect x="${x}" y="${y + 3}" width="4" height="1"/></g>
+      <g class="z z2"><rect x="${x + 6}" y="${y - 6}" width="5" height="1"/><rect x="${x + 9}" y="${y - 5}" width="1" height="1"/><rect x="${x + 8}" y="${y - 4}" width="1" height="1"/><rect x="${x + 7}" y="${y - 3}" width="1" height="1"/><rect x="${x + 6}" y="${y - 2}" width="5" height="1"/></g>
+    </g>`;
+  }
+
+  function heroCaption(me, plan) {
+    if (!plan) return "";
+    const name = HH.esc(me.name);
+    if (plan.sleeping && plan.bed) return `${name} is asleep. It's night time.`;
+    const act = plan.stat ? ACTIVITIES[plan.stat].verb : "hanging out";
+    const why = plan.stat ? ` (last point earned: ${HH.esc(STAT_LABELS[plan.stat] || plan.stat)})` : "";
+    return `${name} is ${act} ${plan.where}${why}.`;
+  }
+  const STAT_LABELS = {
+    STR: "Fitness", CON: "Healthy habits", DEX: "Chores", INT: "Reading and learning", WIS: "Self-care", CHA: "Kindness and helping",
+  };
+
   // Floor cell for the pet: prefer the open spot near the middle of the room,
   // never inside a solid floor piece (rugs are fine to stand on).
-  function petCellFor(placed) {
-    const blocked = new Set();
+  function petCellFor(placed, avoid) {
+    const blocked = new Set(avoid || []);
     for (const o of placed) {
       const m = meta(o);
       if (m.wall || m.rug) continue;
@@ -172,7 +296,7 @@
     const floor = room.floor || DEFAULT_FLOOR;
     const pid = "room-wall-" + me.id, fid = "room-floor-" + me.id, cid = "room-clip-" + me.id;
     const wallDot = mix(wall, INK, 0.10), wallDark = mix(wall, INK, 0.18);
-    const floorAlt = mix(floor, "#ffffff", 0.16), shadowFill = mix(floor, INK, 0.16);
+    const floorAlt = mix(floor, "#ffffff", 0.08), shadowFill = mix(floor, INK, 0.2);
     let out = `<defs>
       <pattern id="${pid}" width="16" height="16" patternUnits="userSpaceOnUse">
         <rect width="16" height="16" fill="${HH.esc(wall)}"/>
@@ -217,12 +341,13 @@
     // 2. rugs (underlays)
     for (const o of rugs) out += itemSvg(o, floorBox(o));
 
-    // Soft contact shadow: one row of a darker floor shade under each floor piece
-    // except rugs (Rule: colors and outlines).
+    // Soft contact shadow: 2 rows of a darker floor shade along the bottom of each
+    // floor piece except rugs (Rule: colors and outlines).
     for (const o of solids) {
       const box = floorBox(o), sy = box.foot.y + box.foot.h;
-      if (sy < ROOM_H && box.foot.w > 4) {
-        out += `<rect x="${box.foot.x + 2}" y="${sy}" width="${box.foot.w - 4}" height="1" fill="${shadowFill}"/>`;
+      if (box.foot.w > 4) {
+        out += `<rect x="${box.foot.x + 2}" y="${sy - 1}" width="${box.foot.w - 4}" height="2" fill="${shadowFill}"/>`;
+        out += `<rect x="${box.foot.x + 1}" y="${sy}" width="${box.foot.w - 2}" height="1" fill="${shadowFill}" opacity=".5"/>`;
       }
     }
 
@@ -234,12 +359,22 @@
       const box = floorBox(o);
       return { kind: "item", o, box, sortBottom: box.foot.y + box.foot.h, sortX: box.x, id: o.id };
     });
+    const plan = heroPlan(state.payload, me, placed);
+    const heroCells = [];
+    if (plan.sleeping && plan.bed) {
+      stage.push({ kind: "html", html: sleepSvg(plan.bed), sortBottom: floorBox(plan.bed).bottom + 0.5, sortX: 0, id: -3 });
+    } else if (plan.cell) {
+      const bottom = FLOOR_Y + (plan.cell.y + 1) * TILE;
+      heroCells.push(`${plan.cell.x},${plan.cell.y}`, `${plan.cell.x + 1},${plan.cell.y}`);
+      stage.push({ kind: "html", html: heroSprite(me, plan.cell, plan.stat), sortBottom: bottom, sortX: plan.cell.x * TILE, id: -2 });
+    }
+    sceneSvg.lastCaption = heroCaption(me, plan);
     if (pet) {
-      const cell = petCellFor(placed);
+      const cell = petCellFor(placed, heroCells);
       if (cell) {
         const bottom = FLOOR_Y + (cell.y + 1) * TILE;
         stage.push({
-          kind: "pet", html: petSprite(pet, cell.x * TILE, bottom - 18),
+          kind: "html", html: petSprite(pet, cell.x * TILE, bottom - 18),
           sortBottom: bottom, sortX: cell.x * TILE, id: -1,
         });
       }
@@ -276,9 +411,10 @@
     const svg = scene && scene.querySelector(".room-svg");
     if (!svg) return;
     const avail = scene.clientWidth || VIEW_W * 3;
-    const scale = Math.min(4, Math.max(1, Math.floor(avail / VIEW_W)));
-    svg.style.width = `${VIEW_W * scale}px`;
-    svg.style.height = `${VIEW_H * scale}px`;
+    // Whole-number scale whenever 2x or more fits; on narrow phones, fill the width.
+    const scale = avail >= VIEW_W * 2 ? Math.min(4, Math.floor(avail / VIEW_W)) : Math.max(1, avail / VIEW_W);
+    svg.style.width = `${Math.floor(VIEW_W * scale)}px`;
+    svg.style.height = `${Math.floor(VIEW_H * scale)}px`;
   }
   HH.fitRoomScale = fitRoomScale;
 
@@ -319,7 +455,8 @@
         </span>
       </div>`;
     } else {
-      selBar = `<p class="muted small-text" style="margin-top:.4rem">Pick a piece from Your furniture below, then tap a tile in the room to place it. Tap a placed piece to move or put it away. Your pet sits in the room with your furniture.</p>`;
+      const caption = sceneSvg.lastCaption ? `<p class="room-caption">${sceneSvg.lastCaption}</p>` : "";
+      selBar = `${caption}<p class="muted small-text" style="margin-top:.4rem">Pick a piece from Your furniture below, then tap a tile in the room to place it. Tap a placed piece to move or put it away. Your pet sits in the room with your furniture.</p>`;
     }
 
     const roomPanel = `<section class="panel room-panel">

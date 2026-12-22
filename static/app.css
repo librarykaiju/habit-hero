@@ -729,7 +729,31 @@ tr.put-away td:last-child { opacity: 1; }
   background: var(--paper);
 }
 .room-panel .room-scene { border: 0; border-bottom: var(--border); box-shadow: none; }
-.room-svg { display: block; margin: 0 auto; image-rendering: pixelated; shape-rendering: crispEdges; }
+.room-panel, .room-scene { min-width: 0; }
+.room-svg { display: block; margin: 0 auto; max-width: 100%; height: auto; image-rendering: pixelated; shape-rendering: crispEdges; }
+.room-caption { margin: .5rem 0 0; font-weight: 600; }
+
+/* Hero in the room: a small looping activity, stepped so it stays pixel-crisp. */
+.room-hero .hero-body, .room-hero .prop, .room-zzz .z { transform-box: fill-box; }
+.room-hero.act-idle .hero-body { animation: hh-breathe 2.4s steps(1) infinite; }
+.room-hero.act-lift .prop { animation: hh-curl 1s steps(1) infinite; }
+.room-hero.act-bob .hero-body, .room-hero.act-bob .prop { animation: hh-breathe 1.6s steps(1) infinite; }
+.room-hero.act-sweep .prop { transform-origin: 50% 0; animation: hh-sweep 1.2s steps(2) infinite; }
+.room-hero.act-read .prop { animation: hh-breathe 3s steps(1) infinite; }
+.room-hero.act-float .hero-body { animation: hh-float 3s steps(3) infinite alternate; }
+.room-hero.act-float .prop { animation: hh-twinkle 1.4s steps(1) infinite; }
+.room-hero.act-wave .prop { animation: hh-rise 2s steps(6) infinite; }
+.room-zzz .z { animation: hh-rise 2.4s steps(6) infinite; }
+.room-zzz .z2 { animation-delay: 1.2s; }
+@keyframes hh-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(1px); } }
+@keyframes hh-curl { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes hh-sweep { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+@keyframes hh-float { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+@keyframes hh-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
+@keyframes hh-rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-6px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .room-hero *, .room-zzz * { animation: none !important; }
+}
 .room-item { cursor: pointer; }
 .room-item:hover { filter: brightness(1.05); }
 .room-item:focus-visible { outline: none; }

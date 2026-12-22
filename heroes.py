@@ -547,6 +547,7 @@ def init_db():
         rooms.ensure_starter_furniture(conn)
         rooms.migrate_legacy_spots(conn)
         rooms.reconcile_placements(conn)
+        rooms.grant_starter_rooms(conn)
 
 
 DEFAULT_IMPORT_PIN = "0000"
@@ -3042,6 +3043,7 @@ def save_player(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
         # account existed) must not lock out a brand-new player.
         clear_fails(conn, name)
         ensure_egg(conn, player_id)
+        rooms.grant_starter_room(conn, player_id)
         if is_gm and party_id:
             conn.execute(
                 "INSERT OR IGNORE INTO gm_parties (player_id, party_id, created) VALUES (?, ?, ?)",

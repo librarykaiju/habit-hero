@@ -351,6 +351,27 @@ class TestRooms(EngineCase):
         heroes.rooms.ensure_starter_furniture(self.conn)
         self.heroes = self.conn.execute("SELECT * FROM players WHERE id=?", (self.kid_id,)).fetchone()
 
+    def test_every_hero_gets_a_free_starter_room_once(self):
+        import rooms
+        owned = lambda: self.conn.execute(
+            """SELECT cf.name, pf.x, pf.y, pf.source FROM player_furniture pf
+               JOIN custom_furniture cf ON cf.id = pf.furniture_id WHERE pf.player_id=? ORDER BY cf.name""",
+            (self.kid_id,)).fetchall()
+        self.assertEqual(rooms.grant_starter_rooms(self.conn), 4)  # GM and kid each get bed + rug
+        self.assertEqual([(r["name"], r["x"], r["y"], r["source"]) for r in owned()],
+                         [("Cozy Bed", 0, 0, "starter"), ("Star Rug", 0, 3, "starter")])
+        # Moving or putting a piece away is never undone by a later boot.
+        self.conn.execute("UPDATE player_furniture SET x=NULL, y=NULL WHERE player_id=?", (self.kid_id,))
+        self.assertEqual(rooms.grant_starter_rooms(self.conn), 0)
+        self.assertEqual([(r["x"], r["y"]) for r in owned()], [(None, None), (None, None)])
+
+    def test_new_hero_starts_with_bed_and_rug(self):
+        p = heroes.save_player(self.conn, {"name": "Newbie", "pin": "1234", "party_id": self.party}, self.gm)
+        names = {r["name"] for r in self.conn.execute(
+            """SELECT cf.name FROM player_furniture pf JOIN custom_furniture cf ON cf.id = pf.furniture_id
+               WHERE pf.player_id=? AND pf.x IS NOT NULL""", (p["id"],))}
+        self.assertEqual(names, {"Cozy Bed", "Star Rug"})
+
     def test_starter_furniture_and_shop_and_placement(self):
         import rooms
         furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
