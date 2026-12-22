@@ -300,23 +300,49 @@
     return `<g class="room-pet" pointer-events="none"><svg x="${x}" y="${y}" width="16" height="18" viewBox="0 0 16 18" preserveAspectRatio="xMidYMax meet">${inner}</svg></g>`;
   }
 
+  // Wood floor: horizontal planks, 8 px tall and 48 px long, staggered row to row.
+  // Colors come from the chosen floor color so every swatch becomes its own wood.
+  function woodFloor(floor) {
+    const base = HH.esc(floor);
+    const seam = mix(floor, INK, 0.28), edge = mix(floor, "#ffffff", 0.22);
+    const tints = [floor, mix(floor, "#ffffff", 0.07), mix(floor, INK, 0.06), mix(floor, "#ffffff", 0.03)];
+    const grain = mix(floor, INK, 0.13);
+    const offsets = [0, 48, 24, 72];
+    let out = `<rect width="96" height="32" fill="${base}"/>`;
+    offsets.forEach((off, row) => {
+      const y = row * 8;
+      for (let k = -1; k < 2; k++) {
+        const x0 = off + k * 48;
+        const fill = tints[(row * 2 + k + 4) % tints.length];
+        const xa = Math.max(0, x0), xb = Math.min(96, x0 + 48);
+        if (xb <= xa) continue;
+        out += `<rect x="${xa}" y="${y}" width="${xb - xa}" height="7" fill="${fill}"/>`;
+        out += `<rect x="${xa}" y="${y}" width="${xb - xa}" height="1" fill="${edge}" opacity=".6"/>`;
+        // a little grain: two short streaks per plank
+        for (const [gx, gy, gw] of [[8, 3, 6], [27, 5, 9]]) {
+          const sx = x0 + gx;
+          if (sx >= 0 && sx + gw <= 96) out += `<rect x="${sx}" y="${y + gy}" width="${gw}" height="1" fill="${grain}"/>`;
+        }
+        if (x0 >= 0 && x0 < 96) out += `<rect x="${x0}" y="${y}" width="1" height="7" fill="${seam}"/>`;
+      }
+      out += `<rect x="0" y="${y + 7}" width="96" height="1" fill="${seam}"/>`;
+    });
+    return out;
+  }
+
   function sceneSvg(state, me, room, owned, pet, selItem) {
     const wall = room.wallpaper || DEFAULT_WALL;
     const floor = room.floor || DEFAULT_FLOOR;
     const pid = "room-wall-" + me.id, fid = "room-floor-" + me.id, cid = "room-clip-" + me.id;
     const wallDot = mix(wall, INK, 0.10), wallDark = mix(wall, INK, 0.18);
-    const floorAlt = mix(floor, "#ffffff", 0.08), shadowFill = mix(floor, INK, 0.2);
+    const shadowFill = mix(floor, INK, 0.2);
     let out = `<defs>
       <pattern id="${pid}" width="16" height="16" patternUnits="userSpaceOnUse">
         <rect width="16" height="16" fill="${HH.esc(wall)}"/>
         <rect x="7" y="7" width="2" height="2" fill="${wallDot}"/>
         <rect x="15" y="15" width="1" height="1" fill="rgba(255,255,255,.6)"/>
       </pattern>
-      <pattern id="${fid}" width="32" height="32" patternUnits="userSpaceOnUse">
-        <rect width="32" height="32" fill="${HH.esc(floor)}"/>
-        <rect x="0" y="0" width="16" height="16" fill="${floorAlt}"/>
-        <rect x="16" y="16" width="16" height="16" fill="${floorAlt}"/>
-      </pattern>
+      <pattern id="${fid}" width="96" height="32" patternUnits="userSpaceOnUse">${woodFloor(floor)}</pattern>
       <clipPath id="${cid}"><rect x="0" y="0" width="${ROOM_W}" height="${ROOM_H}"/></clipPath>
     </defs>`;
 
