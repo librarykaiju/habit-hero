@@ -931,3 +931,14 @@ tr.put-away td:last-child { opacity: 1; }
   body[data-view="party"] .party-card .party-avatar { width: 3.6rem; height: 4.4rem; }
   body[data-view="party"] .party-card .panel-body { gap: .45rem; }
 }
+
+/* ?kiosk: the TV always gets the one-screen layout, sized only by the screen height
+   (party.html zooms the 1920x1080 layout to the real screen). */
+
+  html:has(body.kiosk) { font-size: 15px; }
+  body.kiosk { min-height: 0; }
+  body.kiosk main { max-width: none; padding: 1.2rem 2rem; }
+  body.kiosk .party-head { margin-bottom: 1rem; }
+  body.kiosk .party-spot .room-svg { height: 560px !important; width: auto !important; max-width: 100%; }
+  body.kiosk .party-card .party-avatar { width: 3.6rem; height: 4.4rem; }
+  body.kiosk .party-card .panel-body { gap: .45rem; }

@@ -2065,10 +2065,10 @@
             <div class="party-grid">${cards}</div>
           </div>
           <div class="party-side">
+            ${panel("From the bookshelf", PILLS[7], "", `<div id="party-quote"></div>`)}
             ${panel("This week", PILLS[6], "", weekBody)}
             ${panel("Today in the party", PILLS[1], "", feedBody)}
             ${panel("Bounty board", PILLS[3], "", bountyBody)}
-            ${panel("From the bookshelf", PILLS[7], "", `<div id="party-quote"></div>`)}
           </div>
         </div>
         <p class="muted small-text party-foot">Updates every minute. <a href="/">Open the app</a></p>`;
