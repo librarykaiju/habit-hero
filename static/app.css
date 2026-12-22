@@ -742,7 +742,7 @@ tr.put-away td:last-child { opacity: 1; }
 @keyframes hh-fr2 { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
 @keyframes hh-fr4 { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
 /* Pacing: walk one tile and back. */
-.room-hero.pacing .hero-move { animation: hh-pace 6s steps(8) infinite; }
+.room-hero.pacing .hero-move { animation: hh-pace 12s steps(8) infinite; }
 /* Self-care: float up and down, sparkles twinkle. */
 .room-hero.act-float .hero-body { animation: hh-float 2.4s steps(3) infinite alternate; }
 .room-hero.act-float .prop { animation: hh-twinkle 1.2s steps(1) infinite; }

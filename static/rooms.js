@@ -143,8 +143,8 @@
   const ACTIVITIES = {
     STR: { verb: "doing dumbbell curls", pose: "curl", ms: 1400 },
     CON: { verb: "having a healthy snack", pose: "bite", ms: 2400 },
-    DEX: { verb: "sweeping up", pose: "sweep", ms: 800, pace: true },
-    INT: { verb: "pacing with a book", pose: "read", ms: 900, pace: true },
+    DEX: { verb: "sweeping up", pose: "sweep", ms: 1600, pace: true },
+    INT: { verb: "pacing with a book", pose: "read", ms: 1600, pace: true },
     WIS: { verb: "meditating", pose: "meditate", ms: 1000, cls: "act-float" },
     CHA: { verb: "waving hello", pose: "wave", ms: 700, cls: "act-wave" },
   };
