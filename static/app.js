@@ -1942,6 +1942,33 @@
 
   // ------------------------------------------------------------------ kitchen party view
 
+  // The Party page doubles as the kitchen screen: a room spotlight that cycles
+  // through the heroes, a card per hero, the bounty board, today's feed and the
+  // party's week. It refetches every minute and moves the spotlight every 15 s.
+  let partySpot = 0;
+  function partyHeroInfo(payload, p) {
+    const t = today();
+    const week = p.week || {};
+    const habits = (payload.habits || []).filter((h) => !h.template && (!jsonList(h.assigned_to).length || jsonList(h.assigned_to).includes(p.id)));
+    const ticks = habits.filter((h) => (h.count_mode || "tick") === "tick");
+    const doneToday = ticks.filter((h) => ((week.habits || {})[h.id] || []).includes(t));
+    const quests = (payload.quests || []).filter((q) => !q.hidden && !q.bounty && !q.template && jsonList(q.assigned_to).includes(p.id));
+    const questsLeft = quests.filter((q) => ((week.quests || {})[q.id] || 0) < q.repeats);
+    const pet = (payload.pets || []).find((x) => x.player_id === p.id && x.active);
+    return { week, ticks, doneToday, quests, questsLeft, pet };
+  }
+
+  function renderPartySpotlight(payload, players) {
+    const box = document.getElementById("party-spot");
+    if (!box || !players.length || !HH.roomSceneFor) return;
+    const p = players[partySpot % players.length];
+    const scene = HH.roomSceneFor({ payload }, p);
+    box.innerHTML = `${titleBar(`${p.name}'s room`, heroColor(p), "")}
+      <div class="party-room">${scene.svg}</div>
+      <div class="panel-body party-room-foot"><p class="room-caption">${scene.caption}</p>
+        <div class="party-dots">${players.map((x, k) => `<i class="${k === partySpot % players.length ? "on" : ""}" style="${k === partySpot % players.length ? `background:${esc(heroColor(x))}` : ""}"></i>`).join("")}</div></div>`;
+  }
+
   async function renderParty() {
     try {
       const payload = await api("GET", "/payload");
@@ -1949,41 +1976,89 @@
       state.me = payload.me;
       if (HH.setCustomLooks) HH.setCustomLooks(payload.custom_looks);
       const players = (payload.players || []).slice().sort((a, b) => (b.xp || 0) - (a.xp || 0));
-      const habits = (payload.habits || []).filter((h) => !h.template);
+      const byId = Object.fromEntries(players.map((p) => [p.id, p]));
       const now = new Date();
+      const t = today();
+      const cards = players.map((p) => {
+        const lp = levelProgress(p.xp);
+        const color = heroColor(p);
+        const x = partyHeroInfo(payload, p);
+        return `<section class="panel party-card">${titleBar(p.name, color, "")}
+          <div class="panel-body">
+            <div class="row"><div class="party-avatar">${heroAvatar(p)}</div>
+              <div><div class="lvl">Lv ${lp.level}</div><div class="cls">${esc(p.cls || "Adventurer")}</div></div>
+              ${x.pet && HH.creatureSvg ? `<div class="pet-mini" style="margin-left:auto" title="${esc(x.pet.name)}">${HH.creatureSvg(x.pet, { mood: x.pet.mood })}</div>` : ""}</div>
+            ${bar(lp.pct, color)}
+            <div class="meta"><span class="num">${p.xp || 0} XP</span>·<span class="num">${p.gold || 0} gold</span>${x.pet ? `·<span>${x.pet.stage === "egg" ? "an egg is warming up" : `${esc(x.pet.name)} is ${esc(x.pet.mood || "happy")}`}</span>` : ""}</div>
+            <div class="party-today">
+              <div><b>${x.doneToday.length}/${x.ticks.length}</b> habits today</div>
+              ${x.ticks.length ? `<div class="habit-dots">${x.ticks.map((h) => { const on = x.doneToday.includes(h); return `<i class="${on ? "on" : ""}" style="${on ? `background:${esc(color)}` : ""}" title="${esc(h.title)}"></i>`; }).join("")}</div>` : ""}
+              ${x.questsLeft.length ? `<div class="party-left">Quests left: ${x.questsLeft.slice(0, 3).map((q) => esc(q.title)).join(", ")}${x.questsLeft.length > 3 ? ` +${x.questsLeft.length - 3}` : ""}</div>`
+                : x.quests.length ? `<div class="party-left">All quests done this week!</div>` : ""}
+            </div>
+          </div></section>`;
+      }).join("");
+
+      const cutoff = addDays(t, -7);
+      const bounties = (payload.quests || []).filter((q) => q.bounty && !q.hidden);
+      const open = bounties.filter((q) => !q.claimed_by);
+      const claimed = bounties.filter((q) => q.claimed_by && String(q.claimed_on) > cutoff).slice(0, 3);
+      const bountyBody = open.length || claimed.length ? `<div class="party-bounties">
+          ${open.map((q) => `<div class="party-notice"><b>${esc(q.title)}</b><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span><span class="num">+${q.xp} XP · +${q.gold} gold</span></div>`).join("")}
+          ${claimed.map((q) => `<div class="party-notice done"><b>${esc(q.title)}</b><span>Claimed by ${esc(q.claimed_by)}</span></div>`).join("")}
+        </div>` : `<p class="empty">No bounties up right now.</p>`;
+
+      const feed = (payload.ledger || []).filter((l) => !l.undone && l.log_date >= addDays(t, -1) && byId[l.player_id] && ["quest", "habit", "goal", "reward", "bonus"].includes(l.kind))
+        .sort((a, b) => String(b.log_date).localeCompare(String(a.log_date)) || String(b.created).localeCompare(String(a.created))).slice(0, 8);
+      const feedBody = feed.length ? `<ul class="party-feed">${feed.map((l) => {
+        const p = byId[l.player_id];
+        const what = l.kind === "reward" ? `cashed in ${esc(l.note || "a reward")}` : esc(l.note || l.kind);
+        return `<li><i style="background:${esc(heroColor(p))}"></i><b>${esc(p.name)}</b> ${l.kind === "reward" ? what : `· ${what}`}${l.xp ? ` <span class="num">+${l.xp} XP</span>` : ""}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}<span class="when">${l.log_date === t ? "today" : "yesterday"}</span></li>`;
+      }).join("")}</ul>` : `<p class="empty">Nothing yet today. Who's first?</p>`;
+
+      const tot = players.reduce((a, p) => {
+        const w = p.week || {};
+        a.quests += Object.values(w.quests || {}).reduce((s, n) => s + n, 0);
+        a.days += Object.values(w.habits || {}).reduce((s, d) => s + d.length, 0);
+        a.minutes += w.fit_minutes || 0;
+        return a;
+      }, { quests: 0, days: 0, minutes: 0 });
+      const weekBody = `<div class="big-numbers">
+        <div><div class="n">${tot.quests}</div><div class="l">quests done</div></div>
+        <div><div class="n">${tot.days}</div><div class="l">habit days</div></div>
+        <div><div class="n">${tot.minutes}</div><div class="l">active minutes</div></div>
+      </div>`;
+
       root.innerHTML = `
         <div class="party-head">
           <div class="brand"><span class="logo">${logoSvg()}</span> ${esc(((payload.parties || [])[0] || {}).name || "The party")}</div>
           <div class="clock">${now.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })} · ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
         </div>
-        <div class="party-grid">${players.map((p) => {
-          const lp = levelProgress(p.xp);
-          const color = heroColor(p);
-          const week = p.week || {};
-          const pet = (payload.pets || []).find((x) => x.player_id === p.id && x.active);
-          const mine = habits.filter((h) => { const l = jsonList(h.assigned_to); return !l.length || l.includes(p.id); });
-          const doneToday = new Set(mine.filter((h) => ((week.habits || {})[h.id] || []).includes(today())).map((h) => h.id));
-          return `<section class="panel party-card">${titleBar(p.name, color, `~/heroes/${slug(p.name)}.sheet`)}
-            <div class="panel-body">
-              <div class="row"><div class="party-avatar">${heroAvatar(p)}</div><div><div><strong>${esc(p.name)}</strong></div><div class="cls">${esc(p.cls || "Adventurer")}</div><div class="cls">Level ${lp.level}</div></div>
-                ${pet && HH.creatureSvg ? `<div class="pet-mini" style="margin-left:auto" title="${esc(pet.name)}">${HH.creatureSvg(pet, { mood: pet.mood })}</div>` : ""}</div>
-              ${bar(lp.pct, color)}
-              <div class="meta"><span class="num">${p.xp || 0} XP</span>·<span class="num">${p.gold || 0} gold</span></div><div class="meta"><span>${plural(week.done_today || 0, "thing")} done today</span></div>
-              ${mine.length ? `<div class="habit-dots" title="Habits today">${mine.map((h) => `<i class="${doneToday.has(h.id) ? "on" : ""}" style="${doneToday.has(h.id) ? `background:${esc(color)}` : ""}" title="${esc(h.title)}"></i>`).join("")}</div>` : ""}
-            </div></section>`;
-        }).join("")}</div>
-        <p class="muted small-text" style="margin-top:1.5rem">Updates every 30 seconds. <a href="/">Open the app</a></p>`;
+        <div class="party-layout">
+          <section class="panel party-spot" id="party-spot"></section>
+          <div class="party-side">
+            ${panel("This week", PILLS[6], "", weekBody)}
+            ${panel("Today in the party", PILLS[1], "", feedBody)}
+          </div>
+        </div>
+        <div class="party-grid">${cards}</div>
+        <div style="margin-top:1.75rem">${panel("Bounty board", PILLS[3], "", bountyBody)}</div>
+        <p class="muted small-text" style="margin-top:1.5rem">Updates every minute. <a href="/">Open the app</a></p>`;
+      state.partyPlayers = players;
+      renderPartySpotlight(payload, players);
     } catch (err) {
       if (err.status === 401) return showLogin(false, "Log in once on this screen to show the party.");
       root.innerHTML = `<p class="error">Could not load the party: ${esc(err.message)}</p>`;
     }
   }
 
-  let partyTimer = null;
+  let partyTimer = null, spotTimer = null;
   function startParty() {
     renderParty();
     clearInterval(partyTimer);
-    partyTimer = setInterval(renderParty, 30000);
+    clearInterval(spotTimer);
+    partyTimer = setInterval(renderParty, 60000);
+    spotTimer = setInterval(() => { partySpot += 1; if (state.payload && state.partyPlayers) renderPartySpotlight(state.payload, state.partyPlayers); }, 15000);
   }
 
   // ------------------------------------------------------------------ boot

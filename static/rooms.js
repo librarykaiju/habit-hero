@@ -589,6 +589,14 @@
   }
   HH.fitRoomScale = fitRoomScale;
 
+  // Any hero's room, read-only, for the Party page. Returns { svg, caption }.
+  HH.roomSceneFor = function (state, player) {
+    const owned = (state.payload.player_furniture || []).filter((o) => o.player_id === player.id);
+    const pet = (state.payload.pets || []).find((x) => x.player_id === player.id && x.active);
+    const svg = sceneSvg(state, player, roomFor(state, player.id), owned, pet, null);
+    return { svg, caption: sceneSvg.lastCaption || "" };
+  };
+
   function furnitureTile(c, f, opts) {
     const credit = f.official ? ` · by ${c.esc(f.artist || "Unknown artist")}` : "";
     return `<div class="item-tile rarity-${c.esc(f.rarity)} ${opts && opts.placed ? "equipped" : ""} ${opts && opts.selected ? "selected" : ""}">
