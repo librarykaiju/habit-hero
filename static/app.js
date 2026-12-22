@@ -2063,9 +2063,9 @@
           <div class="brand"><span class="logo">${logoSvg()}</span> ${esc(((payload.parties || [])[0] || {}).name || "The party")}</div>
           <div class="clock">${now.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })} · ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
         </div>
+        <div class="party-grid party-top">${cards}</div>
         <div class="party-layout">
           <div class="party-main">
-            <div class="party-grid">${cards}</div>
             <section class="panel party-spot" id="party-spot"></section>
           </div>
           <div class="party-side">
