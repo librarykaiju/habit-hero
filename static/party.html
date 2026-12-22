@@ -5,19 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fbf3e6">
   <title>Habit Hero: Party</title>
-  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=20261222z">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=20261222z">
-  <link rel="stylesheet" href="app.css?v=20261222z">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=20261223f">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=20261223f">
+  <link rel="stylesheet" href="app.css?v=20261223f">
 </head>
 <body data-view="party">
+<script>
+// ?kiosk (the TV): lay the page out for 1920x1080 and zoom it to whatever the screen reports,
+// since a Google TV browser often says 960x540 at 2x.
+if (/[?&]kiosk\b/.test(location.search)) {
+  document.body.classList.add("kiosk");
+  const fit = () => { document.documentElement.style.zoom = innerHeight / 1080; };
+  fit(); addEventListener("resize", fit);
+}
+</script>
   <main id="party">
     <p class="muted">Loading the party...</p>
   </main>
-  <script src="items.js?v=20261222z"></script>
-  <script src="creatures.js?v=20261222z"></script>
-  <script src="sprite.js?v=20261222z"></script>
-  <script src="rooms.js?v=20261222z"></script>
-  <script src="logo.js?v=20261222z"></script>
-  <script src="app.js?v=20261222z"></script>
+  <script src="items.js?v=20261223f"></script>
+  <script src="creatures.js?v=20261223f"></script>
+  <script src="sprite.js?v=20261223f"></script>
+  <script src="rooms.js?v=20261223f"></script>
+  <script src="quotes.js?v=20261223f"></script>
+  <script src="logo.js?v=20261223f"></script>
+  <script src="app.js?v=20261223f"></script>
 </body>
 </html>

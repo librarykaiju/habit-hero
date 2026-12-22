@@ -888,3 +888,58 @@ tr.put-away td:last-child { opacity: 1; }
 
 /* Character sheet: quests, habits and goals in full-width tabs. */
 .sheet-wide .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: .75rem; }
+
+/* Party page / kitchen screen */
+.party-layout { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.party-main { display: grid; gap: 1.5rem; min-width: 0; }
+.party-main .party-grid { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1.25rem; }
+.party-foot { margin-top: 1rem; }
+@media (max-width: 900px) { .party-layout { grid-template-columns: 1fr; } }
+.party-side { display: grid; gap: 1.25rem; }
+.party-spot .party-room { background: var(--ink); }
+.party-spot .party-room .room-scene { padding: 0; }
+.party-spot .party-room .room-svg { display: block; width: 100%; height: auto; }
+.party-room-foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.party-room-foot .room-caption { margin: 0; }
+.party-dots { display: flex; gap: .35rem; }
+.party-dots i { width: .8rem; height: .8rem; border: 2px solid var(--ink); background: var(--panel); }
+.party-today { display: grid; gap: .35rem; font-size: .85rem; }
+.party-left { color: var(--muted); font-size: .8rem; }
+.party-bounties { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; font-size: .88rem; }
+.party-bounties li { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
+.party-bounties li .num { margin-left: auto; }
+.party-bounties li.done { color: var(--muted); }
+.party-bounties li.done b { text-decoration: line-through; }
+.party-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; font-size: .88rem; }
+.party-feed li { display: flex; gap: .4rem; align-items: baseline; flex-wrap: wrap; }
+.party-feed li > i { width: .6rem; height: .6rem; border: 2px solid var(--ink); flex: 0 0 auto; align-self: center; }
+.party-feed .when { margin-left: auto; color: var(--muted); font-size: .75rem; }
+.party-side .big-numbers { justify-content: space-between; }
+.party-spot .party-room .room-scene { background: var(--ink); display: flex; justify-content: center; }
+.party-quote-text { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: 1.05rem; line-height: 1.5; font-style: italic; }
+.party-quote-src { margin-top: .6rem; font-family: var(--display); font-weight: 700; font-size: .8rem; text-align: right; }
+.party-quote-src span { font-weight: 400; color: var(--muted); }
+.quote-text { font-family: Georgia, serif; font-style: italic; }
+
+/* Kitchen screen: a big landscape monitor shows the whole page without scrolling.
+   Everything is sized in rem, so the root size follows the screen height. */
+@media (min-width: 1500px) and (min-aspect-ratio: 3/2) {
+  html:has(body[data-view="party"]) { font-size: clamp(14px, 1.38vh, 26px); }
+  body[data-view="party"] main { max-width: none; padding: 1.2rem 2rem; }
+  body[data-view="party"] .party-head { margin-bottom: 1rem; }
+  body[data-view="party"] .party-spot .room-svg { height: 52vh !important; width: auto !important; max-width: 100%; }
+  body[data-view="party"] .party-card .party-avatar { width: 3.6rem; height: 4.4rem; }
+  body[data-view="party"] .party-card .panel-body { gap: .45rem; }
+}
+
+/* ?kiosk: the TV always gets the one-screen layout, sized only by the screen height
+   (party.html zooms the 1920x1080 layout to the real screen). */
+
+  html:has(body.kiosk) { font-size: 15px; }
+  body.kiosk { min-height: 0; }
+  body.kiosk main { max-width: none; padding: 1.2rem 2rem; }
+  body.kiosk .party-head { margin-bottom: 1rem; }
+  body.kiosk .party-spot .room-svg { height: 560px !important; width: auto !important; max-width: 100%; }
+  body.kiosk .party-card .party-avatar { width: 3.6rem; height: 4.4rem; }
+  body.kiosk .party-card .panel-body { gap: .45rem; }
+body.kiosk .party-foot { display: none; }

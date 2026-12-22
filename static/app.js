@@ -109,9 +109,13 @@
 
   // ------------------------------------------------------------------ api
 
+  // A wall screen (the kitchen TV) opens party.html?kiosk&screen=<key> and needs no login.
+  const SCREEN_KEY = new URLSearchParams(location.search).get("screen") || "";
+
   async function api(method, path, body) {
     const opts = { method, headers: { "Content-Type": "application/json" } };
     if (state.token) opts.headers.Authorization = "Bearer " + state.token;
+    else if (SCREEN_KEY) opts.headers["X-Screen-Key"] = SCREEN_KEY;
     if (body !== undefined) opts.body = JSON.stringify(body);
     let res;
     try {
@@ -1542,6 +1546,20 @@
         ${hasDrawings ? `<div class="form-row"><label>Pets</label><label><input type="checkbox" name="pet_drawings" ${drawings ? "checked" : ""}> let kids' drawings become pets</label></div>` : ""}
         <div class="actions"><button class="primary" type="submit">Save settings</button></div>
       </form>
+      <div class="section-head" style="margin-top:1rem"><h4>Wall screen</h4></div>
+      <p class="muted small-text">A TV or tablet can show the Party page without anyone logging in, using this link. It can only look, not change anything. Keep it inside the family.</p>
+      ${state.payload.screen_key ? `<input readonly onclick="this.select()" style="width:100%" value="${esc(location.origin + "/party.html?kiosk&screen=" + state.payload.screen_key)}">` : ""}
+      <div class="section-head" style="margin-top:1rem"><h4>Bookshelf</h4></div>
+      <p class="muted small-text">The Party page shows a quote or short passage from a fantasy book. Add your family's favorites here; they mix in with the built-in classics.</p>
+      ${(state.payload.quotes || []).length ? `<div class="list" style="margin-bottom:.6rem">${state.payload.quotes.map((q) => `<div class="card"><div class="quote-text">${esc(q.text)}</div>
+        <div class="meta"><span>${esc([q.source, q.author].filter(Boolean).join(", ") || "Unknown book")}</span></div>
+        <div class="actions"><button class="small danger" data-act="quote-delete" data-id="${q.id}">Remove</button></div></div>`).join("")}</div>` : ""}
+      <form class="form" data-form="quote">
+        <div class="form-row"><label>Quote</label><textarea name="text" rows="3" maxlength="600" required placeholder="A line or short passage"></textarea></div>
+        <div class="form-row"><label>Book</label><input name="source" maxlength="120" placeholder="The book's title"></div>
+        <div class="form-row"><label>Author</label><input name="author" maxlength="80"></div>
+        <div class="actions"><button class="small primary" type="submit">Add to the bookshelf</button></div>
+      </form>
       <div class="section-head" style="margin-top:1rem"><h4>Starter pack</h4></div>
       <p class="muted small-text">Add the ready-made habits, weekly quests, bounties, rewards, armory gear and Workshop designs, plus any new official designs. Anything with the same name as something you already have is skipped.</p>
       <div class="actions"><button class="small" data-act="starter-pack">Add starter pack</button></div>`);
@@ -1704,6 +1722,7 @@
     "draw-undo": (el) => stepHistory(el.dataset.ed, true),
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
+    "quote-delete": (el) => act(() => api("POST", "/quote/delete", { id: +el.dataset.id }), "Taken off the bookshelf."),
     "sheet-tab": (el) => { state.sheetTab = el.dataset.tab; localStorage.setItem("habit_hero_sheet_tab", el.dataset.tab); render(); },
     "log-more": () => { state.logAll = !state.logAll; render(); },
     "shop-section": (el) => { state.shopSection = el.dataset.tab; localStorage.setItem("habit_hero_shop_section", el.dataset.tab); render(); },
@@ -1784,6 +1803,7 @@
       party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
       reopen_days: d.reopen_days ? parseInt(d.reopen_days, 10) : null,
     }).then((r) => { state.edit.quest = null; return r; }), (r) => (r && r.bounty ? "Posted on the bounty board." : "Quest saved.")),
+    quote: (f, d) => act(() => api("POST", "/quote", { text: d.text, source: d.source, author: d.author }), "Added to the bookshelf."),
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
       trophy_item: d.trophy_item || "", trophy_title: "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
@@ -1942,6 +1962,43 @@
 
   // ------------------------------------------------------------------ kitchen party view
 
+  // The Party page doubles as the kitchen screen: a room spotlight that cycles
+  // through the heroes, a card per hero, the bounty board, today's feed and the
+  // party's week. It refetches every minute and moves the spotlight every 15 s.
+  let partySpot = 0;
+  function partyHeroInfo(payload, p) {
+    const t = today();
+    const week = p.week || {};
+    const habits = (payload.habits || []).filter((h) => !h.template && (!jsonList(h.assigned_to).length || jsonList(h.assigned_to).includes(p.id)));
+    const ticks = habits.filter((h) => (h.count_mode || "tick") === "tick");
+    const doneToday = ticks.filter((h) => ((week.habits || {})[h.id] || []).includes(t));
+    const quests = (payload.quests || []).filter((q) => !q.hidden && !q.bounty && !q.template && jsonList(q.assigned_to).includes(p.id));
+    const questsLeft = quests.filter((q) => ((week.quests || {})[q.id] || 0) < q.repeats);
+    const pet = (payload.pets || []).find((x) => x.player_id === p.id && x.active);
+    return { week, ticks, doneToday, quests, questsLeft, pet };
+  }
+
+  function renderPartySpotlight(payload, players) {
+    const box = document.getElementById("party-spot");
+    if (!box || !players.length || !HH.roomSceneFor) return;
+    const p = players[partySpot % players.length];
+    const scene = HH.roomSceneFor({ payload }, p);
+    box.innerHTML = `${titleBar(`${p.name}'s room`, heroColor(p), "")}
+      <div class="party-room">${scene.svg}</div>
+      <div class="panel-body party-room-foot"><p class="room-caption">${scene.caption}</p>
+        <div class="party-dots">${players.map((x, k) => `<i class="${k === partySpot % players.length ? "on" : ""}" style="${k === partySpot % players.length ? `background:${esc(heroColor(x))}` : ""}"></i>`).join("")}</div></div>`;
+  }
+
+  function renderPartyQuote(payload) {
+    const box = document.getElementById("party-quote");
+    if (!box) return;
+    const all = (HH.BOOK_QUOTES || []).concat(payload.quotes || []);
+    if (!all.length) { box.innerHTML = ""; return; }
+    const q = all[Math.floor(partySpot / 3) % all.length];
+    box.innerHTML = `<blockquote class="party-quote-text">${esc(q.text)}</blockquote>
+      <div class="party-quote-src">${esc(q.source || "")}${q.author ? `<span>, ${esc(q.author)}</span>` : ""}</div>`;
+  }
+
   async function renderParty() {
     try {
       const payload = await api("GET", "/payload");
@@ -1949,41 +2006,98 @@
       state.me = payload.me;
       if (HH.setCustomLooks) HH.setCustomLooks(payload.custom_looks);
       const players = (payload.players || []).slice().sort((a, b) => (b.xp || 0) - (a.xp || 0));
-      const habits = (payload.habits || []).filter((h) => !h.template);
+      const byId = Object.fromEntries(players.map((p) => [p.id, p]));
       const now = new Date();
+      const t = today();
+      const cards = players.map((p) => {
+        const lp = levelProgress(p.xp);
+        const color = heroColor(p);
+        const x = partyHeroInfo(payload, p);
+        return `<section class="panel party-card">${titleBar(p.name, color, "")}
+          <div class="panel-body">
+            <div class="row"><div class="party-avatar">${heroAvatar(p)}</div>
+              <div><div class="lvl">Lv ${lp.level}</div><div class="cls">${esc(p.cls || "Adventurer")}</div></div>
+              ${x.pet && HH.creatureSvg ? `<div class="pet-mini" style="margin-left:auto" title="${esc(x.pet.name)}">${HH.creatureSvg(x.pet, { mood: x.pet.mood })}</div>` : ""}</div>
+            ${bar(lp.pct, color)}
+            <div class="meta"><span class="num">${p.xp || 0} XP</span>·<span class="num">${p.gold || 0} gold</span>${x.pet ? `·<span>${x.pet.stage === "egg" ? "an egg is warming up" : `${esc(x.pet.name)} is ${esc(x.pet.mood || "happy")}`}</span>` : ""}</div>
+            <div class="party-today">
+              <div><b>${x.doneToday.length}/${x.ticks.length}</b> habits today</div>
+              ${x.ticks.length ? `<div class="habit-dots">${x.ticks.map((h) => { const on = x.doneToday.includes(h); return `<i class="${on ? "on" : ""}" style="${on ? `background:${esc(color)}` : ""}" title="${esc(h.title)}"></i>`; }).join("")}</div>` : ""}
+              ${x.questsLeft.length ? `<div class="party-left">Quests left: ${x.questsLeft.slice(0, 3).map((q) => esc(q.title)).join(", ")}${x.questsLeft.length > 3 ? ` +${x.questsLeft.length - 3}` : ""}</div>`
+                : x.quests.length ? `<div class="party-left">All quests done this week!</div>` : ""}
+            </div>
+          </div></section>`;
+      }).join("");
+
+      const bounties = (payload.quests || []).filter((q) => q.bounty && !q.hidden);
+      const open = bounties.filter((q) => !q.claimed_by);
+      const shown = open.slice(0, 5);
+      const bountyBody = open.length ? `<ul class="party-bounties">
+          ${shown.map((q) => `<li><b>${esc(q.title)}</b><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span><span class="num">+${q.gold} gold</span></li>`).join("")}
+          ${open.length > shown.length ? `<li class="muted">and ${open.length - shown.length} more on the board</li>` : ""}
+        </ul>` : `<p class="empty">No bounties up right now.</p>`;
+
+      const feed = (payload.ledger || []).filter((l) => !l.undone && l.log_date >= addDays(t, -1) && byId[l.player_id] && ["quest", "habit", "goal", "reward", "bonus"].includes(l.kind))
+        .sort((a, b) => String(b.log_date).localeCompare(String(a.log_date)) || String(b.created).localeCompare(String(a.created))).slice(0, 6);
+      const feedBody = feed.length ? `<ul class="party-feed">${feed.map((l) => {
+        const p = byId[l.player_id];
+        const what = l.kind === "reward" ? `cashed in ${esc(l.note || "a reward")}` : esc(l.note || l.kind);
+        return `<li><i style="background:${esc(heroColor(p))}"></i><b>${esc(p.name)}</b> ${l.kind === "reward" ? what : `· ${what}`}${l.xp ? ` <span class="num">+${l.xp} XP</span>` : ""}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}<span class="when">${l.log_date === t ? "today" : "yesterday"}</span></li>`;
+      }).join("")}</ul>` : `<p class="empty">Nothing yet today. Who's first?</p>`;
+
+      const tot = players.reduce((a, p) => {
+        const w = p.week || {};
+        a.quests += Object.values(w.quests || {}).reduce((s, n) => s + n, 0);
+        a.days += Object.values(w.habits || {}).reduce((s, d) => s + d.length, 0);
+        a.minutes += w.fit_minutes || 0;
+        return a;
+      }, { quests: 0, days: 0, minutes: 0 });
+      const weekBody = `<div class="big-numbers">
+        <div><div class="n">${tot.quests}</div><div class="l">quests done</div></div>
+        <div><div class="n">${tot.days}</div><div class="l">habit days</div></div>
+        <div><div class="n">${tot.minutes}</div><div class="l">active minutes</div></div>
+      </div>`;
+
       root.innerHTML = `
         <div class="party-head">
           <div class="brand"><span class="logo">${logoSvg()}</span> ${esc(((payload.parties || [])[0] || {}).name || "The party")}</div>
           <div class="clock">${now.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })} · ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
         </div>
-        <div class="party-grid">${players.map((p) => {
-          const lp = levelProgress(p.xp);
-          const color = heroColor(p);
-          const week = p.week || {};
-          const pet = (payload.pets || []).find((x) => x.player_id === p.id && x.active);
-          const mine = habits.filter((h) => { const l = jsonList(h.assigned_to); return !l.length || l.includes(p.id); });
-          const doneToday = new Set(mine.filter((h) => ((week.habits || {})[h.id] || []).includes(today())).map((h) => h.id));
-          return `<section class="panel party-card">${titleBar(p.name, color, `~/heroes/${slug(p.name)}.sheet`)}
-            <div class="panel-body">
-              <div class="row"><div class="party-avatar">${heroAvatar(p)}</div><div><div><strong>${esc(p.name)}</strong></div><div class="cls">${esc(p.cls || "Adventurer")}</div><div class="cls">Level ${lp.level}</div></div>
-                ${pet && HH.creatureSvg ? `<div class="pet-mini" style="margin-left:auto" title="${esc(pet.name)}">${HH.creatureSvg(pet, { mood: pet.mood })}</div>` : ""}</div>
-              ${bar(lp.pct, color)}
-              <div class="meta"><span class="num">${p.xp || 0} XP</span>·<span class="num">${p.gold || 0} gold</span></div><div class="meta"><span>${plural(week.done_today || 0, "thing")} done today</span></div>
-              ${mine.length ? `<div class="habit-dots" title="Habits today">${mine.map((h) => `<i class="${doneToday.has(h.id) ? "on" : ""}" style="${doneToday.has(h.id) ? `background:${esc(color)}` : ""}" title="${esc(h.title)}"></i>`).join("")}</div>` : ""}
-            </div></section>`;
-        }).join("")}</div>
-        <p class="muted small-text" style="margin-top:1.5rem">Updates every 30 seconds. <a href="/">Open the app</a></p>`;
+        <div class="party-layout">
+          <div class="party-main">
+            <div class="party-grid">${cards}</div>
+            <section class="panel party-spot" id="party-spot"></section>
+          </div>
+          <div class="party-side">
+            ${panel("From the bookshelf", PILLS[7], "", `<div id="party-quote"></div>`)}
+            ${panel("This week", PILLS[6], "", weekBody)}
+            ${panel("Today in the party", PILLS[1], "", feedBody)}
+            ${panel("Bounty board", PILLS[3], "", bountyBody)}
+          </div>
+        </div>
+        <p class="muted small-text party-foot">Updates every minute. <a href="/">Open the app</a></p>`;
+      state.partyPlayers = players;
+      renderPartySpotlight(payload, players);
+      renderPartyQuote(payload);
     } catch (err) {
       if (err.status === 401) return showLogin(false, "Log in once on this screen to show the party.");
       root.innerHTML = `<p class="error">Could not load the party: ${esc(err.message)}</p>`;
     }
   }
 
-  let partyTimer = null;
+  let partyTimer = null, spotTimer = null;
   function startParty() {
     renderParty();
     clearInterval(partyTimer);
-    partyTimer = setInterval(renderParty, 30000);
+    clearInterval(spotTimer);
+    partyTimer = setInterval(renderParty, 60000);
+    // Start on a different quote each time the screen loads.
+    partySpot = Math.floor(Math.random() * 60) * 3;
+    spotTimer = setInterval(() => {
+      partySpot += 1;
+      if (state.payload && state.partyPlayers) renderPartySpotlight(state.payload, state.partyPlayers);
+      if (state.payload && partySpot % 3 === 0) renderPartyQuote(state.payload);
+    }, 15000);
   }
 
   // ------------------------------------------------------------------ boot
@@ -1997,7 +2111,7 @@
       return showLogin(true);
     }
     if (state.view === "party") {
-      if (!state.token) return showLogin(false, "Log in once on this screen to show the party.");
+      if (!state.token && !SCREEN_KEY) return showLogin(false, "Log in once on this screen to show the party.");
       return startParty();
     }
     if (!state.token) return showLogin(false);
