@@ -839,3 +839,21 @@ tr.put-away td:last-child { opacity: 1; }
 @keyframes pet-heart { 0%, 64% { opacity: 0; transform: translateY(0); } 66% { opacity: 1; } 78% { opacity: 0; transform: translateY(-8px); } 100% { opacity: 0; } }
 .room-pet .pet-breathe { animation: pet-breathe 4s steps(2) infinite; }
 @keyframes pet-breathe { 0% { transform: scale(1, 1); } 50% { transform: scale(1.06, .94); } }
+
+/* Bounty board: notices pinned three across on a cork board. */
+.bounty-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem 1rem; align-items: start;
+  padding: 1.25rem 1rem 1rem; border: 2px solid var(--ink);
+  background: radial-gradient(rgba(35,33,54,.10) 1px, transparent 1.5px) 0 0 / 9px 9px, #d9a86c; }
+.bounty-grid .card { position: relative; padding-top: 1.1rem; background: #fffcf2; transform: rotate(-1deg); }
+.bounty-grid .card:nth-child(3n+2) { transform: rotate(.8deg); }
+.bounty-grid .card:nth-child(3n) { transform: rotate(-.4deg); }
+.bounty-grid .card.done { background: repeating-linear-gradient(135deg, #fffcf2 0 8px, #ddf7e6 8px 16px); }
+.bounty-grid .card::before { content: ""; position: absolute; top: -.45rem; left: 50%; width: .8rem; height: .8rem; margin-left: -.4rem;
+  border: 2px solid var(--ink); border-radius: 50%; background: #f9769b; box-shadow: 1px 1px 0 var(--sh); }
+.bounty-grid .card:nth-child(3n+2)::before { background: #76d4f9; }
+.bounty-grid .card:nth-child(3n)::before { background: #f9c076; }
+.bounty-grid .card-head { flex-direction: column; align-items: flex-start; gap: .3rem; }
+.bounty-grid form.actions { flex-wrap: wrap; }
+.bounty-grid form.actions select { flex: 1 1 7rem; min-width: 0; }
+@media (max-width: 900px) { .bounty-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .bounty-grid { grid-template-columns: 1fr; } }

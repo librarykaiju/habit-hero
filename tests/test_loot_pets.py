@@ -662,6 +662,24 @@ class TestPets(EngineCase):
         heroes.undo_ledger(self.conn, r["ledger_id"])
         self.assertEqual(self.player()["treats"], 0)
 
+    def test_bounty_reopens_by_gm_and_on_schedule(self):
+        q = heroes.save_quest(self.conn, {"title": "Wash the car", "diff": "hard", "reopen_days": 7}, self.gm)
+        self.assertEqual((q["bounty"], q["reopen_days"]), (1, 7))
+        heroes.do_quest(self.conn, {"quest_id": q["id"], "player_id": self.kid_id,
+                                    "date": (date.today() - timedelta(days=3)).isoformat()}, self.gm)
+        self.assertIsNotNone(heroes.bounty_claim(self.conn, q["id"]))
+        heroes.reopen_due_bounties(self.conn)  # 3 days in: still claimed
+        self.assertIsNotNone(heroes.bounty_claim(self.conn, q["id"]))
+        heroes.reopen_due_bounties(self.conn, date.today() + timedelta(days=4))
+        self.assertIsNone(heroes.bounty_claim(self.conn, q["id"]))
+        # the GM can reopen it right away too
+        heroes.do_quest(self.conn, {"quest_id": q["id"], "player_id": self.kid_id}, self.gm)
+        self.assertIsNotNone(heroes.bounty_claim(self.conn, q["id"]))
+        out = heroes.reopen_bounty(self.conn, {"quest_id": q["id"]}, self.gm)
+        self.assertIsNone(out["claimed_by"])
+        with self.assertRaises(PermissionError):
+            heroes.reopen_bounty(self.conn, {"quest_id": q["id"]}, self.player())
+
     def test_quests_earn_treats_hard_ones_two(self):
         easy = heroes.save_quest(self.conn, {"title": "Dishes", "diff": "easy"}, self.gm)
         hard = heroes.save_quest(self.conn, {"title": "Mow", "diff": "hard"}, self.gm)
