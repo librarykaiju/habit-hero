@@ -39,6 +39,7 @@
     tab: localStorage.getItem(TAB_KEY) || "character",
     gmSection: localStorage.getItem("habit_hero_gm_section") || "today",
     logAll: false,
+    shopSection: localStorage.getItem("habit_hero_shop_section") || "rewards",
     view: document.body.dataset.view || "app",
     payload: null,
     me: null,
@@ -419,7 +420,7 @@
 
   function renderTab(id) {
     if (id === "bounty") return renderBounty();
-    if (id === "shop") return `<div class="grid two"><div class="stack">${renderShop()}</div><div class="stack">${HH.renderArmory ? HH.renderArmory(ctx()) : ""}</div></div>`;
+    if (id === "shop") return renderGoldShop();
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
     if (id === "room") return HH.renderRoom ? HH.renderRoom(ctx()) : panel("Room", PILLS[1], "", `<p class="empty">Your room is getting ready.</p>`);
@@ -710,6 +711,18 @@
           <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), "INT")}</select></div>
           <div class="actions"><button class="primary" type="submit">${state.me.is_gm ? "Add goal" : "Send to game master"}</button></div>
         </form></details>`);
+  }
+
+  // Everything gold buys in one place: rewards, armory gear and furniture.
+  function renderGoldShop() {
+    const c = ctx();
+    const rewards = renderShop();
+    const armory = HH.renderArmory ? HH.renderArmory(c) : "";
+    const furniture = HH.renderFurnitureShop ? HH.renderFurnitureShop(c) : "";
+    const sec = state.shopSection || "rewards";
+    const tabs = [["rewards", "Rewards"], ["armory", "Armory"], ["furniture", "Furniture"]];
+    return `<div class="workshop-tabs gm-tabs shop-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === sec}" class="${k === sec ? "primary" : ""}" data-act="shop-section" data-tab="${k}">${l}</button>`).join("")}<span class="pill gold tag shop-purse"><span class="num">${state.me.gold || 0}</span> gold</span></div>
+      <div class="shop-wide">${sec === "armory" ? armory : sec === "furniture" ? furniture : rewards}</div>`;
   }
 
   function renderShop() {
@@ -1675,6 +1688,7 @@
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
     "log-more": () => { state.logAll = !state.logAll; render(); },
+    "shop-section": (el) => { state.shopSection = el.dataset.tab; localStorage.setItem("habit_hero_shop_section", el.dataset.tab); render(); },
     "gm-section": (el) => { state.gmSection = el.dataset.tab; localStorage.setItem("habit_hero_gm_section", el.dataset.tab); render(); window.scrollTo({ top: 0 }); },
     "model-paint": (el) => setPaint("model", el.dataset.paint),
     "model-clear": () => { remember("model"); state.model[state.model.layer] = new Map(); refreshModel(); },
