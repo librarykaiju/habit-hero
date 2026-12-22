@@ -141,12 +141,12 @@
   // Where the hero stands comes from the time of day; what they are doing comes from
   // the stat of the last habit or quest point they earned.
   const ACTIVITIES = {
-    STR: { verb: "doing dumbbell curls", pose: "curl", ms: 1400 },
-    CON: { verb: "having a healthy snack", pose: "bite", ms: 2400 },
+    STR: { verb: "doing dumbbell curls", pose: "curl", ms: 2800 },
+    CON: { verb: "having a healthy snack", pose: "bite", ms: 4800 },
     DEX: { verb: "sweeping up", pose: "sweep", ms: 1600, pace: true },
     INT: { verb: "pacing with a book", pose: "read", ms: 1600, pace: true },
-    WIS: { verb: "meditating", pose: "meditate", ms: 1000, cls: "act-float" },
-    CHA: { verb: "waving hello", pose: "wave", ms: 700, cls: "act-wave" },
+    WIS: { verb: "meditating", pose: "meditate", ms: 2000, cls: "act-float" },
+    CHA: { verb: "waving hello", pose: "wave", ms: 1400, cls: "act-wave" },
   };
   const IDLE = { pose: "idle", ms: 1000 };
 

@@ -744,12 +744,12 @@ tr.put-away td:last-child { opacity: 1; }
 /* Pacing: walk one tile and back. */
 .room-hero.pacing .hero-move { animation: hh-pace 12s steps(8) infinite; }
 /* Self-care: float up and down, sparkles twinkle. */
-.room-hero.act-float .hero-body { animation: hh-float 2.4s steps(3) infinite alternate; }
-.room-hero.act-float .prop { animation: hh-twinkle 1.2s steps(1) infinite; }
+.room-hero.act-float .hero-body { animation: hh-float 4.8s steps(3) infinite alternate; }
+.room-hero.act-float .prop { animation: hh-twinkle 2.4s steps(1) infinite; }
 /* Kindness: a heart floats up from the waving hand. */
-.room-hero.act-wave .prop { animation: hh-rise 2s steps(6) infinite; }
-.room-zzz .z { animation: hh-rise 2.4s steps(6) infinite; }
-.room-zzz .z2 { animation-delay: 1.2s; }
+.room-hero.act-wave .prop { animation: hh-rise 4s steps(6) infinite; }
+.room-zzz .z { animation: hh-rise 4.8s steps(6) infinite; }
+.room-zzz .z2 { animation-delay: 2.4s; }
 @keyframes hh-pace { 0%, 8% { transform: translateX(0); } 45%, 55% { transform: translateX(var(--pace)); } 92%, 100% { transform: translateX(0); } }
 @keyframes hh-float { from { transform: translateY(0); } to { transform: translateY(-3px); } }
 @keyframes hh-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
