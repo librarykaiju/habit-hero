@@ -2026,13 +2026,15 @@
       const bounties = (payload.quests || []).filter((q) => q.bounty && !q.hidden);
       const open = bounties.filter((q) => !q.claimed_by);
       const claimed = bounties.filter((q) => q.claimed_by && String(q.claimed_on) > cutoff).slice(0, 3);
-      const bountyBody = open.length || claimed.length ? `<div class="party-bounties">
-          ${open.map((q) => `<div class="party-notice"><b>${esc(q.title)}</b><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span><span class="num">+${q.xp} XP · +${q.gold} gold</span></div>`).join("")}
-          ${claimed.map((q) => `<div class="party-notice done"><b>${esc(q.title)}</b><span>Claimed by ${esc(q.claimed_by)}</span></div>`).join("")}
-        </div>` : `<p class="empty">No bounties up right now.</p>`;
+      const shown = open.slice(0, 5);
+      const bountyBody = open.length || claimed.length ? `<ul class="party-bounties">
+          ${shown.map((q) => `<li><b>${esc(q.title)}</b><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span><span class="num">+${q.gold} gold</span></li>`).join("")}
+          ${open.length > shown.length ? `<li class="muted">and ${open.length - shown.length} more on the board</li>` : ""}
+          ${claimed.map((q) => `<li class="done"><b>${esc(q.title)}</b><span>claimed by ${esc(q.claimed_by)}</span></li>`).join("")}
+        </ul>` : `<p class="empty">No bounties up right now.</p>`;
 
       const feed = (payload.ledger || []).filter((l) => !l.undone && l.log_date >= addDays(t, -1) && byId[l.player_id] && ["quest", "habit", "goal", "reward", "bonus"].includes(l.kind))
-        .sort((a, b) => String(b.log_date).localeCompare(String(a.log_date)) || String(b.created).localeCompare(String(a.created))).slice(0, 8);
+        .sort((a, b) => String(b.log_date).localeCompare(String(a.log_date)) || String(b.created).localeCompare(String(a.created))).slice(0, 6);
       const feedBody = feed.length ? `<ul class="party-feed">${feed.map((l) => {
         const p = byId[l.player_id];
         const what = l.kind === "reward" ? `cashed in ${esc(l.note || "a reward")}` : esc(l.note || l.kind);
@@ -2058,16 +2060,18 @@
           <div class="clock">${now.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })} · ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
         </div>
         <div class="party-layout">
-          <section class="panel party-spot" id="party-spot"></section>
+          <div class="party-main">
+            <section class="panel party-spot" id="party-spot"></section>
+            <div class="party-grid">${cards}</div>
+          </div>
           <div class="party-side">
             ${panel("This week", PILLS[6], "", weekBody)}
             ${panel("Today in the party", PILLS[1], "", feedBody)}
+            ${panel("Bounty board", PILLS[3], "", bountyBody)}
             ${panel("From the bookshelf", PILLS[7], "", `<div id="party-quote"></div>`)}
           </div>
         </div>
-        <div class="party-grid">${cards}</div>
-        <div style="margin-top:1.75rem">${panel("Bounty board", PILLS[3], "", bountyBody)}</div>
-        <p class="muted small-text" style="margin-top:1.5rem">Updates every minute. <a href="/">Open the app</a></p>`;
+        <p class="muted small-text party-foot">Updates every minute. <a href="/">Open the app</a></p>`;
       state.partyPlayers = players;
       renderPartySpotlight(payload, players);
       renderPartyQuote(payload);
