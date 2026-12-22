@@ -787,3 +787,7 @@ tr.put-away td:last-child { opacity: 1; }
   border: 2px solid var(--ink);
 }
 .furn-preview svg { width: 8rem; height: 8rem; max-width: 100%; image-rendering: pixelated; }
+
+/* Habit form: show only the goal fields for the chosen way of counting. */
+[data-form="habit"][data-count="tick"] .only-amount,
+[data-form="habit"][data-count="amount"] .only-tick { display: none; }
