@@ -2022,15 +2022,12 @@
           </div></section>`;
       }).join("");
 
-      const cutoff = addDays(t, -7);
       const bounties = (payload.quests || []).filter((q) => q.bounty && !q.hidden);
       const open = bounties.filter((q) => !q.claimed_by);
-      const claimed = bounties.filter((q) => q.claimed_by && String(q.claimed_on) > cutoff).slice(0, 3);
       const shown = open.slice(0, 5);
-      const bountyBody = open.length || claimed.length ? `<ul class="party-bounties">
+      const bountyBody = open.length ? `<ul class="party-bounties">
           ${shown.map((q) => `<li><b>${esc(q.title)}</b><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span><span class="num">+${q.gold} gold</span></li>`).join("")}
           ${open.length > shown.length ? `<li class="muted">and ${open.length - shown.length} more on the board</li>` : ""}
-          ${claimed.map((q) => `<li class="done"><b>${esc(q.title)}</b><span>claimed by ${esc(q.claimed_by)}</span></li>`).join("")}
         </ul>` : `<p class="empty">No bounties up right now.</p>`;
 
       const feed = (payload.ledger || []).filter((l) => !l.undone && l.log_date >= addDays(t, -1) && byId[l.player_id] && ["quest", "habit", "goal", "reward", "bonus"].includes(l.kind))
