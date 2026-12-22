@@ -54,6 +54,12 @@ designs), runs the tests, and opens a pull request that closes the issue.
 Merge it, deploy, and game masters get it with **Add starter pack**. Only the
 repository owner's label starts the Action.
 
+**Your own designs** skip that step. When the repository owner's GitHub
+account opens the submission, the Action adds it and merges the pull request
+right away, as long as the check passes. It goes by the GitHub account, not the
+credit name, so nobody else can get approved by typing "B. John". The app
+remembers the last credit name and link you used on each device.
+
 To turn one down, comment with the reason and close the issue as "not
 planned". To ask for changes, comment; the submitter edits the issue and the
 check runs again.
