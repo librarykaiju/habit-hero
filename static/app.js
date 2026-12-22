@@ -1500,7 +1500,7 @@
 
   // ------------------------------------------------------------------ click and form handlers
 
-  // Export a private design as a JSON file for a GitHub official submission.
+  // Send a private design to GitHub as an official submission (docs/SUBMISSIONS.md).
   function exportDesign(kind, design) {
     const artist = (window.prompt("Credit name for the official submission:", state.me.name) || "").trim();
     if (!artist) return flash("Add a credit name to submit a design.", true);
@@ -1529,16 +1529,59 @@
               license: "CC-BY-4.0", data: design.data,
             },
     };
+    // Open the GitHub submission form with everything filled in (GitHub issue
+    // forms read field values from the URL), so nothing is downloaded. Very
+    // big designs don't fit in a URL: then copy the design and say to paste it.
+    const json = JSON.stringify(payload);
+    const form = new URL("https://github.com/librarykaiju/habit-hero/issues/new");
+    form.searchParams.set("template", "design-submission.yml");
+    form.searchParams.set("title", `[Design] ${design.name}`);
+    form.searchParams.set("artist", artist);
+    if (creditUrl) form.searchParams.set("credit_url", creditUrl);
+    const withDesign = new URL(form);
+    withDesign.searchParams.set("design_json", json);
+    if (withDesign.href.length <= SUBMIT_URL_MAX) {
+      window.open(withDesign.href, "_blank", "noopener");
+      flash("Opened the submission form on GitHub with your design filled in. Press Create there to send it.");
+      return;
+    }
+    // Start the copy before opening the tab: iOS only allows it during the tap.
+    const copied = copyText(JSON.stringify(payload, null, 2));
+    window.open(form.href, "_blank", "noopener");
+    copied.then(
+      () => flash("Design copied. Paste it into the Design JSON box on the GitHub form, then press Create."),
+      () => downloadJson(payload, `habit-hero-design-${slug(design.name)}.json`),
+    );
+  }
+  const SUBMIT_URL_MAX = 8000;
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise((resolve, reject) => {
+      const t = document.createElement("textarea");
+      t.value = text;
+      t.setAttribute("readonly", "");
+      t.style.position = "fixed";
+      t.style.opacity = "0";
+      document.body.appendChild(t);
+      t.select();
+      const ok = document.execCommand && document.execCommand("copy");
+      t.remove();
+      ok ? resolve() : reject(new Error("copy failed"));
+    });
+  }
+
+  // Last resort when copying isn't allowed: save the design as a file.
+  function downloadJson(payload, filename) {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `habit-hero-design-${slug(design.name)}.json`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-    window.open("https://github.com/librarykaiju/habit-hero/issues/new?template=design-submission.yml", "_blank", "noopener");
-    flash("Design exported. Attach the JSON file to the GitHub submission issue.");
+    flash("Design saved as a file. Attach it to the GitHub submission form.");
   }
 
   const actions = {
