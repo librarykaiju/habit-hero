@@ -143,8 +143,8 @@
   const ACTIVITIES = {
     STR: { verb: "working out", cls: "act-lift" },
     CON: { verb: "having a healthy snack", cls: "act-bob" },
-    DEX: { verb: "sweeping up", cls: "act-sweep" },
-    INT: { verb: "reading", cls: "act-read" },
+    DEX: { verb: "sweeping up", cls: "act-sweep", pace: true },
+    INT: { verb: "pacing with a book", cls: "act-read", pace: true },
     WIS: { verb: "meditating", cls: "act-float" },
     CHA: { verb: "waving hello", cls: "act-wave" },
   };
@@ -204,7 +204,14 @@
     }
     const cell = nearestOpen(blocked, target.x, target.y);
     const stat = lastStat(payload, me.id);
-    return { part, sleeping: part === "night", cell, where, stat };
+    // Pacing activities walk one tile back and forth when there is room beside the hero.
+    let pace = 0;
+    if (cell && stat && ACTIVITIES[stat].pace) {
+      const free = (x) => x >= 0 && x < COLS && !blocked.has(`${x},${cell.y}`);
+      if (free(cell.x + 2)) pace = TILE;
+      else if (free(cell.x - 1)) pace = -TILE;
+    }
+    return { part, sleeping: part === "night", cell, where, stat, pace };
   }
 
   // Tiny pixel props, drawn in hero-sprite coordinates (34 x 42).
@@ -229,15 +236,17 @@
     }
   }
 
-  function heroSprite(me, cell, stat) {
+  function heroSprite(me, cell, stat, pace) {
     if (!HH.heroAvatar) return "";
     const inner = HH.heroAvatar(me).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
     const bottom = FLOOR_Y + (cell.y + 1) * TILE;
     const x = cell.x * TILE - 1, y = bottom - 42;
     const act = stat ? ACTIVITIES[stat].cls : "act-idle";
-    return `<g class="room-hero ${act}" pointer-events="none" transform="translate(${x} ${y})">
-      <rect class="hero-shadow" x="9" y="40" width="16" height="2" fill="rgba(35,33,54,.18)"/>
-      <g class="hero-body">${inner}</g>${propSvg(stat)}
+    return `<g class="room-hero ${act}${pace ? " pacing" : ""}" pointer-events="none" transform="translate(${x} ${y})">
+      <g class="hero-move" style="--pace:${pace || 0}px">
+        <rect class="hero-shadow" x="9" y="40" width="16" height="2" fill="rgba(35,33,54,.18)"/>
+        <g class="hero-face"><g class="hero-body">${inner}</g>${propSvg(stat)}</g>
+      </g>
     </g>`;
   }
 
@@ -366,7 +375,8 @@
     } else if (plan.cell) {
       const bottom = FLOOR_Y + (plan.cell.y + 1) * TILE;
       heroCells.push(`${plan.cell.x},${plan.cell.y}`, `${plan.cell.x + 1},${plan.cell.y}`);
-      stage.push({ kind: "html", html: heroSprite(me, plan.cell, plan.stat), sortBottom: bottom, sortX: plan.cell.x * TILE, id: -2 });
+      if (plan.pace) heroCells.push(`${plan.cell.x + (plan.pace > 0 ? 2 : -1)},${plan.cell.y}`);
+      stage.push({ kind: "html", html: heroSprite(me, plan.cell, plan.stat, plan.pace), sortBottom: bottom, sortX: plan.cell.x * TILE, id: -2 });
     }
     sceneSvg.lastCaption = heroCaption(me, plan);
     if (pet) {

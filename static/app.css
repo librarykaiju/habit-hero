@@ -733,22 +733,40 @@ tr.put-away td:last-child { opacity: 1; }
 .room-svg { display: block; margin: 0 auto; max-width: 100%; height: auto; image-rendering: pixelated; shape-rendering: crispEdges; }
 .room-caption { margin: .5rem 0 0; font-weight: 600; }
 
-/* Hero in the room: a small looping activity, stepped so it stays pixel-crisp. */
-.room-hero .hero-body, .room-hero .prop, .room-zzz .z { transform-box: fill-box; }
+/* Hero in the room: small looping activities, stepped so they stay pixel-crisp. */
+.room-hero .hero-move, .room-hero .hero-face, .room-hero .hero-body, .room-hero .prop, .room-zzz .z { transform-box: fill-box; }
+.room-hero .hero-face { transform-origin: center; }
 .room-hero.act-idle .hero-body { animation: hh-breathe 2.4s steps(1) infinite; }
-.room-hero.act-lift .prop { animation: hh-curl 1s steps(1) infinite; }
-.room-hero.act-bob .hero-body, .room-hero.act-bob .prop { animation: hh-breathe 1.6s steps(1) infinite; }
-.room-hero.act-sweep .prop { transform-origin: 50% 0; animation: hh-sweep 1.2s steps(2) infinite; }
-.room-hero.act-read .prop { animation: hh-breathe 3s steps(1) infinite; }
-.room-hero.act-float .hero-body { animation: hh-float 3s steps(3) infinite alternate; }
-.room-hero.act-float .prop { animation: hh-twinkle 1.4s steps(1) infinite; }
+/* Fitness: curl the dumbbell from hip to shoulder. */
+.room-hero.act-lift .prop { animation: hh-curl 1.4s steps(4) infinite; }
+.room-hero.act-lift .hero-body { animation: hh-breathe 1.4s steps(1) infinite; }
+/* Healthy habits: lift the apple to take a bite. */
+.room-hero.act-bob .prop { animation: hh-bite 2.4s steps(3) infinite; }
+/* Chores: sweep while pacing. */
+.room-hero.act-sweep .prop { transform-origin: 50% 0; animation: hh-sweep .6s steps(1) infinite; }
+/* Reading: pace with the book, turning a page now and then. */
+.room-hero.act-read .prop { animation: hh-breathe 1.8s steps(1) infinite; }
+/* Pacing: walk one tile and back, turning at each end, with a step bob. */
+.room-hero.pacing .hero-move { animation: hh-pace 6s steps(8) infinite; }
+.room-hero.pacing .hero-face { animation: hh-turn 6s step-end infinite; }
+.room-hero.pacing .hero-body { animation: hh-step .4s steps(1) infinite; }
+/* Self-care: float up and down, sparkles twinkle. */
+.room-hero.act-float .hero-body { animation: hh-float 2.4s steps(3) infinite alternate; }
+.room-hero.act-float .prop { animation: hh-twinkle 1.2s steps(1) infinite; }
+/* Kindness: sway and send a heart up. */
+.room-hero.act-wave .hero-body { animation: hh-sway 1s steps(1) infinite; }
 .room-hero.act-wave .prop { animation: hh-rise 2s steps(6) infinite; }
 .room-zzz .z { animation: hh-rise 2.4s steps(6) infinite; }
 .room-zzz .z2 { animation-delay: 1.2s; }
 @keyframes hh-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(1px); } }
-@keyframes hh-curl { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
-@keyframes hh-sweep { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+@keyframes hh-step { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+@keyframes hh-curl { 0%, 100% { transform: translateY(0); } 50% { transform: translate(-2px, -9px); } }
+@keyframes hh-bite { 0%, 60%, 100% { transform: translate(0, 0); } 30% { transform: translate(-9px, -10px); } }
+@keyframes hh-sweep { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(10deg); } }
+@keyframes hh-pace { 0%, 8% { transform: translateX(0); } 45%, 55% { transform: translateX(var(--pace)); } 92%, 100% { transform: translateX(0); } }
+@keyframes hh-turn { 0% { transform: scaleX(1); } 50% { transform: scaleX(-1); } }
 @keyframes hh-float { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+@keyframes hh-sway { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(1px); } }
 @keyframes hh-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
 @keyframes hh-rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-6px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
