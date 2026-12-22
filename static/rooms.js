@@ -162,7 +162,8 @@
   }
 
   function dayPart(hour) {
-    if (hour >= 21 || hour < 7) return "night";
+    if (hour >= 22 || hour < 7) return "night";
+    if (hour >= 21) return "bedtime";
     if (hour < 12) return "morning";
     if (hour < 18) return "day";
     return "evening";
@@ -194,6 +195,7 @@
     const find = (slots) => placed.find((o) => slots.includes(o.slot));
     const bed = find(["bed"]);
     if (part === "night" && bed) return { part, sleeping: true, bed };
+    if (part === "bedtime" && bed) return { part, inBed: true, bed };
     const blocked = blockedCells(placed);
     let target = { x: 6, y: 3 }, where = "in the middle of the room";
     const win = find(["window"]), desk = find(["desk"]), rug = find(["rug"]) || find(["rug_small"]);
@@ -276,10 +278,36 @@
     </g>`;
   }
 
+  // The hero in bed: sitting up with a book at bedtime, or asleep on the pillow.
+  // The posed sprite is clipped at the blanket line so the bed's own blanket
+  // covers the rest of them.
+  function inBedSvg(me, bed, asleep) {
+    const frames = HH.heroFrames ? HH.heroFrames(me, asleep ? "idle" : "meditate") : [];
+    if (!frames.length) return "";
+    const fr = frames[0], b = floorBox(bed);
+    const body = fr.svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+    const cut = asleep ? 22 : 29;                 // sprite rows kept: head only, or down to the waist
+    const x = b.x + Math.round((b.w - 34) / 2), y = b.y + 31 - cut;
+    const cid = `hero-bed-clip-${me.id}`;
+    let extra = "";
+    if (asleep) {
+      const look = HH.normalizeLook ? HH.normalizeLook(me.look) : { skin: "#f5d0a9" };
+      const lid = mix(look.skin || "#f5d0a9", INK, 0.45);
+      for (const ex of [12, 20]) extra += `<rect x="${ex}" y="14" width="2" height="2" fill="${HH.esc(look.skin || "#f5d0a9")}"/><rect x="${ex}" y="15" width="2" height="1" fill="${lid}"/>`;
+    } else {
+      extra = propSvg("INT", fr.hands);
+    }
+    return `<g class="room-hero in-bed" pointer-events="none" transform="translate(${x} ${y})">
+      <clipPath id="${cid}"><rect x="0" y="0" width="34" height="${cut}"/></clipPath>
+      <g clip-path="url(#${cid})">${body}</g>${asleep ? `<g clip-path="url(#${cid})">${extra}</g>` : extra}
+    </g>`;
+  }
+
   function heroCaption(me, plan) {
     if (!plan) return "";
     const name = HH.esc(me.name);
-    if (plan.sleeping && plan.bed) return `${name} is asleep. It's night time.`;
+    if (plan.sleeping && plan.bed) return `${name} is asleep. Good night!`;
+    if (plan.inBed) return `${name} is reading in bed before lights out.`;
     const act = plan.stat ? ACTIVITIES[plan.stat].verb : "hanging out";
     const why = plan.stat ? ` (last point earned: ${HH.esc(STAT_LABELS[plan.stat] || plan.stat)})` : "";
     return `${name} is ${act} ${plan.where}${why}.`;
@@ -415,8 +443,9 @@
     });
     const plan = heroPlan(state.payload, me, placed);
     const heroCells = [];
-    if (plan.sleeping && plan.bed) {
-      stage.push({ kind: "html", html: sleepSvg(plan.bed), sortBottom: floorBox(plan.bed).bottom + 0.5, sortX: 0, id: -3 });
+    if (plan.bed && (plan.sleeping || plan.inBed)) {
+      const html = inBedSvg(me, plan.bed, !!plan.sleeping) + (plan.sleeping ? sleepSvg(plan.bed) : "");
+      stage.push({ kind: "html", html, sortBottom: floorBox(plan.bed).bottom + 0.5, sortX: 0, id: -3 });
     } else if (plan.cell) {
       const bottom = FLOOR_Y + (plan.cell.y + 1) * TILE;
       heroCells.push(`${plan.cell.x},${plan.cell.y}`, `${plan.cell.x + 1},${plan.cell.y}`);
@@ -448,6 +477,8 @@
       for (let k = 0; k <= rows; k++) out += `<path d="M${x0} ${y0 + k * TILE}H${x0 + COLS * TILE}"/>`;
       out += `</g>`;
     }
+    // Lights out: dim the whole room at night.
+    if (plan.part === "night") out += `<rect class="room-dim" x="0" y="0" width="${ROOM_W}" height="${ROOM_H}" fill="rgba(20,22,58,.45)" pointer-events="none"/>`;
     out += `<g id="room-ghost" class="room-ghost" pointer-events="none"></g>`;
     out += `</g>`;
 
