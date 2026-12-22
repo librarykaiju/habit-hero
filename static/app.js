@@ -418,7 +418,7 @@
 
   function renderTab(id) {
     if (id === "bounty") return renderBounty();
-    if (id === "shop") return `<div class="grid two"><div class="stack">${renderShop()}</div></div>`;
+    if (id === "shop") return `<div class="grid two"><div class="stack">${renderShop()}</div><div class="stack">${HH.renderArmory ? HH.renderArmory(ctx()) : ""}</div></div>`;
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
     if (id === "room") return HH.renderRoom ? HH.renderRoom(ctx()) : panel("Room", PILLS[1], "", `<p class="empty">Your room is getting ready.</p>`);
