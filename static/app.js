@@ -1513,9 +1513,12 @@
 
   // Send a private design to GitHub as an official submission (docs/SUBMISSIONS.md).
   function exportDesign(kind, design) {
-    const artist = (window.prompt("Credit name for the official submission:", state.me.name) || "").trim();
+    // Remember the last credit used on this device, so a regular artist types it once.
+    const saved = JSON.parse(localStorage.getItem("habit_hero_credit") || "{}");
+    const artist = (window.prompt("Credit name for the official submission:", saved.artist || state.me.name) || "").trim();
     if (!artist) return flash("Add a credit name to submit a design.", true);
-    const creditUrl = (window.prompt("Artist link (optional):", "") || "").trim();
+    const creditUrl = (window.prompt("Artist link (optional):", saved.url || "") || "").trim();
+    localStorage.setItem("habit_hero_credit", JSON.stringify({ artist, url: creditUrl }));
     if (!window.confirm("License this design under CC-BY 4.0 and confirm it is your own work or that you have permission to share it?")) return;
     const payload = {
       type: "habit-hero-design",

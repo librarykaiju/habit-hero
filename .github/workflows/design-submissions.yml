@@ -4,6 +4,9 @@
 #   and post the result as a comment.
 # - The repo owner adds the "approved" label: add the design to an official
 #   art pack, run the tests, and open a pull request that closes the issue.
+# - The repo owner's own submissions skip the label: when the owner's GitHub
+#   account opens the issue, it is added and merged straight away. This goes by
+#   the account that opened the issue, never by the credit name typed in it.
 #
 # The issue body is untrusted text. It is only ever written to a file and read
 # by tools/submissions.py; it is never put into a shell command.
@@ -52,10 +55,12 @@ jobs:
 
   approve:
     if: >-
-      github.event.action == 'labeled' &&
-      github.event.label.name == 'approved' &&
-      github.event.sender.login == github.repository_owner &&
-      contains(github.event.issue.labels.*.name, 'design-submission')
+      contains(github.event.issue.labels.*.name, 'design-submission') && (
+        (github.event.action == 'labeled' &&
+         github.event.label.name == 'approved' &&
+         github.event.sender.login == github.repository_owner) ||
+        (github.event.action == 'opened' &&
+         github.event.issue.user.login == github.repository_owner))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +86,7 @@ jobs:
           ISSUE: ${{ github.event.issue.number }}
           STATUS: ${{ steps.add.outputs.status }}
           REPO: ${{ github.repository }}
+          OWN: ${{ github.event.action == 'opened' }}
         run: |
           if [ "$STATUS" != "0" ]; then
             gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/report.md"
@@ -97,7 +103,11 @@ jobs:
           { cat "$RUNNER_TEMP/report.md"; echo; echo "Closes #$ISSUE. Merge, then deploy, then game masters click **Add starter pack**."; } > "$RUNNER_TEMP/pr.md"
           title="Official design from #$ISSUE"
           if url=$(gh pr create --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr.md" 2>&1); then
-            gh issue comment "$ISSUE" --body "Approved. Pull request: $url"
+            if [ "$OWN" = "true" ] && gh pr merge "$url" --merge; then
+              gh issue comment "$ISSUE" --body "Your own design, so it was approved and merged automatically: $url. Deploy, then click **Add starter pack**."
+            else
+              gh issue comment "$ISSUE" --body "Approved. Pull request: $url"
+            fi
           else
             echo "$url"
             gh issue comment "$ISSUE" --body "Approved. The design is on branch \`$branch\`. Open the pull request here: https://github.com/$REPO/compare/$branch?expand=1"
