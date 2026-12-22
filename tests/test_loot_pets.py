@@ -674,6 +674,59 @@ class TestPets(EngineCase):
         heroes.undo_ledger(self.conn, r1["ledger_id"])
         self.assertEqual(self.player()["treats"], 0)
 
+    def _hatch_first(self, stat="INT"):
+        h = self.habit(aim=7, stat=stat, title=f"{stat} habit")
+        for i in range(7):
+            self.tick(h["id"], date.today() - timedelta(days=7 + i))
+        return h
+
+    def test_growing_up_brings_a_new_egg_that_skips_owned_lines(self):
+        h = self._hatch_first("INT")
+        pet = self.conn.execute("SELECT * FROM pets WHERE player_id=?", (self.kid_id,)).fetchone()
+        self.assertEqual(pet["line"], "bookwyrm")
+        self.conn.execute("UPDATE pets SET bond=59, last_tick=? WHERE id=?", (heroes.now_iso(), pet["id"]))
+        self.conn.execute("UPDATE players SET treats=5 WHERE id=?", (self.kid_id,))
+        heroes.feed_pet(self.conn, {"pet_id": pet["id"]}, self.player())
+        egg = self.conn.execute("SELECT * FROM pets WHERE player_id=? AND stage='egg'", (self.kid_id,)).fetchone()
+        self.assertIsNotNone(egg)
+        self.assertEqual(heroes.pet_dict(self.conn, egg)["hatch_days"], 0)  # old days don't count
+        self.conn.execute("UPDATE pets SET created=? WHERE id=?", ((date.today() - timedelta(days=6)).isoformat(), egg["id"]))
+        # more INT days: INT is owned, so the next pick is the runner-up stat
+        str_h = self.habit(aim=7, stat="STR", title="Push-ups")
+        for i in range(7):
+            d = date.today() - timedelta(days=i)
+            self.tick(h["id"], d)
+            if i == 0:
+                self.tick(str_h["id"], d)
+        hatched = self.conn.execute("SELECT * FROM pets WHERE id=?", (egg["id"],)).fetchone()
+        self.assertEqual(hatched["line"], "pebblepup")
+        # no extra egg until another pet grows up
+        heroes.backfill_player_extras(self.conn)
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM pets WHERE player_id=? AND stage='egg'", (self.kid_id,)).fetchone())
+
+    def test_egg_cracks_into_a_shimmer_when_every_line_is_owned(self):
+        self._hatch_first("INT")
+        for line in ("pebblepup", "sproutle", "dustbunny", "moonmoth", "emberkit"):
+            heroes.add_pet(self.conn, self.kid_id, line)
+        self.conn.execute("UPDATE pets SET stage='grown', bond=60 WHERE player_id=? AND line='bookwyrm'", (self.kid_id,))
+        heroes.maybe_new_egg(self.conn, self.kid_id)
+        self.conn.execute("UPDATE pets SET created=? WHERE player_id=? AND stage='egg'",
+                          ((date.today() - timedelta(days=6)).isoformat(), self.kid_id))
+        h = self.habit(aim=7, stat="WIS", title="Meditate")
+        for i in range(7):
+            self.tick(h["id"], date.today() - timedelta(days=i))
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM pets WHERE player_id=? AND stage='egg'", (self.kid_id,)).fetchone())
+        self.assertEqual(self.player()["shimmers"], 1)
+        pet = self.conn.execute("SELECT * FROM pets WHERE player_id=? AND line='bookwyrm'", (self.kid_id,)).fetchone()
+        out = heroes.shimmer_pet(self.conn, {"pet_id": pet["id"]}, self.player())
+        self.assertNotEqual(out["color"], petrules.line_color("bookwyrm"))
+        self.assertEqual(self.player()["shimmers"], 0)
+        with self.assertRaises(ValueError):
+            heroes.shimmer_pet(self.conn, {"pet_id": pet["id"]}, self.player())
+        # the cracked egg still counts, so no surprise extra egg
+        heroes.maybe_new_egg(self.conn, self.kid_id)
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM pets WHERE player_id=? AND stage='egg'", (self.kid_id,)).fetchone())
+
     def test_only_active_pet_drifts_and_switching(self):
         heroes.grant_item(self.conn, self.kid_id, loot.catalog_item("pet:slime"), "loot")
         egg, slime = self.conn.execute("SELECT * FROM pets WHERE player_id=? ORDER BY id", (self.kid_id,)).fetchall()
