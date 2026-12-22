@@ -275,6 +275,20 @@ class TestServer(unittest.TestCase):
         self.assertIn("Active minutes: Bike", notes)
         self.assertIn("Active minutes", notes)
 
+    def test_gm_bookshelf_quotes(self):
+        self.make_family()
+        status, q = self.request("POST", "/api/quote", {"text": "A short passage.", "source": "A Book", "author": "Someone"}, token=self.gm_token)
+        self.assertEqual(status, 200, q)
+        status, payload = self.request("GET", "/api/payload", token=self.gm_token)
+        self.assertEqual([x["text"] for x in payload["quotes"]], ["A short passage."])
+        status, err = self.request("POST", "/api/quote", {"text": "x" * 601}, token=self.gm_token)
+        self.assertEqual(status, 400, err)
+        status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        status, err = self.request("POST", "/api/quote", {"text": "Kid quote"}, token=login["token"])
+        self.assertNotEqual(status, 200, err)
+        status, r = self.request("POST", "/api/quote/delete", {"id": q["id"]}, token=self.gm_token)
+        self.assertEqual(status, 200, r)
+
     def test_static_index(self):
         status, body = self.request("GET", "/", expect_json=False)
         self.assertEqual(status, 200)

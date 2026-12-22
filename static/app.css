@@ -911,3 +911,7 @@ tr.put-away td:last-child { opacity: 1; }
 .party-feed .when { margin-left: auto; color: var(--muted); font-size: .75rem; }
 .party-side .big-numbers { justify-content: space-between; }
 .party-spot .party-room .room-scene { background: var(--ink); display: flex; justify-content: center; }
+.party-quote-text { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: 1.05rem; line-height: 1.5; font-style: italic; }
+.party-quote-src { margin-top: .6rem; font-family: var(--display); font-weight: 700; font-size: .8rem; text-align: right; }
+.party-quote-src span { font-weight: 400; color: var(--muted); }
+.quote-text { font-family: Georgia, serif; font-style: italic; }

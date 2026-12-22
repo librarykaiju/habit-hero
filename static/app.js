@@ -1542,6 +1542,17 @@
         ${hasDrawings ? `<div class="form-row"><label>Pets</label><label><input type="checkbox" name="pet_drawings" ${drawings ? "checked" : ""}> let kids' drawings become pets</label></div>` : ""}
         <div class="actions"><button class="primary" type="submit">Save settings</button></div>
       </form>
+      <div class="section-head" style="margin-top:1rem"><h4>Bookshelf</h4></div>
+      <p class="muted small-text">The Party page shows a quote or short passage from a fantasy book. Add your family's favorites here; they mix in with the built-in classics.</p>
+      ${(state.payload.quotes || []).length ? `<div class="list" style="margin-bottom:.6rem">${state.payload.quotes.map((q) => `<div class="card"><div class="quote-text">${esc(q.text)}</div>
+        <div class="meta"><span>${esc([q.source, q.author].filter(Boolean).join(", ") || "Unknown book")}</span></div>
+        <div class="actions"><button class="small danger" data-act="quote-delete" data-id="${q.id}">Remove</button></div></div>`).join("")}</div>` : ""}
+      <form class="form" data-form="quote">
+        <div class="form-row"><label>Quote</label><textarea name="text" rows="3" maxlength="600" required placeholder="A line or short passage"></textarea></div>
+        <div class="form-row"><label>Book</label><input name="source" maxlength="120" placeholder="The book's title"></div>
+        <div class="form-row"><label>Author</label><input name="author" maxlength="80"></div>
+        <div class="actions"><button class="small primary" type="submit">Add to the bookshelf</button></div>
+      </form>
       <div class="section-head" style="margin-top:1rem"><h4>Starter pack</h4></div>
       <p class="muted small-text">Add the ready-made habits, weekly quests, bounties, rewards, armory gear and Workshop designs, plus any new official designs. Anything with the same name as something you already have is skipped.</p>
       <div class="actions"><button class="small" data-act="starter-pack">Add starter pack</button></div>`);
@@ -1704,6 +1715,7 @@
     "draw-undo": (el) => stepHistory(el.dataset.ed, true),
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
+    "quote-delete": (el) => act(() => api("POST", "/quote/delete", { id: +el.dataset.id }), "Taken off the bookshelf."),
     "sheet-tab": (el) => { state.sheetTab = el.dataset.tab; localStorage.setItem("habit_hero_sheet_tab", el.dataset.tab); render(); },
     "log-more": () => { state.logAll = !state.logAll; render(); },
     "shop-section": (el) => { state.shopSection = el.dataset.tab; localStorage.setItem("habit_hero_shop_section", el.dataset.tab); render(); },
@@ -1784,6 +1796,7 @@
       party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
       reopen_days: d.reopen_days ? parseInt(d.reopen_days, 10) : null,
     }).then((r) => { state.edit.quest = null; return r; }), (r) => (r && r.bounty ? "Posted on the bounty board." : "Quest saved.")),
+    quote: (f, d) => act(() => api("POST", "/quote", { text: d.text, source: d.source, author: d.author }), "Added to the bookshelf."),
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
       trophy_item: d.trophy_item || "", trophy_title: "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
@@ -1969,6 +1982,16 @@
         <div class="party-dots">${players.map((x, k) => `<i class="${k === partySpot % players.length ? "on" : ""}" style="${k === partySpot % players.length ? `background:${esc(heroColor(x))}` : ""}"></i>`).join("")}</div></div>`;
   }
 
+  function renderPartyQuote(payload) {
+    const box = document.getElementById("party-quote");
+    if (!box) return;
+    const all = (HH.BOOK_QUOTES || []).concat(payload.quotes || []);
+    if (!all.length) { box.innerHTML = ""; return; }
+    const q = all[Math.floor(partySpot / 3) % all.length];
+    box.innerHTML = `<blockquote class="party-quote-text">${esc(q.text)}</blockquote>
+      <div class="party-quote-src">${esc(q.source || "")}${q.author ? `<span>, ${esc(q.author)}</span>` : ""}</div>`;
+  }
+
   async function renderParty() {
     try {
       const payload = await api("GET", "/payload");
@@ -2039,6 +2062,7 @@
           <div class="party-side">
             ${panel("This week", PILLS[6], "", weekBody)}
             ${panel("Today in the party", PILLS[1], "", feedBody)}
+            ${panel("From the bookshelf", PILLS[7], "", `<div id="party-quote"></div>`)}
           </div>
         </div>
         <div class="party-grid">${cards}</div>
@@ -2046,6 +2070,7 @@
         <p class="muted small-text" style="margin-top:1.5rem">Updates every minute. <a href="/">Open the app</a></p>`;
       state.partyPlayers = players;
       renderPartySpotlight(payload, players);
+      renderPartyQuote(payload);
     } catch (err) {
       if (err.status === 401) return showLogin(false, "Log in once on this screen to show the party.");
       root.innerHTML = `<p class="error">Could not load the party: ${esc(err.message)}</p>`;
@@ -2058,7 +2083,13 @@
     clearInterval(partyTimer);
     clearInterval(spotTimer);
     partyTimer = setInterval(renderParty, 60000);
-    spotTimer = setInterval(() => { partySpot += 1; if (state.payload && state.partyPlayers) renderPartySpotlight(state.payload, state.partyPlayers); }, 15000);
+    // Start on a different quote each time the screen loads.
+    partySpot = Math.floor(Math.random() * 60) * 3;
+    spotTimer = setInterval(() => {
+      partySpot += 1;
+      if (state.payload && state.partyPlayers) renderPartySpotlight(state.payload, state.partyPlayers);
+      if (state.payload && partySpot % 3 === 0) renderPartyQuote(state.payload);
+    }, 15000);
   }
 
   // ------------------------------------------------------------------ boot

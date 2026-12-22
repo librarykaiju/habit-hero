@@ -277,6 +277,15 @@ def _schema_sql() -> str:
             updated TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS quotes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            text TEXT NOT NULL,
+            source TEXT,
+            author TEXT,
+            party_id INTEGER REFERENCES parties(id) ON DELETE CASCADE,
+            created TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS rewards (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT NOT NULL,
@@ -1046,6 +1055,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
         "habits": habits,
         "goals": goals,
         "rewards": rewards,
+        "quotes": [row_to_dict(r) for r in conn.execute("SELECT * FROM quotes ORDER BY id") if in_visible(r["party_id"])],
         "armory": armory,
         "custom_looks": [custom_look_dict(r) for r in conn.execute("SELECT * FROM custom_looks ORDER BY kind, name")],
         "custom_items": [custom_item_dict(r) for r in conn.execute("SELECT * FROM custom_items ORDER BY name")
@@ -2932,6 +2942,25 @@ def save_reward(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row, ta
     return row_to_dict(conn.execute(f"SELECT * FROM {table} WHERE id=?", (item_id,)).fetchone())
 
 
+def save_quote(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    """GM: add a favorite quote or short passage for the Party page."""
+    if not by_player["is_gm"]:
+        raise PermissionError("Only a game master can add quotes")
+    text = (data.get("text") or "").strip()
+    if not text:
+        raise ValueError("Write the quote first")
+    if len(text) > 600:
+        raise ValueError("Keep it under 600 characters: a short passage, not a chapter")
+    source = (data.get("source") or "").strip()[:120]
+    author = (data.get("author") or "").strip()[:80]
+    party_id = data.get("party_id")
+    party_id = int(party_id) if party_id not in (None, "") else by_player["party_id"]
+    assert_gm_scope(conn, by_player, party_id)
+    cur = conn.execute("INSERT INTO quotes (text, source, author, party_id, created) VALUES (?, ?, ?, ?, ?)",
+                       (text, source, author, party_id, now_iso()))
+    return row_to_dict(conn.execute("SELECT * FROM quotes WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
 def delete_reward(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row, table: str) -> dict:
     item_id = int(data.get("id") or data.get("reward_id"))
     existing = conn.execute(f"SELECT * FROM {table} WHERE id=?", (item_id,)).fetchone()
@@ -3722,6 +3751,10 @@ class Handler(SimpleHTTPRequestHandler):
 
         if path == "/api/reward/delete":
             return delete_reward(conn, body, p, "rewards")
+        if path == "/api/quote":
+            return save_quote(conn, body, p)
+        if path == "/api/quote/delete":
+            return delete_reward(conn, body, p, "quotes")
         if path == "/api/armory":
             return save_armory(conn, body, p)
         if path == "/api/armory/buy":
