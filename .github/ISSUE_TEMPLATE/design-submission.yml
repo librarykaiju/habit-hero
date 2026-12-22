@@ -1,11 +1,12 @@
 name: Design submission
 description: Submit a Workshop gear or character design to be considered as official Habit Hero art.
 title: "[Design] "
+labels: ["design-submission"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for contributing to Habit Hero! Export your design with **Submit as official** in the Workshop, then paste the JSON below. Official designs are released under CC-BY 4.0 and credited to the artist.
+        Thanks for contributing to Habit Hero! Use **Submit as official** in the Workshop: it opens this form with your design already filled in. (If the Design JSON box is empty, the app copied the design instead: paste it there.) A check runs automatically and comments here; then Brandon reviews it. Official designs are released under CC-BY 4.0 and credited to the artist.
   - type: input
     id: artist
     attributes:

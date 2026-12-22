@@ -1,0 +1,104 @@
+# Community design submissions (see docs/SUBMISSIONS.md).
+#
+# - A "Design submission" issue is opened or edited: run the automatic check
+#   and post the result as a comment.
+# - The repo owner adds the "approved" label: add the design to an official
+#   art pack, run the tests, and open a pull request that closes the issue.
+#
+# The issue body is untrusted text. It is only ever written to a file and read
+# by tools/submissions.py; it is never put into a shell command.
+name: Design submissions
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: design-submission-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: >-
+      (github.event.action == 'opened' || github.event.action == 'edited') &&
+      contains(github.event.issue.labels.*.name, 'design-submission')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the design
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/issue.md"
+          set +e
+          python tools/submissions.py check "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/report.md"
+          echo "status=$?" >> "$GITHUB_ENV"
+      - name: Comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/report.md"
+          if [ "$status" = "0" ]; then gh issue edit "$ISSUE" --remove-label needs-fix || true
+          else gh issue edit "$ISSUE" --add-label needs-fix || true; fi
+
+  approve:
+    if: >-
+      github.event.action == 'labeled' &&
+      github.event.label.name == 'approved' &&
+      github.event.sender.login == github.repository_owner &&
+      contains(github.event.issue.labels.*.name, 'design-submission')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Add the design to an official pack
+        id: add
+        env:
+          BODY: ${{ github.event.issue.body }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/issue.md"
+          set +e
+          python tools/submissions.py add "$RUNNER_TEMP/issue.md" --issue "$ISSUE" > "$RUNNER_TEMP/report.md"
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+      - name: Run the tests
+        if: steps.add.outputs.status == '0'
+        run: python -m unittest discover -s tests
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          STATUS: ${{ steps.add.outputs.status }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$STATUS" != "0" ]; then
+            gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/report.md"
+            gh issue edit "$ISSUE" --remove-label approved --add-label needs-fix || true
+            exit 1
+          fi
+          branch="design-submission-$ISSUE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add official_art
+          git commit -F "$RUNNER_TEMP/report.md"
+          git push --force -u origin "$branch"
+          { cat "$RUNNER_TEMP/report.md"; echo; echo "Closes #$ISSUE. Merge, then deploy, then game masters click **Add starter pack**."; } > "$RUNNER_TEMP/pr.md"
+          title="Official design from #$ISSUE"
+          if url=$(gh pr create --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr.md" 2>&1); then
+            gh issue comment "$ISSUE" --body "Approved. Pull request: $url"
+          else
+            echo "$url"
+            gh issue comment "$ISSUE" --body "Approved. The design is on branch \`$branch\`. Open the pull request here: https://github.com/$REPO/compare/$branch?expand=1"
+          fi
