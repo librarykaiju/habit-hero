@@ -649,7 +649,7 @@
       <span>${day}</span><span class="d">${done.has(d) ? "✓" : wait.has(d) ? "…" : "·"}</span></button>`;
   }
 
-  const FIT_KINDS = ["Walk", "Run", "Bike", "Sport", "Play", "Other"];
+  const FIT_KINDS = ["Walk", "Run", "Bike", "Elliptical", "Weights", "Sport", "Play", "Other"];
 
   function habitAmountForm(h, unit) {
     return `<form class="actions habit-log" data-form="habit-amount" data-id="${h.id}">

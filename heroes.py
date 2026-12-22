@@ -74,7 +74,7 @@ ACTIVE_MINUTES_TITLE = "Active minutes"
 # Fitness / amount-habit rules
 FIT_MINUTES_PER_XP = 3
 # Optional "what did you do" choices for minutes habits, as on the family dashboard.
-FIT_KINDS = ["Walk", "Run", "Bike", "Sport", "Play", "Other"]
+FIT_KINDS = ["Walk", "Run", "Bike", "Elliptical", "Weights", "Sport", "Play", "Other"]
 FIT_XP_DAILY_CAP = 60
 FIT_DEFAULT_TARGET = 150
 FIT_WEEKLY_BONUS_XP = 50
