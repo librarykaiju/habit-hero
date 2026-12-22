@@ -114,7 +114,12 @@
 
   function paintForged(g, slot, item, t) {
     const pal = forgePalette(item.color, item.accent), dy = forgeShift(slot, t);
-    (item.pixels || []).forEach(([x, y, p]) => { if (pal[p]) g.set(x, y + dy, pal[p], "forged"); });
+    (item.pixels || []).forEach(([x, y, p]) => {
+      if (!pal[p]) return;
+      g.set(x, y + dy, pal[p], "forged");
+      const cell = g.get(x, y + dy);
+      if (cell) cell.s = slot;  // remembered so poses can put held gear away
+    });
   }
 
   function paint(look, allGear) {
@@ -358,8 +363,128 @@
     if (cRace) paintModeled(g, cRace.front, lookPalette("race", look, cRace), dy);
     // Forged gear goes on top of everything except the back piece.
     ["feet", "body", "gloves", "offhand", "weapon", "head"].forEach((slot) => { if (forged[slot]) paintForged(g, slot, forged[slot], t0); });
+    g.meta = { t, T0, handY, armX, legTop, feetY };
     return g;
   }
+
+  // ------------------------------------------------------------------ poses
+  // Poses move the arm, hand and leg pixels of a painted hero, so they work for
+  // every race, outfit and Workshop design without new art. The hero still faces
+  // front. Each pose returns frames; each frame also says where the hands are so
+  // a held prop (book, dumbbell, apple) can be drawn in them.
+  const HELD = new Set(["weapon", "guard", "grip", "bristle", "orb", "shield", "tome"]);
+  const isHeld = (c) => HELD.has(c.l) || (c.l === "forged" && ["weapon", "offhand", "gloves"].includes(c.s));
+  const LEFT = (x) => x < 17;
+
+  function cloneGrid(g) {
+    const n = Grid();
+    g.cells.forEach((c, i) => { n.cells[i] = c ? { ...c } : null; });
+    n.meta = g.meta;
+    return n;
+  }
+  // Move the cells matching pred by (dx, dy). Moved cells never cover others.
+  function shift(g, pred, dx, dy) {
+    const moved = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = g.get(x, y);
+      if (c && pred(c, x, y)) { moved.push([x + dx, y + dy, c]); g.clear(x, y); }
+    }
+    moved.forEach(([x, y, c]) => { if (!g.get(x, y)) g.set(x, y, c.c, c.l); });
+  }
+  function clearWhere(g, pred) {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = g.get(x, y); if (c && pred(c, x, y)) g.clear(x, y); }
+  }
+  function colorAt(g, x, y, fallback) { const c = g.get(x, y); return c ? c.c : fallback; }
+
+  // Lift one foot (frame 1 left, frame 3 right) and swing the opposite arm.
+  function walkLegs(g, f) {
+    if (f !== 1 && f !== 3) return;
+    const lift = f === 1 ? LEFT : (x) => !LEFT(x);
+    shift(g, (c, x) => (c.l === "legs" || c.l === "feet") && lift(x), 0, -1);
+  }
+  function swingArms(g, f) {
+    if (f !== 1 && f !== 3) return;
+    const armSide = (c) => c.l === "arms" || c.l === "hands" || isHeld(c);
+    const fwd = f === 1 ? (x) => !LEFT(x) : LEFT;
+    shift(g, (c, x) => armSide(c) && fwd(x), 0, -1);
+    shift(g, (c, x) => armSide(c) && !fwd(x), 0, 1);
+  }
+  function handsAt(g) {
+    const m = g.meta, out = { l: [m.armX + 1, m.handY + 1], r: [33 - m.armX, m.handY + 1] };
+    return out;
+  }
+  // Bend one or both arms: clear the forearm and hand below `fromY`, then draw a
+  // forearm from the elbow to the hand at (hx, hy) and the hand there.
+  function bendArm(g, side, hx, hy) {
+    const m = g.meta, x0 = side === "l" ? m.armX : 32 - m.armX;
+    const sleeve = colorAt(g, x0, m.T0 + 1, "#76f9af"), skin = colorAt(g, x0, m.handY, "#f5d0a9");
+    const elbowY = m.T0 + 3;
+    clearWhere(g, (c, x, y) => (c.l === "arms" || c.l === "hands") && (side === "l" ? LEFT(x) : !LEFT(x)) && (y > elbowY || c.l === "hands"));
+    const ax = Math.min(x0, hx), bx = Math.max(x0 + 1, hx + 1);
+    if (hy >= elbowY) g.rect(ax, Math.min(hy, elbowY + 1), bx, Math.min(hy, elbowY + 1) + 1, sleeve, "forearm");
+    else {
+      g.rect(x0, hy + 2, x0 + 1, elbowY, sleeve, "forearm");
+      // reaching across (to the mouth): join the hand to the raised forearm
+      if (Math.abs(hx - x0) > 1) g.rect(Math.min(hx + 2, x0), hy + 1, Math.max(hx - 1, x0 + 1), hy + 2, sleeve, "forearm");
+    }
+    g.rect(hx, hy, hx + 1, hy + 1, skin, "hands");
+    return [hx + 1, hy + 1];
+  }
+
+  // arms: free | swing | hold | curl | bite | wave | broom; legs: stand | walk
+  const POSES = {
+    idle: { legs: "stand", arms: "free", frames: 1 },
+    walk: { legs: "walk", arms: "swing", frames: 4 },
+    read: { legs: "walk", arms: "hold", frames: 4 },
+    sweep: { legs: "walk", arms: "broom", frames: 4 },
+    curl: { legs: "stand", arms: "curl", frames: 2 },
+    bite: { legs: "stand", arms: "bite", frames: 2 },
+    wave: { legs: "stand", arms: "wave", frames: 2 },
+    meditate: { legs: "stand", arms: "hold", frames: 1 },
+  };
+  HH.AVATAR.POSES = POSES;
+
+  function posedFrame(base, poseName, f) {
+    const P = POSES[poseName] || POSES.idle;
+    const g = cloneGrid(base), m = g.meta;
+    let hands = handsAt(g);
+    if (P.arms !== "free" && P.arms !== "swing") clearWhere(g, isHeld);
+    if (P.legs === "walk") walkLegs(g, f);
+    if (P.arms === "swing" || P.arms === "broom") {
+      swingArms(g, f);
+      const d = f === 1 ? [-1, 1] : f === 3 ? [1, -1] : [0, 0];  // [right dy, left dy]
+      hands = { l: [hands.l[0], hands.l[1] + d[1]], r: [hands.r[0], hands.r[1] + d[0]] };
+    } else if (P.arms === "hold") {
+      const y = m.T0 + 4;
+      hands = { l: bendArm(g, "l", 12, y), r: bendArm(g, "r", 20, y) };
+    } else if (P.arms === "curl" && f === 1) {
+      hands.r = bendArm(g, "r", 32 - m.armX - 1, m.T0 + 1);
+    } else if (P.arms === "bite" && f === 1) {
+      hands.r = bendArm(g, "r", 19, m.T0 - 1);
+    } else if (P.arms === "wave") {
+      const x0 = 32 - m.armX, sleeve = colorAt(g, x0, m.T0 + 1, "#76f9af"), skin = colorAt(g, x0, m.handY, "#f5d0a9");
+      clearWhere(g, (c, x) => (c.l === "arms" || c.l === "hands") && !LEFT(x));
+      const hx = x0 + 1 + f;  // hand tips out and back
+      g.rect(x0 + 1, m.T0 - 4, x0 + 2, m.T0 + 1, sleeve, "forearm");
+      g.rect(hx, m.T0 - 6, hx + 1, m.T0 - 5, skin, "hands");
+      hands.r = [hx + 1, m.T0 - 5];
+    }
+    return { colors: shade(g), hands };
+  }
+
+  // Frames of a posed hero: [{ svg, hands: { l: [x, y], r: [x, y] } }].
+  HH.avatarFrames = function (look, opts) {
+    const o = opts || {};
+    const l = normalizeLook(look, o.color);
+    const base = paint(l, gearBySlot(o.gear));
+    const P = POSES[o.pose] || POSES.idle;
+    const out = [];
+    for (let f = 0; f < P.frames; f++) {
+      const fr = posedFrame(base, o.pose, f);
+      out.push({ svg: toSvg(fr.colors, o.label), hands: fr.hands });
+    }
+    return out;
+  };
 
   // A forged item on its own, cropped, for bag tiles and slots.
   HH.forgedIconSvg = function (item, label) {

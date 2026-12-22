@@ -137,10 +137,240 @@
     return best;
   }
 
+  // ---------------------------------------------------------------- hero in the room
+  // Where the hero stands comes from the time of day; what they are doing comes from
+  // the stat of the last habit or quest point they earned.
+  const ACTIVITIES = {
+    STR: { verb: "doing dumbbell curls", pose: "curl", ms: 2800 },
+    CON: { verb: "having a healthy snack", pose: "bite", ms: 4800 },
+    DEX: { verb: "sweeping up", pose: "sweep", ms: 1600, pace: true },
+    INT: { verb: "pacing with a book", pose: "read", ms: 1600, pace: true },
+    WIS: { verb: "meditating", pose: "meditate", ms: 2000, cls: "act-float" },
+    CHA: { verb: "waving hello", pose: "wave", ms: 1400, cls: "act-wave" },
+  };
+  const IDLE = { pose: "idle", ms: 1000 };
+
+  function lastStat(payload, playerId) {
+    const habits = new Map((payload.habits || []).map((h) => [h.id, h.stat]));
+    const quests = new Map((payload.quests || []).map((q) => [q.id, q.stat]));
+    for (const l of payload.ledger || []) {  // newest first
+      if (l.player_id !== playerId || l.undone || !(l.xp > 0)) continue;
+      const stat = l.kind === "habit" ? habits.get(l.ref_id) : l.kind === "quest" ? quests.get(l.ref_id) : null;
+      if (stat && ACTIVITIES[stat]) return stat;
+    }
+    return null;
+  }
+
+  function dayPart(hour) {
+    if (hour >= 22 || hour < 7) return "night";
+    if (hour >= 21) return "bedtime";
+    if (hour < 12) return "morning";
+    if (hour < 18) return "day";
+    return "evening";
+  }
+
+  function blockedCells(placed) {
+    const blocked = new Set();
+    for (const o of placed) {
+      const m = meta(o);
+      if (m.wall || m.rug) continue;
+      for (let dy = 0; dy < m.fh; dy++) for (let dx = 0; dx < m.fw; dx++) blocked.add(`${o.x + dx},${o.y + dy}`);
+    }
+    return blocked;
+  }
+
+  // Nearest open spot for a 2-tile-wide hero to a target cell.
+  function nearestOpen(blocked, tx, ty) {
+    let best = null, bestD = Infinity;
+    for (let y = 0; y < FLOOR_ROWS; y++) for (let x = 0; x < COLS - 1; x++) {
+      if (blocked.has(`${x},${y}`) || blocked.has(`${x + 1},${y}`)) continue;
+      const d = Math.abs(x - tx) + Math.abs(y - ty) * 1.5;
+      if (d < bestD) { best = { x, y }; bestD = d; }
+    }
+    return best;
+  }
+
+  function heroPlan(payload, me, placed, now) {
+    const part = dayPart((now || new Date()).getHours());
+    const find = (slots) => placed.find((o) => slots.includes(o.slot));
+    const bed = find(["bed"]);
+    if (part === "night" && bed) return { part, sleeping: true, bed };
+    if (part === "bedtime" && bed) return { part, inBed: true, bed };
+    const blocked = blockedCells(placed);
+    let target = { x: 6, y: 3 }, where = "in the middle of the room";
+    const win = find(["window"]), desk = find(["desk"]), rug = find(["rug"]) || find(["rug_small"]);
+    if (part === "morning" && win) { target = { x: win.x, y: 0 }; where = "by the window"; }
+    else if (part === "day" && desk) { target = { x: desk.x + 1, y: desk.y + 1 }; where = "at the desk"; }
+    else if (part === "evening" && rug) {
+      const m = meta(rug);
+      target = { x: rug.x + Math.max(0, Math.floor(m.fw / 2) - 1), y: rug.y + m.fh - 1 }; where = "on the rug";
+    }
+    const cell = nearestOpen(blocked, target.x, target.y);
+    const stat = lastStat(payload, me.id);
+    // Pacing activities walk one tile back and forth when there is room beside the hero.
+    let pace = 0;
+    if (cell && stat && ACTIVITIES[stat].pace) {
+      const free = (x) => x >= 0 && x < COLS && !blocked.has(`${x},${cell.y}`);
+      if (free(cell.x + 2)) pace = TILE;
+      else if (free(cell.x - 1)) pace = -TILE;
+    }
+    return { part, sleeping: part === "night", cell, where, stat, pace };
+  }
+
+  // Tiny pixel props, drawn in hero-sprite coordinates (34 x 42) at the hands
+  // of each pose frame. hands.l / hands.r are the lower-right pixel of each 2x2 hand.
+  function propSvg(stat, hands) {
+    const r = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+    const ink = INK, [rx, ry] = hands.r, [lx, ly] = hands.l;
+    switch (stat) {
+      case "STR": // dumbbell in the right hand
+        return r(rx - 4, ry - 1, 7, 2, "#5d5878") + r(rx - 5, ry - 3, 2, 6, ink) + r(rx + 2, ry - 3, 2, 6, ink) +
+          r(rx - 5, ry - 2, 1, 3, "#8c87a8") + r(rx + 2, ry - 2, 1, 3, "#8c87a8");
+      case "CON": // apple
+        return r(rx - 2, ry - 3, 4, 4, "#e2574c") + r(rx - 1, ry - 4, 2, 1, "#e2574c") + r(rx - 2, ry - 3, 1, 1, "#f59a90") +
+          r(rx, ry - 6, 1, 2, "#6b4226") + r(rx + 1, ry - 6, 2, 1, "#4caf6a");
+      case "DEX": // broom held in the right hand
+        return r(rx - 1, ry - 11, 1, 16, "#a8743e") + r(rx - 3, ry + 5, 5, 5, "#e9b82f") + r(rx - 3, ry + 5, 5, 1, "#c98a52") +
+          r(rx - 2, ry + 9, 1, 1, "#c98a52") + r(rx, ry + 9, 1, 1, "#c98a52");
+      case "INT": { // open book held in both hands
+        const x = lx - 2, y = ly - 4, w = rx - lx + 4;
+        const half = Math.floor(w / 2);
+        return r(x, y, w, 8, "#4f64ae") + r(x + 1, y, half - 1, 7, "#fffcf6") + r(x + half, y, w - half - 1, 7, "#fffcf6") +
+          r(x + half, y, 1, 7, "#b8c8fb") + r(x + 2, y + 2, half - 3, 1, "#b8c8fb") + r(x + 2, y + 4, half - 4, 1, "#b8c8fb") +
+          r(x + half + 2, y + 2, half - 4, 1, "#b8c8fb") + r(x + half + 2, y + 4, half - 3, 1, "#b8c8fb");
+      }
+      case "WIS": // sparkles
+        return `<g class="prop">${r(2, 8, 1, 3, "#f9c076")}${r(1, 9, 3, 1, "#f9c076")}${r(31, 14, 1, 3, "#76d4f9")}${r(30, 15, 3, 1, "#76d4f9")}${r(16, 0, 1, 1, "#fffcf6")}</g>`;
+      case "CHA": { // heart rising from the waving hand
+        const x = rx - 4, y = ry - 12;
+        return `<g class="prop">${r(x + 1, y, 2, 1, "#f976a0")}${r(x + 4, y, 2, 1, "#f976a0")}${r(x, y + 1, 7, 2, "#f976a0")}${r(x + 1, y + 3, 5, 1, "#f976a0")}${r(x + 2, y + 4, 3, 1, "#f976a0")}${r(x + 3, y + 5, 1, 1, "#f976a0")}${r(x + 1, y + 1, 1, 1, "#fffcf6")}</g>`;
+      }
+      default:
+        return "";
+    }
+  }
+
+  function heroSprite(me, cell, stat, pace) {
+    const act = (stat && ACTIVITIES[stat]) || IDLE;
+    const frames = HH.heroFrames ? HH.heroFrames(me, act.pose) : [];
+    if (!frames.length) return "";
+    const n = frames.length, step = act.ms / n;
+    const inner = frames.map((fr, i) => {
+      const body = fr.svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+      const anim = n > 1 ? ` style="animation-duration:${act.ms}ms;animation-delay:-${Math.round((n - i) * step)}ms"` : "";
+      return `<g class="fr fr${i} fr-n${n}"${anim}>${body}${propSvg(stat, fr.hands)}</g>`;
+    }).join("");
+    const bottom = FLOOR_Y + (cell.y + 1) * TILE;
+    const x = cell.x * TILE - 1, y = bottom - 42;
+    return `<g class="room-hero ${act.cls || ""}${pace ? " pacing" : ""}" pointer-events="none" transform="translate(${x} ${y})">
+      <g class="hero-move" style="--pace:${pace || 0}px">
+        <rect class="hero-shadow" x="9" y="40" width="16" height="2" fill="rgba(35,33,54,.18)"/>
+        <g class="hero-body">${inner}</g>
+      </g>
+    </g>`;
+  }
+
+  function sleepSvg(bed) {
+    const b = floorBox(bed), x = b.x + 30, y = b.y + 4;
+    return `<g class="room-zzz" pointer-events="none" fill="#4f64ae">
+      <g class="z z1"><rect x="${x}" y="${y}" width="4" height="1"/><rect x="${x + 2}" y="${y + 1}" width="1" height="1"/><rect x="${x + 1}" y="${y + 2}" width="1" height="1"/><rect x="${x}" y="${y + 3}" width="4" height="1"/></g>
+      <g class="z z2"><rect x="${x + 6}" y="${y - 6}" width="5" height="1"/><rect x="${x + 9}" y="${y - 5}" width="1" height="1"/><rect x="${x + 8}" y="${y - 4}" width="1" height="1"/><rect x="${x + 7}" y="${y - 3}" width="1" height="1"/><rect x="${x + 6}" y="${y - 2}" width="5" height="1"/></g>
+    </g>`;
+  }
+
+  // A body-shaped lump under the blanket: torso, then legs, then two feet at the
+  // foot end. Colored from the bed's main color, so custom beds match too.
+  function blanketLump(bed, b, asleep) {
+    // Shading only, so the blanket's own pattern still shows through: a faint
+    // raised tint, a lit left/top edge and a shaded right edge.
+    const pal = palette(bed);
+    const base = "rgba(255,255,255,.14)";
+    const light = mix(pal.m, "#ffffff", 0.45), dark = mix(pal.m, INK, 0.4);
+    const cx = 24;
+    if (!asleep) {
+      // Sitting up: only the two legs show, short, running from the lap to the feet.
+      let legs = "";
+      for (const lx of [cx - 6, cx + 1]) {
+        legs += `<rect x="${lx}" y="34" width="5" height="9" fill="${base}"/>`;
+        legs += `<rect x="${lx}" y="34" width="5" height="1" fill="${light}"/><rect x="${lx}" y="35" width="1" height="8" fill="${light}"/>`;
+        legs += `<rect x="${lx + 4}" y="35" width="1" height="8" fill="${dark}"/>`;
+        legs += `<rect x="${lx}" y="43" width="5" height="3" fill="rgba(255,255,255,.2)"/><rect x="${lx}" y="43" width="5" height="1" fill="${light}"/><rect x="${lx + 4}" y="44" width="1" height="2" fill="${dark}"/>`;
+      }
+      legs += `<rect x="${cx - 6}" y="46" width="12" height="1" fill="${dark}"/>`;
+      return `<g class="blanket-lump" pointer-events="none" transform="translate(${b.x} ${b.y})">${legs}</g>`;
+    }
+    const top = 31;
+    // [y, half-width] rows of the shape, in bed-canvas pixels
+    const rows = [];
+    for (let y = top; y <= 51; y++) {
+      let hw;
+      if (y < top + 2) hw = asleep ? 6 : 8;       // shoulders under the covers / lap
+      else if (y < 41) hw = asleep ? 8 : 8;       // torso
+      else if (y < 48) hw = 6;                    // legs
+      else hw = 0;
+      rows.push([y, hw]);
+    }
+    let out = "";
+    for (const [y, hw] of rows) {
+      if (!hw) continue;
+      out += `<rect x="${cx - hw}" y="${y}" width="${hw * 2}" height="1" fill="${base}"/>`;
+      out += `<rect x="${cx - hw}" y="${y}" width="1" height="1" fill="${light}"/>`;
+      out += `<rect x="${cx + hw - 1}" y="${y}" width="1" height="1" fill="${dark}"/>`;
+    }
+    out += `<rect x="${cx - 7}" y="${top}" width="${14}" height="1" fill="${light}"/>`;
+    out += `<rect x="${cx - 1}" y="${top + 9}" width="2" height="1" fill="${dark}"/>`;   // fold between the legs
+    out += `<rect x="${cx}" y="41" width="1" height="7" fill="${dark}"/>`;
+    // feet: two bumps
+    for (const fx of [cx - 5, cx + 1]) {
+      out += `<rect x="${fx}" y="48" width="4" height="3" fill="rgba(255,255,255,.2)"/><rect x="${fx}" y="48" width="4" height="1" fill="${light}"/><rect x="${fx + 3}" y="49" width="1" height="2" fill="${dark}"/>`;
+    }
+    out += `<rect x="${cx - 8}" y="52" width="16" height="1" fill="${dark}"/>`;          // shadow line under the feet
+    return `<g class="blanket-lump" pointer-events="none" transform="translate(${b.x} ${b.y})">${out}</g>`;
+  }
+
+  // The hero in bed: sitting up with a book at bedtime, or asleep on the pillow.
+  // The posed sprite is clipped at the blanket line so the bed's own blanket
+  // covers the rest of them.
+  function inBedSvg(me, bed, asleep) {
+    const frames = HH.heroFrames ? HH.heroFrames(me, asleep ? "idle" : "meditate") : [];
+    if (!frames.length) return "";
+    const fr = frames[0], b = floorBox(bed);
+    const body = fr.svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+    const cut = asleep ? 22 : 29;                 // sprite rows kept: head only, or down to the waist
+    const x = b.x + Math.round((b.w - 34) / 2), y = b.y + 31 - cut;
+    const cid = `hero-bed-clip-${me.id}`;
+    const lump = blanketLump(bed, b, asleep);
+    let extra = "";
+    if (asleep) {
+      const look = HH.normalizeLook ? HH.normalizeLook(me.look) : { skin: "#f5d0a9" };
+      const lid = mix(look.skin || "#f5d0a9", INK, 0.45);
+      for (const ex of [12, 20]) extra += `<rect x="${ex}" y="14" width="2" height="2" fill="${HH.esc(look.skin || "#f5d0a9")}"/><rect x="${ex}" y="15" width="2" height="1" fill="${lid}"/>`;
+    } else {
+      extra = propSvg("INT", fr.hands);
+    }
+    return `${lump}<g class="room-hero in-bed" pointer-events="none" transform="translate(${x} ${y})">
+      <clipPath id="${cid}"><rect x="0" y="0" width="34" height="${cut}"/></clipPath>
+      <g clip-path="url(#${cid})">${body}</g>${asleep ? `<g clip-path="url(#${cid})">${extra}</g>` : extra}
+    </g>`;
+  }
+
+  function heroCaption(me, plan) {
+    if (!plan) return "";
+    const name = HH.esc(me.name);
+    if (plan.sleeping && plan.bed) return `${name} is asleep. Good night!`;
+    if (plan.inBed) return `${name} is reading in bed before lights out.`;
+    const act = plan.stat ? ACTIVITIES[plan.stat].verb : "hanging out";
+    const why = plan.stat ? ` (last point earned: ${HH.esc(STAT_LABELS[plan.stat] || plan.stat)})` : "";
+    return `${name} is ${act} ${plan.where}${why}.`;
+  }
+  const STAT_LABELS = {
+    STR: "Fitness", CON: "Healthy habits", DEX: "Chores", INT: "Reading and learning", WIS: "Self-care", CHA: "Kindness and helping",
+  };
+
   // Floor cell for the pet: prefer the open spot near the middle of the room,
   // never inside a solid floor piece (rugs are fine to stand on).
-  function petCellFor(placed) {
-    const blocked = new Set();
+  function petCellFor(placed, avoid) {
+    const blocked = new Set(avoid || []);
     for (const o of placed) {
       const m = meta(o);
       if (m.wall || m.rug) continue;
@@ -167,23 +397,50 @@
     return `<g class="room-pet" pointer-events="none"><svg x="${x}" y="${y}" width="16" height="18" viewBox="0 0 16 18" preserveAspectRatio="xMidYMax meet">${inner}</svg></g>`;
   }
 
+  // Wood floor: horizontal planks, 8 px tall and 48 px long, staggered row to row.
+  // Colors come from the chosen floor color so every swatch becomes its own wood.
+  function woodFloor(floor) {
+    const base = HH.esc(floor);
+    const seam = mix(floor, INK, 0.28), edge = mix(floor, "#ffffff", 0.22);
+    const tints = [floor, mix(floor, "#ffffff", 0.07), mix(floor, INK, 0.06), mix(floor, "#ffffff", 0.03)];
+    const grain = mix(floor, INK, 0.13);
+    // Offsets differ mod 48 (the plank length), so every row is staggered from the one above.
+    const offsets = [0, 24, 40, 16];
+    let out = `<rect width="96" height="32" fill="${base}"/>`;
+    offsets.forEach((off, row) => {
+      const y = row * 8;
+      for (let k = -1; k < 2; k++) {
+        const x0 = off + k * 48;
+        const fill = tints[(row * 2 + k + 4) % tints.length];
+        const xa = Math.max(0, x0), xb = Math.min(96, x0 + 48);
+        if (xb <= xa) continue;
+        out += `<rect x="${xa}" y="${y}" width="${xb - xa}" height="7" fill="${fill}"/>`;
+        out += `<rect x="${xa}" y="${y}" width="${xb - xa}" height="1" fill="${edge}" opacity=".6"/>`;
+        // a little grain: two short streaks per plank
+        for (const [gx, gy, gw] of [[8, 3, 6], [27, 5, 9]]) {
+          const sx = x0 + gx;
+          if (sx >= 0 && sx + gw <= 96) out += `<rect x="${sx}" y="${y + gy}" width="${gw}" height="1" fill="${grain}"/>`;
+        }
+        if (x0 >= 0 && x0 < 96) out += `<rect x="${x0}" y="${y}" width="1" height="7" fill="${seam}"/>`;
+      }
+      out += `<rect x="0" y="${y + 7}" width="96" height="1" fill="${seam}"/>`;
+    });
+    return out;
+  }
+
   function sceneSvg(state, me, room, owned, pet, selItem) {
     const wall = room.wallpaper || DEFAULT_WALL;
     const floor = room.floor || DEFAULT_FLOOR;
     const pid = "room-wall-" + me.id, fid = "room-floor-" + me.id, cid = "room-clip-" + me.id;
     const wallDot = mix(wall, INK, 0.10), wallDark = mix(wall, INK, 0.18);
-    const floorAlt = mix(floor, "#ffffff", 0.16), shadowFill = mix(floor, INK, 0.16);
+    const shadowFill = mix(floor, INK, 0.2);
     let out = `<defs>
       <pattern id="${pid}" width="16" height="16" patternUnits="userSpaceOnUse">
         <rect width="16" height="16" fill="${HH.esc(wall)}"/>
         <rect x="7" y="7" width="2" height="2" fill="${wallDot}"/>
         <rect x="15" y="15" width="1" height="1" fill="rgba(255,255,255,.6)"/>
       </pattern>
-      <pattern id="${fid}" width="32" height="32" patternUnits="userSpaceOnUse">
-        <rect width="32" height="32" fill="${HH.esc(floor)}"/>
-        <rect x="0" y="0" width="16" height="16" fill="${floorAlt}"/>
-        <rect x="16" y="16" width="16" height="16" fill="${floorAlt}"/>
-      </pattern>
+      <pattern id="${fid}" width="96" height="32" patternUnits="userSpaceOnUse">${woodFloor(floor)}</pattern>
       <clipPath id="${cid}"><rect x="0" y="0" width="${ROOM_W}" height="${ROOM_H}"/></clipPath>
     </defs>`;
 
@@ -217,12 +474,13 @@
     // 2. rugs (underlays)
     for (const o of rugs) out += itemSvg(o, floorBox(o));
 
-    // Soft contact shadow: one row of a darker floor shade under each floor piece
-    // except rugs (Rule: colors and outlines).
+    // Soft contact shadow: 2 rows of a darker floor shade along the bottom of each
+    // floor piece except rugs (Rule: colors and outlines).
     for (const o of solids) {
       const box = floorBox(o), sy = box.foot.y + box.foot.h;
-      if (sy < ROOM_H && box.foot.w > 4) {
-        out += `<rect x="${box.foot.x + 2}" y="${sy}" width="${box.foot.w - 4}" height="1" fill="${shadowFill}"/>`;
+      if (box.foot.w > 4) {
+        out += `<rect x="${box.foot.x + 2}" y="${sy - 1}" width="${box.foot.w - 4}" height="2" fill="${shadowFill}"/>`;
+        out += `<rect x="${box.foot.x + 1}" y="${sy}" width="${box.foot.w - 2}" height="1" fill="${shadowFill}" opacity=".5"/>`;
       }
     }
 
@@ -234,12 +492,24 @@
       const box = floorBox(o);
       return { kind: "item", o, box, sortBottom: box.foot.y + box.foot.h, sortX: box.x, id: o.id };
     });
+    const plan = heroPlan(state.payload, me, placed);
+    const heroCells = [];
+    if (plan.bed && (plan.sleeping || plan.inBed)) {
+      const html = inBedSvg(me, plan.bed, !!plan.sleeping) + (plan.sleeping ? sleepSvg(plan.bed) : "");
+      stage.push({ kind: "html", html, sortBottom: floorBox(plan.bed).bottom + 0.5, sortX: 0, id: -3 });
+    } else if (plan.cell) {
+      const bottom = FLOOR_Y + (plan.cell.y + 1) * TILE;
+      heroCells.push(`${plan.cell.x},${plan.cell.y}`, `${plan.cell.x + 1},${plan.cell.y}`);
+      if (plan.pace) heroCells.push(`${plan.cell.x + (plan.pace > 0 ? 2 : -1)},${plan.cell.y}`);
+      stage.push({ kind: "html", html: heroSprite(me, plan.cell, plan.stat, plan.pace), sortBottom: bottom, sortX: plan.cell.x * TILE, id: -2 });
+    }
+    sceneSvg.lastCaption = heroCaption(me, plan);
     if (pet) {
-      const cell = petCellFor(placed);
+      const cell = petCellFor(placed, heroCells);
       if (cell) {
         const bottom = FLOOR_Y + (cell.y + 1) * TILE;
         stage.push({
-          kind: "pet", html: petSprite(pet, cell.x * TILE, bottom - 18),
+          kind: "html", html: petSprite(pet, cell.x * TILE, bottom - 18),
           sortBottom: bottom, sortX: cell.x * TILE, id: -1,
         });
       }
@@ -258,6 +528,8 @@
       for (let k = 0; k <= rows; k++) out += `<path d="M${x0} ${y0 + k * TILE}H${x0 + COLS * TILE}"/>`;
       out += `</g>`;
     }
+    // Lights out: dim the whole room at night.
+    if (plan.part === "night") out += `<rect class="room-dim" x="0" y="0" width="${ROOM_W}" height="${ROOM_H}" fill="rgba(20,22,58,.45)" pointer-events="none"/>`;
     out += `<g id="room-ghost" class="room-ghost" pointer-events="none"></g>`;
     out += `</g>`;
 
@@ -276,9 +548,10 @@
     const svg = scene && scene.querySelector(".room-svg");
     if (!svg) return;
     const avail = scene.clientWidth || VIEW_W * 3;
-    const scale = Math.min(4, Math.max(1, Math.floor(avail / VIEW_W)));
-    svg.style.width = `${VIEW_W * scale}px`;
-    svg.style.height = `${VIEW_H * scale}px`;
+    // Whole-number scale whenever 2x or more fits; on narrow phones, fill the width.
+    const scale = avail >= VIEW_W * 2 ? Math.min(4, Math.floor(avail / VIEW_W)) : Math.max(1, avail / VIEW_W);
+    svg.style.width = `${Math.floor(VIEW_W * scale)}px`;
+    svg.style.height = `${Math.floor(VIEW_H * scale)}px`;
   }
   HH.fitRoomScale = fitRoomScale;
 
@@ -319,7 +592,8 @@
         </span>
       </div>`;
     } else {
-      selBar = `<p class="muted small-text" style="margin-top:.4rem">Pick a piece from Your furniture below, then tap a tile in the room to place it. Tap a placed piece to move or put it away. Your pet sits in the room with your furniture.</p>`;
+      const caption = sceneSvg.lastCaption ? `<p class="room-caption">${sceneSvg.lastCaption}</p>` : "";
+      selBar = `${caption}<p class="muted small-text" style="margin-top:.4rem">Pick a piece from Your furniture below, then tap a tile in the room to place it. Tap a placed piece to move or put it away. Your pet sits in the room with your furniture.</p>`;
     }
 
     const roomPanel = `<section class="panel room-panel">

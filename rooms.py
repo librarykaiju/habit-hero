@@ -984,13 +984,47 @@ def remove_furniture(conn, data: dict, by_player) -> dict:
     return {"owned_id": owned_id, "x": None, "y": None}
 
 
+# Every hero starts with a free bed and small rug, placed, so no room is empty.
+STARTER_ROOM = (("Cozy Bed", 0, 0), ("Star Rug", 0, 3))
+
+
+def grant_starter_room(conn, player_id: int) -> int:
+    """Give one hero the free starter pieces they don't own yet. Returns pieces given."""
+    given = 0
+    for name, x, y in STARTER_ROOM:
+        item = conn.execute(
+            "SELECT id, slot FROM custom_furniture WHERE lower(name)=lower(?) AND official=1", (name,)
+        ).fetchone()
+        if not item:
+            continue
+        owned_id = give_furniture(conn, player_id, item["id"], source="starter")
+        if owned_id is None:
+            continue
+        given += 1
+        accepted = [(r["x"], r["y"], r["slot"]) for r in _placed_rows(conn, player_id) if r["id"] != owned_id]
+        if _placement_fits(x, y, item["slot"]) and not _collides(x, y, item["slot"], accepted):
+            conn.execute("UPDATE player_furniture SET x=?, y=? WHERE id=?", (x, y, owned_id))
+    return given
+
+
+def grant_starter_rooms(conn) -> int:
+    """Once per hero: hand out the starter pieces (heroes who got them are skipped)."""
+    total = 0
+    for row in conn.execute(
+            """SELECT id FROM players WHERE id NOT IN
+               (SELECT player_id FROM player_furniture WHERE source='starter')""").fetchall():
+        total += grant_starter_room(conn, row["id"])
+    return total
+
+
 def give_furniture(conn, player_id: int, furniture_id: int, source: str = "loot",
                    ledger_id: int | None = None) -> int | None:
     """Give a hero a furniture piece. Returns the owned row id, or None if owned."""
     if conn.execute("SELECT 1 FROM player_furniture WHERE player_id=? AND furniture_id=?",
                     (player_id, furniture_id)).fetchone():
         return None
-    n = "2026-12-21T00:00:01"
+    import heroes
+    n = heroes.now_iso()
     cur = conn.execute(
         """INSERT INTO player_furniture (player_id, furniture_id, spot, source, ledger_id, created, updated)
            VALUES (?, ?, NULL, ?, ?, ?, ?)""",
