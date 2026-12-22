@@ -876,3 +876,15 @@ tr.put-away td:last-child { opacity: 1; }
 .habit-done { margin-top: .5rem; padding-top: .5rem; border-top: 2px solid var(--ink); }
 .habit-done summary { cursor: pointer; font-family: var(--display); font-weight: 700; font-size: .85rem; }
 @media (max-width: 560px) { .habit-row { grid-template-columns: 1fr; } .habit-amount { min-width: 0; } }
+
+/* Reward shop: tabs for rewards, armory and furniture. */
+.shop-tabs { align-items: center; }
+.shop-tabs .shop-purse { margin-left: auto; }
+.shop-wide .item-grid { grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
+.shop-wide .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .75rem; }
+.habit-row.amount { grid-template-columns: 1fr; }
+.habit-row.amount .habit-amount { min-width: 0; }
+.habit-row.amount .habit-log { flex-wrap: wrap; }
+
+/* Character sheet: quests, habits and goals in full-width tabs. */
+.sheet-wide .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: .75rem; }

@@ -73,6 +73,8 @@ ACTIVE_MINUTES_TITLE = "Active minutes"
 
 # Fitness / amount-habit rules
 FIT_MINUTES_PER_XP = 3
+# Optional "what did you do" choices for minutes habits, as on the family dashboard.
+FIT_KINDS = ["Walk", "Run", "Bike", "Elliptical", "Weights", "Sport", "Play", "Other"]
 FIT_XP_DAILY_CAP = 60
 FIT_DEFAULT_TARGET = 150
 FIT_WEEKLY_BONUS_XP = 50
@@ -2553,6 +2555,9 @@ def log_habit_amount(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Ro
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to log for this player")
     d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
+    what = (data.get("what") or "").strip()
+    if what and what not in FIT_KINDS:
+        raise ValueError("Pick an activity from the list")
 
     # 1 XP per 3 units, daily cap 60 XP (180 units).
     cap_units = FIT_XP_DAILY_CAP * FIT_MINUTES_PER_XP
@@ -2569,7 +2574,7 @@ def log_habit_amount(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Ro
     pending = entry_needs_approval(conn, by_player, player_id)
     lid = add_ledger(
         conn, "habit", habit_id, player_id, habit["party_id"], xp, 0, d, by_player["name"],
-        pending=pending, amount=credit, note=habit["title"],
+        pending=pending, amount=credit, note=f'{habit["title"]}: {what}' if what else habit["title"],
     )
     has_bonus = conn.execute(
         "SELECT 1 FROM habit_target_weeks WHERE player_id=? AND habit_id=? AND week=?", (player_id, habit_id, week_s)

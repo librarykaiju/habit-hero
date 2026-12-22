@@ -650,9 +650,20 @@
             ? `<div class="actions"><span class="pill tag">in room</span><button class="small" data-act="room-pick" data-id="${o.id}">Move</button><button class="small ghost" data-act="room-remove" data-id="${o.id}">Put away</button></div>`
             : `<div class="actions"><span class="pill tag">in storage</span><button class="small primary" data-act="room-pick" data-id="${o.id}">Place</button></div>`,
         })).join("")}</div>`
-      : `<p class="empty">No furniture yet. Buy some from the Furniture shop below or find a piece in loot.</p>`;
+      : `<p class="empty">No furniture yet. Buy some in the Reward shop or find a piece in loot.</p>`;
     const ownedPanel = c.panel("Your furniture", c.PILLS[4], "", ownedGrid);
 
+    return `<div class="stack">
+      ${roomPanel}
+      ${ownedPanel}
+    </div>`;
+  };
+
+  // The furniture shop lives in the Reward shop tab with everything else gold buys.
+  HH.renderFurnitureShop = function (c) {
+    const st = c.state, me = st.me;
+    const furniture = st.payload.furniture || [];
+    const owned = (st.payload.player_furniture || []).filter((o) => o.player_id === me.id);
     const ownedIds = new Set(owned.map((o) => o.furniture_id));
     const gold = me.gold || 0;
     const shopGrid = furniture.length
@@ -664,15 +675,8 @@
           return furnitureTile(c, f, { price: f.price, actions });
         }).join("")}</div>`
       : `<p class="empty">The shop is empty right now.</p>`;
-    const shopPanel = c.panel("Furniture shop", c.PILLS[5], "", shopGrid + `<p class="muted small-text" style="margin-top:.6rem">Furniture is just for your room. It never changes XP, gold or stats.</p>`);
+    return c.panel("Furniture shop", c.PILLS[5], "", shopGrid + `<p class="muted small-text" style="margin-top:.6rem">Furniture is just for your room. It never changes XP, gold or stats.</p>`);
 
-    return `<div class="stack">
-      ${roomPanel}
-      <div class="grid two">
-        <div class="stack">${ownedPanel}</div>
-        <div class="stack">${shopPanel}</div>
-      </div>
-    </div>`;
   };
 
   // ---------------------------------------------------------------- placement

@@ -258,6 +258,23 @@ class TestServer(unittest.TestCase):
             status, err = self.request("POST", "/api/habit/log", bad, token=self.gm_token)
             self.assertEqual(status, 400, (bad, err))
 
+    def test_minutes_log_takes_an_optional_activity(self):
+        self.make_family()
+        status, h = self.request("POST", "/api/habit", {
+            "title": "Active minutes", "stat": "STR", "count_mode": "amount", "unit": "minutes", "target": 150,
+            "party_id": self.party_id, "assigned_to": [self.kid_id],
+        }, token=self.gm_token)
+        status, r = self.request("POST", "/api/habit/log", {"habit_id": h["id"], "player_id": self.kid_id, "amount": 30, "what": "Bike"}, token=self.gm_token)
+        self.assertEqual(status, 200, r)
+        status, r = self.request("POST", "/api/habit/log", {"habit_id": h["id"], "player_id": self.kid_id, "amount": 10, "what": ""}, token=self.gm_token)
+        self.assertEqual(status, 200, r)
+        status, err = self.request("POST", "/api/habit/log", {"habit_id": h["id"], "player_id": self.kid_id, "amount": 10, "what": "Nap"}, token=self.gm_token)
+        self.assertEqual(status, 400, err)
+        status, payload = self.request("GET", "/api/payload", token=self.gm_token)
+        notes = [l["note"] for l in payload["ledger"] if l["player_id"] == self.kid_id]
+        self.assertIn("Active minutes: Bike", notes)
+        self.assertIn("Active minutes", notes)
+
     def test_static_index(self):
         status, body = self.request("GET", "/", expect_json=False)
         self.assertEqual(status, 200)

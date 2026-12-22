@@ -39,6 +39,8 @@
     tab: localStorage.getItem(TAB_KEY) || "character",
     gmSection: localStorage.getItem("habit_hero_gm_section") || "today",
     logAll: false,
+    sheetTab: localStorage.getItem("habit_hero_sheet_tab") || "habits",
+    shopSection: localStorage.getItem("habit_hero_shop_section") || "rewards",
     view: document.body.dataset.view || "app",
     payload: null,
     me: null,
@@ -419,7 +421,7 @@
 
   function renderTab(id) {
     if (id === "bounty") return renderBounty();
-    if (id === "shop") return `<div class="grid two"><div class="stack">${renderShop()}</div><div class="stack">${HH.renderArmory ? HH.renderArmory(ctx()) : ""}</div></div>`;
+    if (id === "shop") return renderGoldShop();
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
     if (id === "room") return HH.renderRoom ? HH.renderRoom(ctx()) : panel("Room", PILLS[1], "", `<p class="empty">Your room is getting ready.</p>`);
@@ -518,10 +520,7 @@
             </div>`)}
         </div>
       </div>
-      <div class="grid two" style="margin-top:1.5rem">
-        <div class="stack">${renderQuests()}${renderGoals()}</div>
-        <div class="stack">${renderHabits()}</div>
-      </div>
+      ${renderSheetTabs()}
       <div style="margin-top:1.5rem">
         ${panel("Recent activity", PILLS[1], "~/heroes/log.txt", renderMyLog())}
       </div>`;
@@ -648,10 +647,29 @@
       <span>${day}</span><span class="d">${done.has(d) ? "✓" : wait.has(d) ? "…" : "·"}</span></button>`;
   }
 
+  const FIT_KINDS = ["Walk", "Run", "Bike", "Elliptical", "Weights", "Sport", "Play", "Other"];
+
   function habitAmountForm(h, unit) {
     return `<form class="actions habit-log" data-form="habit-amount" data-id="${h.id}">
       <input type="number" name="amount" min="1" max="600" value="${unit === "minutes" ? 30 : 10}" aria-label="Amount in ${esc(unit)}">
-      <span class="muted small-text">${esc(unit)}</span>${dateSelect("date")}<button class="small primary" type="submit">Log</button></form>`;
+      <span class="muted small-text">${esc(unit)}</span>${unit === "minutes" ? `<select name="what" aria-label="What did you do? (optional)"><option value="">Activity…</option>${FIT_KINDS.map((k) => `<option>${k}</option>`).join("")}</select>` : ""}${dateSelect("date")}<button class="small primary" type="submit">Log</button></form>`;
+  }
+
+  // Quests, habits and goals share one full-width spot under the hero, in tabs.
+  function renderSheetTabs() {
+    const week = state.me.week || {};
+    const t = today();
+    const quests = (state.payload.quests || []).filter((q) => !q.hidden && !q.bounty && jsonList(q.assigned_to).includes(state.me.id));
+    const questsLeft = quests.filter((q) => ((week.quests || {})[q.id] || 0) < q.repeats).length;
+    const habitsLeft = (state.payload.habits || []).filter((h) => assignedToMe(h) && !h.template && (h.count_mode || "tick") === "tick"
+      && !((week.habits || {})[h.id] || []).includes(t) && !((week.pending_habits || {})[h.id] || []).includes(t)).length;
+    const goalsOpen = (state.payload.goals || []).filter((g) => g.player_id === state.me.id && !["declined", "completed"].includes(g.status)).length;
+    const tabs = [["habits", "Habits", habitsLeft], ["quests", "Quests", questsLeft], ["goals", "Goals", goalsOpen]];
+    const cur = tabs.some(([k]) => k === state.sheetTab) ? state.sheetTab : "habits";
+    const body = cur === "quests" ? renderQuests() : cur === "goals" ? renderGoals() : renderHabits();
+    return `<div class="workshop-tabs gm-tabs sheet-tabs" role="tablist" style="margin-top:1.5rem">${tabs.map(([k, l, n]) =>
+      `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? "primary" : ""}" data-act="sheet-tab" data-tab="${k}">${l}${n ? `<span class="badge">${n}</span>` : ""}</button>`).join("")}</div>
+      <div class="sheet-wide">${body}</div>`;
   }
 
   function renderHabits() {
@@ -677,7 +695,7 @@
     let body;
     if (!habits.length) body = `<p class="empty">No habits yet.</p>`;
     else {
-      const row = (x) => `<div class="habit-row ${x.met ? "met" : ""}">
+      const row = (x) => `<div class="habit-row ${x.met ? "met" : ""} ${x.amount ? "amount" : ""}">
         <div class="habit-info"><div class="habit-name">${esc(x.h.title)}</div><div class="habit-sub"><span class="pill tag">${esc(x.h.stat)}</span> ${progress(x)}${x.met ? ", aim met" : ""}</div></div>
         ${x.amount ? `<div class="habit-amount">${bar(pct(x), PILLS[4], true)}${habitAmountForm(x.h, x.unit)}</div>`
           : `<div class="week">${days.map((d) => habitTickButton(x.h, d, x.done, x.wait, t, earliest)).join("")}</div>`}
@@ -710,6 +728,18 @@
           <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), "INT")}</select></div>
           <div class="actions"><button class="primary" type="submit">${state.me.is_gm ? "Add goal" : "Send to game master"}</button></div>
         </form></details>`);
+  }
+
+  // Everything gold buys in one place: rewards, armory gear and furniture.
+  function renderGoldShop() {
+    const c = ctx();
+    const rewards = renderShop();
+    const armory = HH.renderArmory ? HH.renderArmory(c) : "";
+    const furniture = HH.renderFurnitureShop ? HH.renderFurnitureShop(c) : "";
+    const sec = state.shopSection || "rewards";
+    const tabs = [["rewards", "Rewards"], ["armory", "Armory"], ["furniture", "Furniture"]];
+    return `<div class="workshop-tabs gm-tabs shop-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === sec}" class="${k === sec ? "primary" : ""}" data-act="shop-section" data-tab="${k}">${l}</button>`).join("")}<span class="pill gold tag shop-purse"><span class="num">${state.me.gold || 0}</span> gold</span></div>
+      <div class="shop-wide">${sec === "armory" ? armory : sec === "furniture" ? furniture : rewards}</div>`;
   }
 
   function renderShop() {
@@ -1674,7 +1704,9 @@
     "draw-undo": (el) => stepHistory(el.dataset.ed, true),
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
+    "sheet-tab": (el) => { state.sheetTab = el.dataset.tab; localStorage.setItem("habit_hero_sheet_tab", el.dataset.tab); render(); },
     "log-more": () => { state.logAll = !state.logAll; render(); },
+    "shop-section": (el) => { state.shopSection = el.dataset.tab; localStorage.setItem("habit_hero_shop_section", el.dataset.tab); render(); },
     "gm-section": (el) => { state.gmSection = el.dataset.tab; localStorage.setItem("habit_hero_gm_section", el.dataset.tab); render(); window.scrollTo({ top: 0 }); },
     "model-paint": (el) => setPaint("model", el.dataset.paint),
     "model-clear": () => { remember("model"); state.model[state.model.layer] = new Map(); refreshModel(); },
@@ -1711,7 +1743,7 @@
       (r) => (r && r.pending ? `Logged. ${earned(r)} once a game master approves.` : `Quest done! ${earned(r)}`)),
     "goal-new": (f, d) => act(() => api("POST", "/goal", { title: d.title, size: d.size, stat: d.stat, player_id: state.me.id }), state.me.is_gm ? "Goal added." : "Sent to your game master."),
     "habit-amount": (f, d) => act(() => api("POST", "/habit/log", {
-      habit_id: +f.dataset.id, player_id: state.me.id, amount: parseInt(d.amount, 10) || 0, date: d.date || today(),
+      habit_id: +f.dataset.id, player_id: state.me.id, amount: parseInt(d.amount, 10) || 0, date: d.date || today(), what: d.what || "",
     }), (r) => (r && r.pending ? "Logged. Waiting for a game master." : `Logged! ${earned(r)}${r && r.bonus ? " Weekly target bonus!" : ""}`)),
     batch: async (f, d) => {
       const players = ids(d.players), dates = [].concat(d.dates || []);
