@@ -590,7 +590,11 @@
   function renderBounty() {
     const all = (state.payload.quests || []).filter((q) => q.bounty && !q.hidden);
     const open = all.filter((q) => !q.claimed_by);
-    const claimed = all.filter((q) => q.claimed_by).sort((a, b) => String(b.claimed_on).localeCompare(String(a.claimed_on))).slice(0, 10);
+    // Claimed bounties stay on the board, shaded, for a week after the claim.
+    const cutoff = addDays(today(), -7);
+    const claimed = all.filter((q) => q.claimed_by && String(q.claimed_on) > cutoff)
+      .sort((a, b) => String(b.claimed_on).localeCompare(String(a.claimed_on)));
+    const reopensOn = (q) => (q.reopen_days ? addDays(q.claimed_on, q.reopen_days) : null);
     const card = (q) => {
       const stat = q.stat || jsonList(q.stats)[0] || "DEX";
       const mine = q.claimed_by_id === state.me.id;
@@ -598,16 +602,17 @@
         <div class="card-head"><h5>${esc(q.title)}</h5><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span></div>
         <div class="meta"><span class="num">+${q.xp} XP</span>·<span class="num">+${q.gold} gold</span>·<span>${esc(stat)}</span></div>
         ${q.claimed_by
-          ? `<div class="meta"><strong>${mine ? "You claimed it" : `Claimed by ${esc(q.claimed_by)}`}</strong>·<span>${esc(fmtDay(q.claimed_on))}</span>${q.claim_pending ? `·<span class="pill tag">waiting</span>` : ""}</div>`
+          ? `<div class="meta"><strong>${mine ? "You claimed it" : `Claimed by ${esc(q.claimed_by)}`}</strong>·<span>${esc(fmtDay(q.claimed_on))}</span>${q.claim_pending ? `·<span class="pill tag">waiting</span>` : ""}</div>
+            ${reopensOn(q) ? `<div class="meta"><span>Back on the board ${esc(fmtDay(reopensOn(q)))}</span></div>` : ""}
+            ${state.me.is_gm ? `<div class="actions"><button class="small" data-act="bounty-reopen" data-id="${q.id}">Reopen now</button></div>` : ""}`
           : `<form class="actions" data-form="quest-done" data-id="${q.id}">${dateSelect("date")}<button class="small primary" type="submit">I did it!</button></form>`}
       </div>`;
     };
-    const openBody = open.length ? `<div class="list">${open.map(card).join("")}</div>`
+    const cards = open.concat(claimed);
+    const body = cards.length ? `<div class="bounty-grid">${cards.map(card).join("")}</div>`
       : `<p class="empty">No bounties right now. ${state.me.is_gm ? "Post one from Game master > Quests." : "Your game master can post some."}</p>`;
-    return `<div class="grid two">
-      <div class="stack">${panel("Open bounties", PILLS[3], "~/bounty/open.txt", openBody + `<p class="muted small-text" style="margin-top:.6rem">One-off jobs anyone can do. The first to finish one claims it.</p>`)}</div>
-      <div class="stack">${panel("Claimed", PILLS[4], "~/bounty/claimed.txt", claimed.length ? `<div class="list">${claimed.map(card).join("")}</div>` : `<p class="empty">Nobody has claimed a bounty yet.</p>`)}</div>
-    </div>`;
+    return panel("Bounty board", PILLS[3], "~/bounty/board.txt", body +
+      `<p class="muted small-text" style="margin-top:.6rem">One-off jobs anyone can do. The first to finish one claims it. Claimed bounties stay up for a week, then come down${state.me.is_gm ? "; reopen them from here or from Game master, Quests" : ""}.</p>`);
   }
 
   function renderQuests() {
@@ -786,8 +791,8 @@
     const quests = state.payload.quests || [];
     const editing = quests.find((q) => q.id === state.edit.quest) || {};
     const sorted = quests.filter((q) => !q.hidden).concat(quests.filter((q) => q.hidden));
-    const rows = sorted.map((q) => `<tr class="${q.hidden ? "put-away" : ""}"><td>${esc(q.title)}${q.hidden ? ` <span class="pill tag">put away</span>` : ""}${q.template ? ` <span class="pill tag">template</span>` : ""}</td><td>${esc(q.diff)}</td><td>${q.bounty ? (q.claimed_by ? `bounty, claimed by ${esc(q.claimed_by)}` : "bounty, open") : q.template ? `template, ${q.repeats}/wk` : `${q.repeats}/wk`}</td><td>${q.bounty ? "anyone" : q.template && !jsonList(q.assigned_to).length ? "nobody yet" : esc(assignedNames(q))}</td>
-      <td><div class="actions"><button class="small" data-act="edit" data-kind="quest" data-id="${q.id}">Edit</button><button class="small" data-act="quest-hide" data-id="${q.id}" data-hidden="${q.hidden ? 0 : 1}">${q.hidden ? "Bring back" : "Put away"}</button><button class="small danger" data-act="quest-delete" data-id="${q.id}">Delete</button></div></td></tr>`).join("");
+    const rows = sorted.map((q) => `<tr class="${q.hidden ? "put-away" : ""}"><td>${esc(q.title)}${q.hidden ? ` <span class="pill tag">put away</span>` : ""}${q.template ? ` <span class="pill tag">template</span>` : ""}</td><td>${esc(q.diff)}</td><td>${q.bounty ? (q.claimed_by ? `bounty, claimed by ${esc(q.claimed_by)}${q.reopen_days ? `, reopens every ${q.reopen_days} days` : ""}` : `bounty, open${q.reopen_days ? `, reopens ${q.reopen_days} days after a claim` : ""}`) : q.template ? `template, ${q.repeats}/wk` : `${q.repeats}/wk`}</td><td>${q.bounty ? "anyone" : q.template && !jsonList(q.assigned_to).length ? "nobody yet" : esc(assignedNames(q))}</td>
+      <td><div class="actions"><button class="small" data-act="edit" data-kind="quest" data-id="${q.id}">Edit</button>${q.bounty && q.claimed_by ? `<button class="small" data-act="bounty-reopen" data-id="${q.id}">Reopen</button>` : ""}<button class="small" data-act="quest-hide" data-id="${q.id}" data-hidden="${q.hidden ? 0 : 1}">${q.hidden ? "Bring back" : "Put away"}</button><button class="small danger" data-act="quest-delete" data-id="${q.id}">Delete</button></div></td></tr>`).join("");
     return panel("Quests", PILLS[3], "~/gm/quests.txt", `
       <form class="form" data-form="quest">
         <h4>${editing.id ? "Edit quest" : "Post a quest"}</h4>
@@ -796,6 +801,7 @@
         <div class="form-row"><label>Difficulty</label><select name="diff">${options(Object.keys(DIFFS).map((k) => [k, `${k} (+${DIFFS[k][0]} XP, +${DIFFS[k][1]} gold)`]), editing.diff || "easy")}</select></div>
         <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || jsonList(editing.stats)[0] || "DEX")}</select></div>
         <div class="form-row"><label>Times a week</label><input type="number" name="repeats" min="1" max="21" value="${editing.repeats || 1}"><span class="muted small-text">assigned quests only</span></div>
+        <div class="form-row"><label>Reopen after</label><input type="number" name="reopen_days" min="1" max="365" value="${editing.reopen_days || ""}" placeholder="never"><span class="muted small-text">days after it's claimed (bounties only)</span></div>
         ${partySelect("party_id", editing.party_id, true)}
         <div class="form-row"><label>Template</label><label><input type="checkbox" name="template" ${editing.template ? "checked" : ""}> keep unassigned until I assign it to a hero</label></div>
         <fieldset><legend>For (tick no one to post it on the bounty board: one-off, first to finish claims it, unless it's a template)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
@@ -1643,6 +1649,7 @@
     "goal-ok": (el) => act(() => api("POST", "/goal/ok", { goal_id: +el.dataset.id }), "Goal approved."),
     "goal-no": (el) => act(() => api("POST", "/goal/notyet", { goal_id: +el.dataset.id }), "Goal set aside."),
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
+    "bounty-reopen": (el) => act(() => api("POST", "/quest/reopen", { quest_id: +el.dataset.id }), "Back on the bounty board."),
     "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
     "forge-paint": (el) => setPaint("forge", el.dataset.paint),
     "furn-paint": (el) => setPaint("furn", el.dataset.paint),
@@ -1732,6 +1739,7 @@
     quest: (f, d) => act(() => api("POST", "/quest", {
       id: intOrNull(d.id), title: d.title, diff: d.diff, stat: d.stat, stats: [d.stat], repeats: parseInt(d.repeats, 10) || 1,
       party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
+      reopen_days: d.reopen_days ? parseInt(d.reopen_days, 10) : null,
     }).then((r) => { state.edit.quest = null; return r; }), (r) => (r && r.bounty ? "Posted on the bounty board." : "Quest saved.")),
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,

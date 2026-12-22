@@ -511,6 +511,8 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "quests", "bounty", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "quests", "bounty_since", "TEXT")
     _ensure_column(conn, "quests", "template", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "quests", "reopen_days", "INTEGER")
+    _ensure_column(conn, "quests", "bounty_after_id", "INTEGER")
     # A quest with no one assigned is a bounty on the board. Recurring chores
     # that become bounties start fresh, so old completions don't claim them.
     for q in conn.execute("SELECT id, assigned_to, repeats, bounty FROM quests").fetchall():
@@ -998,6 +1000,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
     def in_visible(party_id):
         return party_id is None or party_id in visible
 
+    reopen_due_bounties(conn)
     # Templates (unassigned starter habits and weekly quests) are only for game masters.
     quests = [quest_with_claim(conn, r) for r in conn.execute("SELECT * FROM quests ORDER BY title")
               if in_visible(r["party_id"]) and (player["is_gm"] or not r["template"])]
@@ -2264,6 +2267,13 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     bounty_since = existing["bounty_since"] if existing else None
     if bounty and existing and not existing["bounty"]:
         bounty_since = now_iso()
+    # A bounty can reopen by itself some days after it's claimed (blank = never).
+    reopen_days = data.get("reopen_days", existing["reopen_days"] if existing else None)
+    reopen_days = int(reopen_days) if reopen_days not in (None, "", 0, "0") else None
+    if reopen_days is not None and not 1 <= reopen_days <= 365:
+        raise ValueError("Reopen after 1 to 365 days, or leave it blank")
+    if not bounty:
+        reopen_days = None
     if quest_id:
         quest_id = int(quest_id)
         if not existing:
@@ -2272,15 +2282,18 @@ def save_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
             assert_gm_scope(conn, by_player, existing["party_id"])
         conn.execute(
             """UPDATE quests SET title=?, diff=?, xp=?, gold=?, stats=?, stat=?,
-               repeats=?, party_id=?, assigned_to=?, due=?, bounty=?, bounty_since=?, template=?, updated=?
+               repeats=?, party_id=?, assigned_to=?, due=?, bounty=?, bounty_since=?, template=?, reopen_days=?, updated=?
                WHERE id=?""",
-            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, bounty_since, template, n, quest_id),
+            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, bounty_since, template,
+             reopen_days, n, quest_id),
         )
     else:
         cur = conn.execute(
-            """INSERT INTO quests (title, diff, xp, gold, stats, stat, repeats, party_id, assigned_to, due, bounty, template, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, template, n, n),
+            """INSERT INTO quests (title, diff, xp, gold, stats, stat, repeats, party_id, assigned_to, due, bounty, template,
+                                   reopen_days, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (title, diff, xp, gold, stats, stat, repeats, party_id, json.dumps(assigned), due, bounty, template,
+             reopen_days, n, n),
         )
         quest_id = cur.lastrowid
     return quest_with_claim(conn, conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
@@ -2292,9 +2305,34 @@ def bounty_claim(conn: sqlite3.Connection, quest_id: int):
         """SELECT l.*, p.name AS player_name FROM ledger l JOIN players p ON p.id=l.player_id
            WHERE l.kind='quest' AND l.ref_id=? AND l.undone=0
              AND l.created >= COALESCE((SELECT bounty_since FROM quests WHERE id=?), '')
+             AND l.id > COALESCE((SELECT bounty_after_id FROM quests WHERE id=?), 0)
            ORDER BY l.id LIMIT 1""",
-        (quest_id, quest_id),
+        (quest_id, quest_id, quest_id),
     ).fetchone()
+
+
+def reopen_bounty(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    """GM: put a claimed bounty back on the board, open for anyone again.
+    The old claim keeps its XP and gold; it just no longer holds the bounty."""
+    quest_id = int(data["quest_id"])
+    quest = conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone()
+    if not quest or not quest["bounty"]:
+        raise ValueError("Bounty not found")
+    assert_gm_scope(conn, by_player, quest["party_id"])
+    n = now_iso()
+    conn.execute("""UPDATE quests SET bounty_since=?, bounty_after_id=(SELECT COALESCE(MAX(id), 0) FROM ledger),
+                    hidden=0, updated=? WHERE id=?""", (n, n, quest_id))
+    return quest_with_claim(conn, conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
+
+
+def reopen_due_bounties(conn: sqlite3.Connection, today: date | None = None):
+    """Bounties set to reopen N days after a claim come back on their own."""
+    today = today or date.today()
+    for q in conn.execute("SELECT id, reopen_days FROM quests WHERE bounty=1 AND reopen_days > 0").fetchall():
+        c = bounty_claim(conn, q["id"])
+        if c and not c["pending"] and parse_date(c["log_date"]) + timedelta(days=q["reopen_days"]) <= today:
+            conn.execute("""UPDATE quests SET bounty_since=?, bounty_after_id=(SELECT COALESCE(MAX(id), 0) FROM ledger),
+                            hidden=0 WHERE id=?""", (now_iso(), q["id"]))
 
 
 def quest_with_claim(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
@@ -3620,6 +3658,8 @@ class Handler(SimpleHTTPRequestHandler):
             return delete_quest(conn, body, p)
         if path == "/api/quest/hide":
             return hide_quest(conn, body, p)
+        if path == "/api/quest/reopen":
+            return reopen_bounty(conn, body, p)
 
         # Item library
         if path == "/api/items":
