@@ -1273,6 +1273,11 @@ def backfill_player_extras(conn):
         grant_level_chests(conn, p["id"], level_of(p["xp"] or 0))
 
 
+def quest_treats(diff: str | None) -> int:
+    """Pet treats for a finished quest or bounty: 2 for a hard one, else 1."""
+    return 2 if diff == "hard" else 1
+
+
 def on_entry_applied(conn, ledger_id: int):
     """Runs once an entry counts (logged by a GM, or approved): loot, treats,
     egg hatching and habit trophies."""
@@ -1291,6 +1296,9 @@ def on_entry_applied(conn, ledger_id: int):
         if item:
             grant_item(conn, row["player_id"], item, "loot", ledger_id=ledger_id,
                        event={"type": "loot", "from": row["note"] or row["kind"]})
+    if row["kind"] == "quest":
+        conn.execute("UPDATE players SET treats=COALESCE(treats,0)+? WHERE id=?",
+                     (quest_treats(tier), row["player_id"]))
     if row["kind"] == "habit":
         _habit_day_applied(conn, row)
     if row["kind"] in ("quest", "habit", "goal"):
@@ -1476,6 +1484,11 @@ def on_entry_reverted(conn, row):
         conn.execute("DELETE FROM pets WHERE id=?", (pet["id"],))
         if pet["active"]:
             _activate_fallback(conn, pet["player_id"])
+    if row["kind"] == "quest":
+        ref = row["ref_id"] if "ref_id" in row.keys() else None
+        q = conn.execute("SELECT diff FROM quests WHERE id=?", (ref,)).fetchone() if ref else None
+        conn.execute("UPDATE players SET treats=MAX(0, COALESCE(treats,0)-?) WHERE id=?",
+                     (quest_treats(q["diff"] if q else "easy"), row["player_id"]))
     if row["kind"] != "habit":
         return
     pid = row["player_id"]
@@ -1993,7 +2006,7 @@ def feed_pet(conn, data, by_player) -> dict:
         raise ValueError("Bring this pet out of the stable first")
     treats = conn.execute("SELECT treats FROM players WHERE id=?", (pet["player_id"],)).fetchone()["treats"] or 0
     if treats < 1:
-        raise ValueError("No treats left. Each habit day earns one.")
+        raise ValueError("No treats left. Each habit day earns one, and quests earn one or two.")
     conn.execute("UPDATE players SET treats=treats-1 WHERE id=?", (pet["player_id"],))
     _care(conn, pet, petrules.TREAT_FULL, 0, petrules.TREAT_BOND)
     return pet_dict(conn, pet["id"])

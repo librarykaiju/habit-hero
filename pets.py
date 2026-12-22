@@ -4,8 +4,9 @@ Pure functions; heroes.py owns the database rows.
 
 - Two meters, Full and Happy, 0 to 100. Each drifts down 20 a day and
   never goes below 20. Only the active pet's meters move.
-- Each habit day earns 1 treat (backlogged days count). Feeding a treat
-  adds 20 Full and 3 Bond.
+- Each habit day earns 1 treat (backlogged days count). Each finished
+  quest or bounty earns 1, or 2 if it's hard. Feeding a treat adds 20 Full
+  and 3 Bond.
 - One play a day adds 25 Happy and 5 Bond.
 - Bond only rises. Stages: egg, then baby, grown at 60 Bond, elder at 200.
 - The first egg hatches after 7 habit days, into the line of the stat

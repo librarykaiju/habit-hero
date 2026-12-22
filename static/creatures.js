@@ -174,7 +174,7 @@
           <button class="primary" data-act="pet-feed" data-id="${pet.id}" ${treats < 1 ? "disabled" : ""}>Give a treat (${treats} left)</button>
           <button class="gold" data-act="pet-play" data-id="${pet.id}" ${pet.played_today ? "disabled" : ""}>${pet.played_today ? "Played today" : "Play"}</button>
         </div>
-        <p class="muted small-text" style="margin-top:.6rem">Each habit day earns a treat. Pets never get sick or run away; when meters are low they just nap. ${next ? `Bond ${pet.bond} of ${next} to grow.` : "Fully grown into an elder."}</p>
+        <p class="muted small-text" style="margin-top:.6rem">Each habit day earns a treat, and every quest or bounty earns one (two if it's hard). Pets never get sick or run away; when meters are low they just nap. ${next ? `Bond ${pet.bond} of ${next} to grow.` : "Fully grown into an elder."}</p>
         <details><summary>Rename</summary><form class="actions" data-form="pet-rename" data-id="${pet.id}" style="margin-top:.5rem"><input name="name" maxlength="24" value="${c.esc(pet.name)}" aria-label="Pet name"><button class="small primary" type="submit">Save</button></form></details>`);
     }
     const stable = mine.length > 1 ? c.panel("Stable", c.PILLS[5], "~/pets/stable.txt", `

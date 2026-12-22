@@ -662,6 +662,18 @@ class TestPets(EngineCase):
         heroes.undo_ledger(self.conn, r["ledger_id"])
         self.assertEqual(self.player()["treats"], 0)
 
+    def test_quests_earn_treats_hard_ones_two(self):
+        easy = heroes.save_quest(self.conn, {"title": "Dishes", "diff": "easy"}, self.gm)
+        hard = heroes.save_quest(self.conn, {"title": "Mow", "diff": "hard"}, self.gm)
+        r1 = heroes.do_quest(self.conn, {"quest_id": easy["id"], "player_id": self.kid_id}, self.gm)
+        self.assertEqual(self.player()["treats"], 1)
+        r2 = heroes.do_quest(self.conn, {"quest_id": hard["id"], "player_id": self.kid_id}, self.gm)
+        self.assertEqual(self.player()["treats"], 3)
+        heroes.undo_ledger(self.conn, r2["ledger_id"])
+        self.assertEqual(self.player()["treats"], 1)
+        heroes.undo_ledger(self.conn, r1["ledger_id"])
+        self.assertEqual(self.player()["treats"], 0)
+
     def test_only_active_pet_drifts_and_switching(self):
         heroes.grant_item(self.conn, self.kid_id, loot.catalog_item("pet:slime"), "loot")
         egg, slime = self.conn.execute("SELECT * FROM pets WHERE player_id=? ORDER BY id", (self.kid_id,)).fetchall()
