@@ -649,10 +649,12 @@
       <span>${day}</span><span class="d">${done.has(d) ? "✓" : wait.has(d) ? "…" : "·"}</span></button>`;
   }
 
+  const FIT_KINDS = ["Walk", "Run", "Bike", "Sport", "Play", "Other"];
+
   function habitAmountForm(h, unit) {
     return `<form class="actions habit-log" data-form="habit-amount" data-id="${h.id}">
       <input type="number" name="amount" min="1" max="600" value="${unit === "minutes" ? 30 : 10}" aria-label="Amount in ${esc(unit)}">
-      <span class="muted small-text">${esc(unit)}</span>${dateSelect("date")}<button class="small primary" type="submit">Log</button></form>`;
+      <span class="muted small-text">${esc(unit)}</span>${unit === "minutes" ? `<select name="what" aria-label="What did you do? (optional)"><option value="">Activity…</option>${FIT_KINDS.map((k) => `<option>${k}</option>`).join("")}</select>` : ""}${dateSelect("date")}<button class="small primary" type="submit">Log</button></form>`;
   }
 
   function renderHabits() {
@@ -678,7 +680,7 @@
     let body;
     if (!habits.length) body = `<p class="empty">No habits yet.</p>`;
     else {
-      const row = (x) => `<div class="habit-row ${x.met ? "met" : ""}">
+      const row = (x) => `<div class="habit-row ${x.met ? "met" : ""} ${x.amount ? "amount" : ""}">
         <div class="habit-info"><div class="habit-name">${esc(x.h.title)}</div><div class="habit-sub"><span class="pill tag">${esc(x.h.stat)}</span> ${progress(x)}${x.met ? ", aim met" : ""}</div></div>
         ${x.amount ? `<div class="habit-amount">${bar(pct(x), PILLS[4], true)}${habitAmountForm(x.h, x.unit)}</div>`
           : `<div class="week">${days.map((d) => habitTickButton(x.h, d, x.done, x.wait, t, earliest)).join("")}</div>`}
@@ -1725,7 +1727,7 @@
       (r) => (r && r.pending ? `Logged. ${earned(r)} once a game master approves.` : `Quest done! ${earned(r)}`)),
     "goal-new": (f, d) => act(() => api("POST", "/goal", { title: d.title, size: d.size, stat: d.stat, player_id: state.me.id }), state.me.is_gm ? "Goal added." : "Sent to your game master."),
     "habit-amount": (f, d) => act(() => api("POST", "/habit/log", {
-      habit_id: +f.dataset.id, player_id: state.me.id, amount: parseInt(d.amount, 10) || 0, date: d.date || today(),
+      habit_id: +f.dataset.id, player_id: state.me.id, amount: parseInt(d.amount, 10) || 0, date: d.date || today(), what: d.what || "",
     }), (r) => (r && r.pending ? "Logged. Waiting for a game master." : `Logged! ${earned(r)}${r && r.bonus ? " Weekly target bonus!" : ""}`)),
     batch: async (f, d) => {
       const players = ids(d.players), dates = [].concat(d.dates || []);

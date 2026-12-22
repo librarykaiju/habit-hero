@@ -882,3 +882,6 @@ tr.put-away td:last-child { opacity: 1; }
 .shop-tabs .shop-purse { margin-left: auto; }
 .shop-wide .item-grid { grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
 .shop-wide .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .75rem; }
+.habit-row.amount { grid-template-columns: 1fr; }
+.habit-row.amount .habit-amount { min-width: 0; }
+.habit-row.amount .habit-log { flex-wrap: wrap; }
