@@ -96,27 +96,9 @@
   function plural(n, word, many) { return `${n} ${n === 1 ? word : many || word + "s"}`; }
   HH.esc = esc;
 
-  // Brand mark: gray shield with a rose heart on a mint tile (16x16 grid).
-  const LOGO_ROWS = [
-    "oooooooooooooooo",
-    "ommmmmmmmmmmmmmo",
-    "omoooooooooooomo",
-    "omoggggggggggomo",
-    "omoggrrggrrggomo",
-    "omogrrrrrrrrgomo",
-    "omogrrrrrrrrgomo",
-    "omoggrrrrrrggomo",
-    "omogggrrrrgggomo",
-    "omoggggrrggggomo",
-    "ommoggggggggommo",
-    "ommmoggggggommmo",
-    "ommmmoggggommmmo",
-    "ommmmmmoommmmmmo",
-    "ommmmmmmmmmmmmmo",
-    "oooooooooooooooo",
-  ];
-  const LOGO_PALETTE = { o: "#232136", m: "#76f9af", g: "#bcc4d0", r: "#f9769b" };
-  function logoSvg() { return HH.pixels(LOGO_ROWS, LOGO_PALETTE, "Habit Hero"); }
+  // Brand mark: the grid lives in static/logo.js (the one source for the
+  // header logo, favicon.svg and apple-touch-icon.png; see tools/build_logo.py).
+  function logoSvg() { return HH.pixels(HH.LOGO.rows, HH.LOGO.palette, "Habit Hero"); }
   HH.logoSvg = logoSvg;
 
   // ------------------------------------------------------------------ api
