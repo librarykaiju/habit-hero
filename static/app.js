@@ -8,6 +8,8 @@
   const TAB_KEY = "habit_hero_tab";
   const SEEN_LEVEL_KEY = "habit_hero_seen_level_";
   const STATS = ["STR", "CON", "DEX", "INT", "WIS", "CHA"];
+  // Units an amount habit can be measured in (1 XP per 3 of them, up to 60 XP a day).
+  const HABIT_UNITS = ["minutes", "pages", "chapters", "reps", "laps", "glasses of water"];
   const STAT_NAMES = {
     STR: "Fitness",
     CON: "Healthy habits",
@@ -799,15 +801,18 @@
       <td><div class="actions"><button class="small" data-act="edit" data-kind="habit" data-id="${h.id}">Edit</button><button class="small danger" data-act="habit-delete" data-id="${h.id}">Delete</button></div></td></tr>`).join("");
     const trophyOn = editing.id ? !!editing.trophy_enabled : true;
     const countMode = editing.count_mode || "tick";
+    const unit = editing.unit || "minutes";
+    const unitChoices = HABIT_UNITS.includes(unit) ? HABIT_UNITS : [unit, ...HABIT_UNITS];
     return panel("Habits", PILLS[4], "~/gm/habits.txt", `
-      <form class="form" data-form="habit">
+      <form class="form" data-form="habit" data-count="${countMode}">
         <h4>${editing.id ? "Edit habit" : "Add a habit"}</h4>
         <input type="hidden" name="id" value="${editing.id || ""}">
         <div class="form-row"><label>Title</label><input name="title" required value="${esc(editing.title || "")}" placeholder="Brush teeth"></div>
         <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || "CON")}</select></div>
-        <div class="form-row"><label>Counts</label><select name="count_mode">${options([["tick", "Once a day (tick)"], ["amount", "An amount (minutes, pages...)"]], countMode)}</select></div>
-        <div class="form-row"><label>Weekly aim</label><input type="number" name="week_aim" min="1" max="7" value="${editing.week_aim || 5}"><span class="muted small-text">days a week (once a day habits)</span></div>
-        <div class="form-row"><label>Unit</label><input name="unit" maxlength="20" value="${esc(editing.unit || "minutes")}" placeholder="minutes or pages"><label style="min-width:auto">Weekly target</label><input type="number" name="target" min="1" value="${editing.target || 150}"><span class="muted small-text">amount habits</span></div>
+        <div class="form-row"><label>Counts</label><select name="count_mode">${options([["tick", "Days done (tick once a day)"], ["amount", "An amount (minutes, pages...)"]], countMode)}</select></div>
+        <div class="form-row only-tick"><label>Weekly goal</label><input type="number" name="week_aim" min="1" max="7" value="${editing.week_aim || 5}"><span>days a week</span></div>
+        <div class="form-row only-amount"><label>Measured in</label><select name="unit">${options(unitChoices.map((u) => [u, u]), unit)}</select></div>
+        <div class="form-row only-amount"><label>Weekly goal</label><input type="number" name="target" min="1" value="${editing.target || 150}"><span class="habit-unit-label">${esc(unit)} a week</span></div>
         <div class="form-row"><label>Trophy</label><label><input type="checkbox" name="trophy_enabled" ${trophyOn ? "checked" : ""}> award a trophy item</label></div>
         <div class="form-row"><label>Trophy item</label><select name="trophy_item">${trophyOptions(editing.trophy_item || "")}</select></div>
         <p class="muted small-text" style="margin:-.25rem 0 .5rem">It starts as leather and upgrades to iron, golden, crystal and flame as the weeks add up. Upload your own in the Item library.</p>
@@ -1785,6 +1790,11 @@
     box.innerHTML = heroAvatar({ ...state.me, color: chosen ? chosen.value : state.me.color }, look);
   }
   root.addEventListener("input", (e) => {
+    const hf = e.target.closest('[data-form="habit"]');
+    if (hf) {
+      if (e.target.name === "count_mode") hf.dataset.count = e.target.value;
+      if (e.target.name === "unit") { const l = hf.querySelector(".habit-unit-label"); if (l) l.textContent = `${e.target.value} a week`; }
+    }
     const mf = e.target.closest('[data-form="look"]');
     if (mf && state.model) {
       const m = state.model, n = e.target.name;
