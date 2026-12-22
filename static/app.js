@@ -38,7 +38,6 @@
     token: localStorage.getItem(TOKEN_KEY),
     tab: localStorage.getItem(TAB_KEY) || "character",
     gmSection: localStorage.getItem("habit_hero_gm_section") || "today",
-    habitView: localStorage.getItem("habit_hero_habit_view") || "rows",
     logAll: false,
     view: document.body.dataset.view || "app",
     payload: null,
@@ -640,14 +639,13 @@
     return Array.from({ length: 7 }, (_, i) => addDays(start, i));
   }
 
-  // Habits come in two layouts the player can switch between: compact rows
-  // (habits that met their weekly aim tuck into a "done" fold) or one weekly grid.
-  function habitTickButton(h, d, done, wait, t, earliest, short) {
+  // Habits are compact rows; ones that met their weekly aim tuck into a "done" fold.
+  function habitTickButton(h, d, done, wait, t, earliest) {
     const cls = [done.has(d) ? "on" : "", wait.has(d) ? "wait" : "", d === t ? "today" : "", d > t ? "future" : ""].join(" ");
     const can = d <= t && d >= earliest && !done.has(d) && !wait.has(d);
     const day = new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "narrow" });
     return `<button class="${cls}" ${can ? `data-act="tick" data-id="${h.id}" data-date="${d}"` : "disabled"} title="${esc(fmtDay(d))}${done.has(d) ? " (done)" : wait.has(d) ? " (waiting for approval)" : ""}">
-      ${short ? "" : `<span>${day}</span>`}<span class="d">${done.has(d) ? "✓" : wait.has(d) ? "…" : "·"}</span></button>`;
+      <span>${day}</span><span class="d">${done.has(d) ? "✓" : wait.has(d) ? "…" : "·"}</span></button>`;
   }
 
   function habitAmountForm(h, unit) {
@@ -662,7 +660,6 @@
     const days = weekDays();
     const t = today();
     const earliest = addDays(t, -backlogDays());
-    const view = state.habitView === "grid" ? "grid" : "rows";
     const info = habits.map((h) => {
       const done = new Set((week.habits || {})[h.id] || []);
       const wait = new Set((week.pending_habits || {})[h.id] || []);
@@ -677,20 +674,9 @@
     const progress = (x) => (x.amount ? `${x.total}/${x.target} ${esc(x.unit)}${x.waiting ? `, ${x.waiting} waiting` : ""}` : `${x.done.size}/${x.h.week_aim} days`)
       + (x.trophy ? ` · trophy: ${esc(x.trophy.material)}, ${plural(x.trophy.weeks, "week")}` : "");
     const pct = (x) => (x.target ? Math.min(100, Math.round(x.total / x.target * 100)) : 0);
-    const switcher = habits.length ? `<div class="view-switch" role="group" aria-label="Habit layout">
-      <button class="small ${view === "rows" ? "on" : ""}" data-act="habit-view" data-view="rows">Rows</button>
-      <button class="small ${view === "grid" ? "on" : ""}" data-act="habit-view" data-view="grid">Grid</button></div>` : "";
     let body;
     if (!habits.length) body = `<p class="empty">No habits yet.</p>`;
-    else if (view === "grid") {
-      const head = days.map((d) => `<th class="${d === t ? "today" : ""}">${new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "narrow" })}</th>`).join("");
-      const rows = info.map((x) => `<tr class="${x.met ? "met" : ""}">
-        <th scope="row"><div class="habit-name">${esc(x.h.title)}</div><div class="habit-sub"><span class="pill tag">${esc(x.h.stat)}</span> ${progress(x)}${x.met ? " ✓" : ""}</div></th>
-        ${x.amount ? `<td colspan="7">${bar(pct(x), PILLS[4], true)}${habitAmountForm(x.h, x.unit)}</td>`
-          : days.map((d) => `<td class="week">${habitTickButton(x.h, d, x.done, x.wait, t, earliest, true)}</td>`).join("")}
-      </tr>`).join("");
-      body = `<div class="table-wrap"><table class="habit-grid"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
-    } else {
+    else {
       const row = (x) => `<div class="habit-row ${x.met ? "met" : ""}">
         <div class="habit-info"><div class="habit-name">${esc(x.h.title)}</div><div class="habit-sub"><span class="pill tag">${esc(x.h.stat)}</span> ${progress(x)}${x.met ? ", aim met" : ""}</div></div>
         ${x.amount ? `<div class="habit-amount">${bar(pct(x), PILLS[4], true)}${habitAmountForm(x.h, x.unit)}</div>`
@@ -700,7 +686,7 @@
       body = (todo.length ? `<div class="habit-rows">${todo.map(row).join("")}</div>` : `<p class="empty">Every habit met its aim this week. Nice!</p>`)
         + (met.length ? `<details class="habit-done"><summary>Done for this week (${met.length})</summary><div class="habit-rows">${met.map(row).join("")}</div></details>` : "");
     }
-    return panel("Your habits", PILLS[4], `~/heroes/${slug(state.me.name)}.habits`, switcher + body + `<p class="muted small-text" style="margin-top:.6rem">Tap a day to tick it. Missed days never cost anything.</p>`);
+    return panel("Your habits", PILLS[4], `~/heroes/${slug(state.me.name)}.habits`, body + `<p class="muted small-text" style="margin-top:.6rem">Tap a day to tick it. Missed days never cost anything.</p>`);
   }
 
   function renderGoals() {
@@ -1688,7 +1674,6 @@
     "draw-undo": (el) => stepHistory(el.dataset.ed, true),
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
-    "habit-view": (el) => { state.habitView = el.dataset.view; localStorage.setItem("habit_hero_habit_view", el.dataset.view); render(); },
     "log-more": () => { state.logAll = !state.logAll; render(); },
     "gm-section": (el) => { state.gmSection = el.dataset.tab; localStorage.setItem("habit_hero_gm_section", el.dataset.tab); render(); window.scrollTo({ top: 0 }); },
     "model-paint": (el) => setPaint("model", el.dataset.paint),

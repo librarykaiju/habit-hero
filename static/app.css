@@ -858,9 +858,7 @@ tr.put-away td:last-child { opacity: 1; }
 @media (max-width: 900px) { .bounty-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .bounty-grid { grid-template-columns: 1fr; } }
 
-/* Character sheet habits: compact rows, or one weekly grid. */
-.view-switch { display: flex; gap: .3rem; justify-content: flex-end; margin: -.2rem 0 .6rem; }
-.view-switch button.on { background: var(--c5); }
+/* Character sheet habits: compact rows. */
 .habit-rows { display: grid; }
 .habit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; align-items: center;
   padding: .55rem 0; border-bottom: 2px dashed rgb(35 33 54 / .18); }
@@ -878,16 +876,3 @@ tr.put-away td:last-child { opacity: 1; }
 .habit-done { margin-top: .5rem; padding-top: .5rem; border-top: 2px solid var(--ink); }
 .habit-done summary { cursor: pointer; font-family: var(--display); font-weight: 700; font-size: .85rem; }
 @media (max-width: 560px) { .habit-row { grid-template-columns: 1fr; } .habit-amount { min-width: 0; } }
-.habit-grid { width: 100%; border-collapse: collapse; }
-.habit-grid th, .habit-grid td { padding: .3rem .15rem; border-bottom: 2px dashed rgb(35 33 54 / .18); vertical-align: middle; }
-.habit-grid thead th { font-size: .72rem; text-align: center; }
-.habit-grid thead th.today { text-decoration: underline; text-decoration-thickness: 3px; }
-.habit-grid tbody th { text-align: left; font-weight: 400; padding-right: .5rem; }
-.habit-grid td.week { display: table-cell; width: 2rem; max-width: none; }
-.habit-grid td.week button { width: 1.9rem; height: 1.9rem; padding: 0; box-shadow: 1px 1px 0 var(--sh); }
-.habit-grid tr.met th .habit-name { opacity: .7; }
-.habit-grid td[colspan] .habit-log { margin-top: .3rem; }
-.habit-grid tbody th { color: var(--ink); font-family: inherit; letter-spacing: normal; text-transform: none; width: auto; }
-.habit-grid tbody th .habit-sub { font-family: inherit; }
-.habit-grid td.week { width: 1%; padding: .3rem .12rem; }
-.habit-grid thead th:not(:first-child) { width: 1%; }
