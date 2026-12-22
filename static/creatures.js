@@ -211,9 +211,9 @@
     const stable = mine.length > 1 ? c.panel("Stable", c.PILLS[5], "~/pets/stable.txt", `
       <div class="pet-room" style="--room-n:${resting.length}">${resting.map((p, i) => {
         const dur = 9 + (i * 3.7) % 7, delay = -((i * 2.3) % dur);
-        return `<button class="room-pet" data-act="pet-active" data-id="${p.id}" title="Bring ${c.esc(p.name)} out"
+        return `<button class="stable-pet" data-act="pet-active" data-id="${p.id}" title="Bring ${c.esc(p.name)} out"
           style="--x:${Math.round(6 + (i + 0.5) / resting.length * 76)}%;--dur:${dur.toFixed(1)}s;--delay:${delay.toFixed(1)}s;--hop:${(0.7 + (i % 3) * 0.15).toFixed(2)}s">
-          <span class="room-pet-body">${creatureSvg(p, { mood: p.stage === "egg" ? "egg" : "happy" })}</span><span class="room-pet-name">${p.stage === "egg" ? `Egg ${Math.min(p.hatch_days || 0, p.hatch_need || 7)}/${p.hatch_need || 7}` : c.esc(p.name)}</span></button>`;
+          <span class="stable-pet-body">${creatureSvg(p, { mood: p.stage === "egg" ? "egg" : "happy" })}</span><span class="stable-pet-name">${p.stage === "egg" ? `Egg ${Math.min(p.hatch_days || 0, p.hatch_need || 7)}/${p.hatch_need || 7}` : c.esc(p.name)}</span></button>`;
       }).join("")}</div>
       <p class="muted small-text" style="margin-top:.6rem">Tap a pet to bring it out. Only the pet that's out gets hungry or sleepy.</p>`) : "";
 

@@ -369,13 +369,17 @@
 
   // Floor cell for the pet: prefer the open spot near the middle of the room,
   // never inside a solid floor piece (rugs are fine to stand on).
-  function petCellFor(placed, avoid) {
+  function petBlocked(placed, avoid) {
     const blocked = new Set(avoid || []);
     for (const o of placed) {
       const m = meta(o);
       if (m.wall || m.rug) continue;
       for (let dy = 0; dy < m.fh; dy++) for (let dx = 0; dx < m.fw; dx++) blocked.add(`${o.x + dx},${o.y + dy}`);
     }
+    return blocked;
+  }
+  function petCellFor(placed, avoid) {
+    const blocked = petBlocked(placed, avoid);
     const cells = [];
     for (let y = 0; y < FLOOR_ROWS; y++) for (let x = 0; x < COLS; x++) {
       if (!blocked.has(`${x},${y}`)) cells.push({ x, y });
@@ -386,9 +390,39 @@
     return cells[0] || null;
   }
 
-  function petSprite(pet, x, y) {
+  // How the pet moves: it naps when it's hungry or sleepy and whenever the hero
+  // is in bed; otherwise it wanders a few open tiles and now and then trots over
+  // to sit beside the hero. anim = {nap} or {wl, wr, vx, vy} in pixels.
+  function petAnim(pet, cell, placed, heroCells, plan) {
+    if (plan.sleeping || plan.inBed || pet.mood === "napping" || pet.mood === "hungry") return { nap: true };
+    const blocked = petBlocked(placed, heroCells);
+    const free = (x, y) => x >= 0 && x < COLS && y >= 0 && y < FLOOR_ROWS && !blocked.has(`${x},${y}`);
+    let l = 0, r = 0;
+    while (l < 3 && free(cell.x - l - 1, cell.y)) l++;
+    while (r < 3 && free(cell.x + r + 1, cell.y)) r++;
+    let vx = 0, vy = 0;
+    if (plan.cell) {
+      const spots = [[plan.cell.x - 1, plan.cell.y], [plan.cell.x + 2, plan.cell.y], [plan.cell.x, plan.cell.y + 1]];
+      const spot = spots.find(([x, y]) => free(x, y));
+      if (spot) { vx = (spot[0] - cell.x) * TILE; vy = (spot[1] - cell.y) * TILE; }
+    }
+    return { wl: -l * TILE, wr: r * TILE, vx, vy };
+  }
+
+  function petSprite(pet, x, y, anim) {
     if (!pet || !HH.creatureSvg) return "";
-    const inner = HH.creatureSvg(pet, { mood: pet.mood });
+    anim = anim || {};
+    const napping = !!anim.nap;
+    const inner = HH.creatureSvg(pet, { mood: napping ? "napping" : pet.mood });
+    if (!inner.startsWith("<img")) {
+      const sprite = `<svg x="${x}" y="${y}" width="16" height="18" viewBox="0 0 16 18" preserveAspectRatio="xMidYMax meet">${inner}</svg>`;
+      if (napping) {
+        return `<g class="room-pet pet-nap" pointer-events="none"><g class="pet-breathe" style="transform-origin:${x + 8}px ${y + 18}px">${sprite}</g>
+          <g class="room-zzz pet-zzz" font-family="Space Mono, monospace" font-weight="700" fill="#5a5778"><text class="z" x="${x + 13}" y="${y + 6}" font-size="5">z</text><text class="z z2" x="${x + 15}" y="${y + 3}" font-size="6">Z</text></g></g>`;
+      }
+      const heart = anim.vx || anim.vy ? `<text class="pet-heart" x="${x + 5}" y="${y + 1}" font-size="6" fill="#f9769b">&#9829;</text>` : "";
+      return `<g class="room-pet pet-roam" pointer-events="none" style="--wl:${anim.wl || 0}px;--wr:${anim.wr || 0}px;--vx:${anim.vx || 0}px;--vy:${anim.vy || 0}px"><g class="pet-bob">${sprite}</g>${heart}</g>`;
+    }
     if (inner.startsWith("<img")) {
       const m = /src="([^"]*)"/.exec(inner);
       const src = m ? m[1] : "";
@@ -509,7 +543,7 @@
       if (cell) {
         const bottom = FLOOR_Y + (cell.y + 1) * TILE;
         stage.push({
-          kind: "html", html: petSprite(pet, cell.x * TILE, bottom - 18),
+          kind: "html", html: petSprite(pet, cell.x * TILE, bottom - 18, petAnim(pet, cell, placed, heroCells, plan)),
           sortBottom: bottom, sortX: cell.x * TILE, id: -1,
         });
       }
