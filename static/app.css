@@ -226,7 +226,7 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
   transform: translate(3px, 3px);
   box-shadow: 1px 1px 0 var(--ink);
 }
-.tab-bar .badge {
+.tab-bar .badge, .gm-tabs .badge {
   display: inline-block;
   min-width: 1.3rem;
   margin-left: .3rem;
@@ -791,3 +791,6 @@ tr.put-away td:last-child { opacity: 1; }
 /* Habit form: show only the goal fields for the chosen way of counting. */
 [data-form="habit"][data-count="tick"] .only-amount,
 [data-form="habit"][data-count="amount"] .only-tick { display: none; }
+
+/* Game master sections: wrap the buttons on narrow screens. */
+.gm-tabs { flex-wrap: wrap; }
