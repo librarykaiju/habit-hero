@@ -888,7 +888,3 @@ tr.put-away td:last-child { opacity: 1; }
 
 /* Character sheet: quests, habits and goals in full-width tabs. */
 .sheet-wide .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: .75rem; }
-@media (min-width: 900px) {
-  .sheet-wide .habit-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2rem; }
-  .sheet-wide .habit-rows .habit-row:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
-}
