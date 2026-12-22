@@ -278,6 +278,43 @@
     </g>`;
   }
 
+  // A body-shaped lump under the blanket: torso, then legs, then two feet at the
+  // foot end. Colored from the bed's main color, so custom beds match too.
+  function blanketLump(bed, b, asleep) {
+    // Shading only, so the blanket's own pattern still shows through: a faint
+    // raised tint, a lit left/top edge and a shaded right edge.
+    const pal = palette(bed);
+    const base = "rgba(255,255,255,.14)";
+    const light = mix(pal.m, "#ffffff", 0.45), dark = mix(pal.m, INK, 0.4);
+    const cx = 24, top = asleep ? 31 : 33;        // sitting up: the lap starts a little lower
+    // [y, half-width] rows of the shape, in bed-canvas pixels
+    const rows = [];
+    for (let y = top; y <= 51; y++) {
+      let hw;
+      if (y < top + 2) hw = asleep ? 6 : 8;       // shoulders under the covers / lap
+      else if (y < 41) hw = asleep ? 8 : 8;       // torso
+      else if (y < 48) hw = 6;                    // legs
+      else hw = 0;
+      rows.push([y, hw]);
+    }
+    let out = "";
+    for (const [y, hw] of rows) {
+      if (!hw) continue;
+      out += `<rect x="${cx - hw}" y="${y}" width="${hw * 2}" height="1" fill="${base}"/>`;
+      out += `<rect x="${cx - hw}" y="${y}" width="1" height="1" fill="${light}"/>`;
+      out += `<rect x="${cx + hw - 1}" y="${y}" width="1" height="1" fill="${dark}"/>`;
+    }
+    out += `<rect x="${cx - 7}" y="${top}" width="${14}" height="1" fill="${light}"/>`;
+    out += `<rect x="${cx - 1}" y="${top + 9}" width="2" height="1" fill="${dark}"/>`;   // fold between the legs
+    out += `<rect x="${cx}" y="41" width="1" height="7" fill="${dark}"/>`;
+    // feet: two bumps
+    for (const fx of [cx - 5, cx + 1]) {
+      out += `<rect x="${fx}" y="48" width="4" height="3" fill="rgba(255,255,255,.2)"/><rect x="${fx}" y="48" width="4" height="1" fill="${light}"/><rect x="${fx + 3}" y="49" width="1" height="2" fill="${dark}"/>`;
+    }
+    out += `<rect x="${cx - 8}" y="52" width="16" height="1" fill="${dark}"/>`;          // shadow line under the feet
+    return `<g class="blanket-lump" pointer-events="none" transform="translate(${b.x} ${b.y})">${out}</g>`;
+  }
+
   // The hero in bed: sitting up with a book at bedtime, or asleep on the pillow.
   // The posed sprite is clipped at the blanket line so the bed's own blanket
   // covers the rest of them.
@@ -289,6 +326,7 @@
     const cut = asleep ? 22 : 29;                 // sprite rows kept: head only, or down to the waist
     const x = b.x + Math.round((b.w - 34) / 2), y = b.y + 31 - cut;
     const cid = `hero-bed-clip-${me.id}`;
+    const lump = blanketLump(bed, b, asleep);
     let extra = "";
     if (asleep) {
       const look = HH.normalizeLook ? HH.normalizeLook(me.look) : { skin: "#f5d0a9" };
@@ -297,7 +335,7 @@
     } else {
       extra = propSvg("INT", fr.hands);
     }
-    return `<g class="room-hero in-bed" pointer-events="none" transform="translate(${x} ${y})">
+    return `${lump}<g class="room-hero in-bed" pointer-events="none" transform="translate(${x} ${y})">
       <clipPath id="${cid}"><rect x="0" y="0" width="34" height="${cut}"/></clipPath>
       <g clip-path="url(#${cid})">${body}</g>${asleep ? `<g clip-path="url(#${cid})">${extra}</g>` : extra}
     </g>`;
