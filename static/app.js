@@ -438,6 +438,12 @@
     return HH.avatarSvg(lookOverride || p.look, { gear, color: heroColor(p), label: p.name });
   }
   HH.heroAvatar = heroAvatar;
+  // Posed animation frames of a hero with their equipped gear (used by the room).
+  HH.heroFrames = function (p, pose) {
+    if (!HH.avatarFrames) return [];
+    const gear = ((state.payload && state.payload.inventory) || []).filter((i) => i.player_id === p.id && i.equipped);
+    return HH.avatarFrames(p.look, { gear, color: heroColor(p), label: p.name, pose });
+  };
 
   // Built-in looks plus the ones drawn in the character modeler.
   function allRaces() { return { ...HH.AVATAR.RACES, ...((HH.customLooks && HH.customLooks.race) || {}) }; }

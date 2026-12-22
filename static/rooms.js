@@ -141,13 +141,14 @@
   // Where the hero stands comes from the time of day; what they are doing comes from
   // the stat of the last habit or quest point they earned.
   const ACTIVITIES = {
-    STR: { verb: "working out", cls: "act-lift" },
-    CON: { verb: "having a healthy snack", cls: "act-bob" },
-    DEX: { verb: "sweeping up", cls: "act-sweep", pace: true },
-    INT: { verb: "pacing with a book", cls: "act-read", pace: true },
-    WIS: { verb: "meditating", cls: "act-float" },
-    CHA: { verb: "waving hello", cls: "act-wave" },
+    STR: { verb: "doing dumbbell curls", pose: "curl", ms: 1400 },
+    CON: { verb: "having a healthy snack", pose: "bite", ms: 2400 },
+    DEX: { verb: "sweeping up", pose: "sweep", ms: 800, pace: true },
+    INT: { verb: "pacing with a book", pose: "read", ms: 900, pace: true },
+    WIS: { verb: "meditating", pose: "meditate", ms: 1000, cls: "act-float" },
+    CHA: { verb: "waving hello", pose: "wave", ms: 700, cls: "act-wave" },
   };
+  const IDLE = { pose: "idle", ms: 1000 };
 
   function lastStat(payload, playerId) {
     const habits = new Map((payload.habits || []).map((h) => [h.id, h.stat]));
@@ -214,38 +215,55 @@
     return { part, sleeping: part === "night", cell, where, stat, pace };
   }
 
-  // Tiny pixel props, drawn in hero-sprite coordinates (34 x 42).
-  function propSvg(stat) {
+  // Tiny pixel props, drawn in hero-sprite coordinates (34 x 42) at the hands
+  // of each pose frame. hands.l / hands.r are the lower-right pixel of each 2x2 hand.
+  function propSvg(stat, hands) {
     const r = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
-    const ink = INK;
+    const ink = INK, [rx, ry] = hands.r, [lx, ly] = hands.l;
     switch (stat) {
-      case "STR": // dumbbell curl in the right hand
-        return `<g class="prop">${r(24, 30, 7, 2, "#5d5878")}${r(23, 28, 2, 6, ink)}${r(30, 28, 2, 6, ink)}${r(23, 29, 1, 3, "#8c87a8")}${r(30, 29, 1, 3, "#8c87a8")}</g>`;
-      case "CON": // apple in hand
-        return `<g class="prop">${r(26, 27, 6, 5, "#e2574c")}${r(27, 26, 4, 1, "#e2574c")}${r(27, 27, 2, 1, "#f59a90")}${r(29, 24, 1, 2, "#6b4226")}${r(30, 24, 2, 1, "#4caf6a")}</g>`;
-      case "DEX": // broom
-        return `<g class="prop">${r(28, 14, 1, 20, "#a8743e")}${r(26, 34, 5, 6, "#e9b82f")}${r(26, 34, 5, 1, "#c98a52")}${r(27, 39, 1, 1, "#c98a52")}${r(29, 39, 1, 1, "#c98a52")}</g>`;
-      case "INT": // open book held in front
-        return `<g class="prop">${r(9, 27, 16, 8, "#4f64ae")}${r(10, 27, 7, 7, "#fffcf6")}${r(17, 27, 7, 7, "#fffcf6")}${r(17, 27, 1, 7, "#b8c8fb")}${r(11, 29, 5, 1, "#b8c8fb")}${r(11, 31, 4, 1, "#b8c8fb")}${r(19, 29, 4, 1, "#b8c8fb")}${r(19, 31, 5, 1, "#b8c8fb")}</g>`;
+      case "STR": // dumbbell in the right hand
+        return r(rx - 4, ry - 1, 7, 2, "#5d5878") + r(rx - 5, ry - 3, 2, 6, ink) + r(rx + 2, ry - 3, 2, 6, ink) +
+          r(rx - 5, ry - 2, 1, 3, "#8c87a8") + r(rx + 2, ry - 2, 1, 3, "#8c87a8");
+      case "CON": // apple
+        return r(rx - 2, ry - 3, 4, 4, "#e2574c") + r(rx - 1, ry - 4, 2, 1, "#e2574c") + r(rx - 2, ry - 3, 1, 1, "#f59a90") +
+          r(rx, ry - 6, 1, 2, "#6b4226") + r(rx + 1, ry - 6, 2, 1, "#4caf6a");
+      case "DEX": // broom held in the right hand
+        return r(rx - 1, ry - 11, 1, 16, "#a8743e") + r(rx - 3, ry + 5, 5, 5, "#e9b82f") + r(rx - 3, ry + 5, 5, 1, "#c98a52") +
+          r(rx - 2, ry + 9, 1, 1, "#c98a52") + r(rx, ry + 9, 1, 1, "#c98a52");
+      case "INT": { // open book held in both hands
+        const x = lx - 2, y = ly - 4, w = rx - lx + 4;
+        const half = Math.floor(w / 2);
+        return r(x, y, w, 8, "#4f64ae") + r(x + 1, y, half - 1, 7, "#fffcf6") + r(x + half, y, w - half - 1, 7, "#fffcf6") +
+          r(x + half, y, 1, 7, "#b8c8fb") + r(x + 2, y + 2, half - 3, 1, "#b8c8fb") + r(x + 2, y + 4, half - 4, 1, "#b8c8fb") +
+          r(x + half + 2, y + 2, half - 4, 1, "#b8c8fb") + r(x + half + 2, y + 4, half - 3, 1, "#b8c8fb");
+      }
       case "WIS": // sparkles
         return `<g class="prop">${r(2, 8, 1, 3, "#f9c076")}${r(1, 9, 3, 1, "#f9c076")}${r(31, 14, 1, 3, "#76d4f9")}${r(30, 15, 3, 1, "#76d4f9")}${r(16, 0, 1, 1, "#fffcf6")}</g>`;
-      case "CHA": // heart rising
-        return `<g class="prop">${r(28, 4, 2, 1, "#f976a0")}${r(31, 4, 2, 1, "#f976a0")}${r(27, 5, 7, 2, "#f976a0")}${r(28, 7, 5, 1, "#f976a0")}${r(29, 8, 3, 1, "#f976a0")}${r(30, 9, 1, 1, "#f976a0")}${r(28, 5, 1, 1, "#fffcf6")}</g>`;
+      case "CHA": { // heart rising from the waving hand
+        const x = rx - 4, y = ry - 12;
+        return `<g class="prop">${r(x + 1, y, 2, 1, "#f976a0")}${r(x + 4, y, 2, 1, "#f976a0")}${r(x, y + 1, 7, 2, "#f976a0")}${r(x + 1, y + 3, 5, 1, "#f976a0")}${r(x + 2, y + 4, 3, 1, "#f976a0")}${r(x + 3, y + 5, 1, 1, "#f976a0")}${r(x + 1, y + 1, 1, 1, "#fffcf6")}</g>`;
+      }
       default:
         return "";
     }
   }
 
   function heroSprite(me, cell, stat, pace) {
-    if (!HH.heroAvatar) return "";
-    const inner = HH.heroAvatar(me).replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+    const act = (stat && ACTIVITIES[stat]) || IDLE;
+    const frames = HH.heroFrames ? HH.heroFrames(me, act.pose) : [];
+    if (!frames.length) return "";
+    const n = frames.length, step = act.ms / n;
+    const inner = frames.map((fr, i) => {
+      const body = fr.svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+      const anim = n > 1 ? ` style="animation-duration:${act.ms}ms;animation-delay:-${Math.round((n - i) * step)}ms"` : "";
+      return `<g class="fr fr${i} fr-n${n}"${anim}>${body}${propSvg(stat, fr.hands)}</g>`;
+    }).join("");
     const bottom = FLOOR_Y + (cell.y + 1) * TILE;
     const x = cell.x * TILE - 1, y = bottom - 42;
-    const act = stat ? ACTIVITIES[stat].cls : "act-idle";
-    return `<g class="room-hero ${act}${pace ? " pacing" : ""}" pointer-events="none" transform="translate(${x} ${y})">
+    return `<g class="room-hero ${act.cls || ""}${pace ? " pacing" : ""}" pointer-events="none" transform="translate(${x} ${y})">
       <g class="hero-move" style="--pace:${pace || 0}px">
         <rect class="hero-shadow" x="9" y="40" width="16" height="2" fill="rgba(35,33,54,.18)"/>
-        <g class="hero-face"><g class="hero-body">${inner}</g>${propSvg(stat)}</g>
+        <g class="hero-body">${inner}</g>
       </g>
     </g>`;
   }
