@@ -120,24 +120,12 @@
     }).join("");
     const groups = [["Trophies", mine.filter((i) => i.source === "trophy")], ["Gear", mine.filter((i) => i.source !== "trophy")]];
     const trophies = (st.payload.trophies || []).filter((t) => t.player_id === me.id);
-    const armory = st.payload.armory || [];
-    const catalog = st.payload.catalog || [];
-    const gold = me.gold || 0;
-
     const bag = mine.length ? groups.filter(([, list]) => list.length).map(([label, list]) => `
       <div class="section-head"><h4>${label}</h4><span class="muted small-text">${c.plural(list.length, "item")}</span></div>
       <div class="item-grid">${list.map((i) => tile(c, i, {
         actions: `<button class="small ${i.equipped ? "ghost" : "primary"}" data-act="equip" data-id="${i.id}" data-equip="${i.equipped ? 0 : 1}">${i.equipped ? "Take off" : "Wear"}</button>`,
       })).join("")}</div>`).join("")
       : `<p class="empty">No items yet. Quests can drop loot (harder quests drop more), every level opens a chest, and habit weeks earn trophies.</p>`;
-
-    const shop = armory.length ? `<div class="item-grid">${armory.map((a) => {
-      const item = catalog.concat(st.payload.custom_items || []).find((x) => x.key === a.item_key);
-      if (!item) return "";
-      return tile(c, { ...item, name: a.title || item.name }, {
-        actions: `<button class="small gold" data-act="buy" data-id="${a.id}" ${gold < a.price ? "disabled" : ""}>${a.price} gold</button>`,
-      });
-    }).join("")}</div>` : `<p class="empty">Nothing in the armory yet. A game master can stock it.</p>`;
 
     return `<div class="grid two">
       <div class="stack">
@@ -150,9 +138,24 @@
       </div>
       <div class="stack">
         ${c.panel("Bag", c.PILLS[7], "~/loot/inventory.txt", bag)}
-        ${c.panel("Armory", c.PILLS[4], "~/shop/armory.txt", shop)}
       </div>
     </div>`;
+  };
+
+  // Gear for gold. Shown in the Reward shop, next to the rewards.
+  HH.renderArmory = function (c) {
+    const st = c.state, me = st.me;
+    const armory = st.payload.armory || [];
+    const catalog = st.payload.catalog || [];
+    const gold = me.gold || 0;
+    const shop = armory.length ? `<div class="item-grid">${armory.map((a) => {
+      const item = catalog.concat(st.payload.custom_items || []).find((x) => x.key === a.item_key);
+      if (!item) return "";
+      return tile(c, { ...item, name: a.title || item.name }, {
+        actions: `<button class="small gold" data-act="buy" data-id="${a.id}" ${gold < a.price ? "disabled" : ""}>${a.price} gold</button>`,
+      });
+    }).join("")}</div><p class="muted small-text" style="margin-top:.6rem">Bought gear goes to your Inventory. It is just for looks.</p>` : `<p class="empty">Nothing in the armory yet. A game master can stock it.</p>`;
+    return c.panel("Armory", c.PILLS[4], "~/shop/armory.txt", shop);
   };
 
   function boot() {

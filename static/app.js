@@ -37,6 +37,7 @@
   const state = {
     token: localStorage.getItem(TOKEN_KEY),
     tab: localStorage.getItem(TAB_KEY) || "character",
+    gmSection: localStorage.getItem("habit_hero_gm_section") || "today",
     view: document.body.dataset.view || "app",
     payload: null,
     me: null,
@@ -353,7 +354,7 @@
       localStorage.setItem(TOKEN_KEY, res.token);
       if (state.view === "party") return startParty();
       await loadPayload();
-      if (firstRun) state.tab = "gm";
+      if (firstRun) { state.tab = "gm"; state.gmSection = "heroes"; }
       render();
       if (res.starter_pack) flash(`Starter pack added: ${plural(res.starter_pack.added_total, "item")}. Edit or delete any of it in Game master.`);
       checkLevelUp();
@@ -417,7 +418,7 @@
 
   function renderTab(id) {
     if (id === "bounty") return renderBounty();
-    if (id === "shop") return `<div class="grid two"><div class="stack">${renderShop()}</div></div>`;
+    if (id === "shop") return `<div class="grid two"><div class="stack">${renderShop()}</div><div class="stack">${HH.renderArmory ? HH.renderArmory(ctx()) : ""}</div></div>`;
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
     if (id === "room") return HH.renderRoom ? HH.renderRoom(ctx()) : panel("Room", PILLS[1], "", `<p class="empty">Your room is getting ready.</p>`);
@@ -565,7 +566,7 @@
     const me = state.me;
     return `
       ${panel("Edit hero", PILLS[7], `~/settings/${slug(me.name)}.cfg`, heroEditor(me, false))}
-      ${me.is_gm ? `<p class="muted small-text" style="margin-top:1rem">Game rules (backlog days, kid approval, pet drawings) are in the Game master tab.</p>` : ""}`;
+      ${me.is_gm ? `<p class="muted small-text" style="margin-top:1rem">Game rules (backlog days, kid approval, pet drawings) are under Game master, then Settings.</p>` : ""}`;
   }
 
   function renderMyLog() {
@@ -709,17 +710,26 @@
 
   // ------------------------------------------------------------------ game master
 
+  // The game master page is split into sections, so each one fits on a screen
+  // instead of one long two-column page.
+  const GM_SECTIONS = [["today", "Today"], ["quests", "Quests"], ["habits", "Habits"], ["rewards", "Rewards"],
+    ["heroes", "Heroes"], ["settings", "Settings"], ["history", "History"]];
   function renderGM() {
     if (!state.me.is_gm) return "";
-    return `<div class="grid two">
-      <div class="stack">${gmApprovals()}${gmLogForParty()}${gmBonus()}${gmGoals()}</div>
-      <div class="stack">${gmQuests()}${gmHabits()}${gmRewards()}</div>
-    </div>
-    <div class="grid two" style="margin-top:1.5rem">
-      <div class="stack">${gmPlayers()}</div>
-      <div class="stack">${gmSettings()}${gmParties()}</div>
-    </div>
-    <div style="margin-top:1.5rem">${gmLog()}</div>`;
+    const cur = GM_SECTIONS.some(([k]) => k === state.gmSection) ? state.gmSection : "today";
+    const pending = (state.payload.pending || []).length;
+    const tabs = `<div class="workshop-tabs gm-tabs" role="tablist">${GM_SECTIONS.map(([k, label]) =>
+      `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? "primary" : ""}" data-act="gm-section" data-tab="${k}">${label}${k === "today" && pending ? `<span class="badge">${pending}</span>` : ""}</button>`).join("")}</div>`;
+    const body = {
+      today: () => `<div class="grid two"><div class="stack">${gmApprovals()}${gmGoals()}</div><div class="stack">${gmLogForParty()}${gmBonus()}</div></div>`,
+      quests: gmQuests,
+      habits: gmHabits,
+      rewards: gmRewards,
+      heroes: () => `<div class="grid two"><div class="stack">${gmPlayers()}</div><div class="stack">${gmParties()}</div></div>`,
+      settings: gmSettings,
+      history: gmLog,
+    }[cur]();
+    return `${tabs}${body}`;
   }
 
   function gmApprovals() {
@@ -1647,6 +1657,7 @@
     "draw-undo": (el) => stepHistory(el.dataset.ed, true),
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
+    "gm-section": (el) => { state.gmSection = el.dataset.tab; localStorage.setItem("habit_hero_gm_section", el.dataset.tab); render(); window.scrollTo({ top: 0 }); },
     "model-paint": (el) => setPaint("model", el.dataset.paint),
     "model-clear": () => { remember("model"); state.model[state.model.layer] = new Map(); refreshModel(); },
     "look-delete": (el) => confirm("Delete this look?") && act(() => api("POST", "/looks/delete", { id: +el.dataset.id }), "Deleted."),

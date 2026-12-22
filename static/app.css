@@ -45,6 +45,7 @@
   --border: 3px solid var(--ink);
   --shadow: 8px 8px 0 0 var(--ink);
   --shadow-sm: 4px 4px 0 0 var(--ink);
+  --sh: var(--ink);            /* shadow color: solid outside windows */
 }
 
 * { box-sizing: border-box; }
@@ -122,17 +123,17 @@ button {
   font-weight: 700;
   font-size: .9rem;
   background: var(--panel);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 4px 4px 0 0 var(--sh);
   transition: transform 80ms ease, box-shadow 80ms ease;
 }
-button:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
-button:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
-button:disabled { opacity: .5; cursor: not-allowed; box-shadow: 2px 2px 0 var(--ink); }
+button:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--sh); }
+button:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--sh); }
+button:disabled { opacity: .5; cursor: not-allowed; box-shadow: 2px 2px 0 var(--sh); }
 button.primary { background: var(--c5); }
 button.gold { background: var(--c4); }
 button.danger { background: var(--c3); }
 button.ghost { background: transparent; box-shadow: none; border-style: dashed; }
-button.small { padding: .2rem .5rem; font-size: .8rem; box-shadow: 3px 3px 0 var(--ink); }
+button.small { padding: .2rem .5rem; font-size: .8rem; box-shadow: 3px 3px 0 var(--sh); }
 button.link { border: 0; box-shadow: none; background: none; text-decoration: underline; padding: 0; font-family: var(--body); font-weight: 400; }
 
 .swatches { display: flex; flex-wrap: wrap; gap: .4rem; }
@@ -142,7 +143,7 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
   width: 2rem;
   height: 2rem;
   border: var(--border);
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: 2px 2px 0 var(--sh);
   cursor: pointer;
 }
 .swatch input:checked + span { outline: 3px solid var(--ink); outline-offset: 3px; }
@@ -170,7 +171,7 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
   width: 2.4rem;
   height: 2.4rem;
   flex: none;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 4px 4px 0 0 var(--sh);
   display: block;
   line-height: 0;
 }
@@ -188,7 +189,7 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
   gap: .35rem;
   border: var(--border);
   background: var(--panel);
-  box-shadow: 3px 3px 0 var(--ink);
+  box-shadow: 3px 3px 0 var(--sh);
   padding: .15rem .6rem;
   font-family: var(--display);
   font-size: .85rem;
@@ -224,9 +225,9 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
 .tab-bar button[aria-selected="true"] {
   background: var(--tab-color, var(--c5));
   transform: translate(3px, 3px);
-  box-shadow: 1px 1px 0 var(--ink);
+  box-shadow: 1px 1px 0 var(--sh);
 }
-.tab-bar .badge {
+.tab-bar .badge, .gm-tabs .badge {
   display: inline-block;
   min-width: 1.3rem;
   margin-left: .3rem;
@@ -249,6 +250,9 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
   box-shadow: var(--shadow);
   min-width: 0;
 }
+/* Items inside a window get a lighter, see-through shadow, like the website:
+   the window keeps its solid shadow, the buttons and cards in it don't compete. */
+.panel > * { --sh: rgb(35 33 54 / .35); }
 .panel-title {
   display: flex;
   align-items: center;
@@ -327,7 +331,7 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
 .week button {
   padding: .15rem 0;
   font-size: .72rem;
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: 2px 2px 0 var(--sh);
   display: grid;
   line-height: 1.15;
 }
@@ -383,7 +387,7 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   line-height: 1;
   background: var(--panel);
   border: var(--border);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 4px 4px 0 0 var(--sh);
   padding: .2rem 1rem;
 }
 .portrait .avatar { width: 80%; height: 94%; display: grid; place-items: end center; justify-self: start; margin-left: 2%; }
@@ -404,7 +408,7 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   background: var(--panel);
   text-align: center;
   padding: .4rem .2rem .5rem;
-  box-shadow: 3px 3px 0 var(--ink);
+  box-shadow: 3px 3px 0 var(--sh);
 }
 .stat-box .abbr { font-family: var(--display); font-weight: 700; color: var(--subheading); }
 .stat-box .what { font-size: .7rem; color: var(--muted); min-height: 2em; line-height: 1.2; }
@@ -428,7 +432,7 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
 .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: .75rem; }
 .item-tile {
   border: var(--border);
-  box-shadow: 3px 3px 0 var(--ink);
+  box-shadow: 3px 3px 0 var(--sh);
   background: var(--r-common);
   padding: .4rem;
   text-align: center;
@@ -495,7 +499,7 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   right: .75rem;
   background: var(--panel);
   border: var(--border);
-  box-shadow: 3px 3px 0 var(--ink);
+  box-shadow: 3px 3px 0 var(--sh);
   padding: .1rem .5rem;
   font-family: var(--display);
   font-weight: 700;
@@ -544,7 +548,7 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   aspect-ratio: 1;
   border: var(--border);
   background: var(--reveal-bg, var(--c4));
-  box-shadow: var(--shadow-sm);
+  box-shadow: 4px 4px 0 0 var(--sh);
   display: grid;
   place-items: center;
   font-family: var(--display);
@@ -574,7 +578,7 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   max-width: calc(100% - 2rem);
   background: var(--panel);
   border: var(--border);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 4px 4px 0 0 var(--sh);
   padding: .5rem .9rem;
   font-family: var(--display);
   font-size: .88rem;
@@ -724,7 +728,7 @@ tr.put-away td:last-child { opacity: 1; }
 .room-scene {
   position: relative;
   border: var(--border);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 4px 4px 0 0 var(--sh);
   overflow: hidden;
   background: var(--paper);
 }
@@ -791,3 +795,6 @@ tr.put-away td:last-child { opacity: 1; }
 /* Habit form: show only the goal fields for the chosen way of counting. */
 [data-form="habit"][data-count="tick"] .only-amount,
 [data-form="habit"][data-count="amount"] .only-tick { display: none; }
+
+/* Game master sections: wrap the buttons on narrow screens. */
+.gm-tabs { flex-wrap: wrap; }
