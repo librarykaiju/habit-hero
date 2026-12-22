@@ -629,6 +629,16 @@ def get_setting(conn: sqlite3.Connection, key: str, default: str) -> str:
     return row["value"] if row else default
 
 
+def screen_key(conn: sqlite3.Connection) -> str:
+    """The read-only key a wall screen (the kitchen TV) uses to show the Party page without logging in."""
+    key = get_setting(conn, "screen_key", "")
+    if not key:
+        key = secrets.token_urlsafe(18)
+        conn.execute("INSERT INTO settings (key, value, updated) VALUES ('screen_key', ?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated=excluded.updated", (key, now_iso()))
+    return key
+
+
 def get_int_setting(conn: sqlite3.Connection, key: str, default: int) -> int:
     try:
         return int(get_setting(conn, key, str(default)))
@@ -1042,7 +1052,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
             if owner and owner["party_id"] in visible:
                 pending.append(row_to_dict(a))
 
-    settings = {r["key"]: r["value"] for r in conn.execute("SELECT * FROM settings")}
+    settings = {r["key"]: r["value"] for r in conn.execute("SELECT * FROM settings") if r["key"] != "screen_key"}
 
     fresh = conn.execute("SELECT * FROM players WHERE id=?", (player["id"],)).fetchone()
     me = public_player(conn, fresh or player)
@@ -1076,6 +1086,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
         "catalog": loot.CATALOG,
         "pet_lines": {k: {"stat": v[0], "name": v[1], "color": v[2]} for k, v in petrules.LINES.items()},
         "settings": settings,
+        "screen_key": screen_key(conn) if player["is_gm"] else None,
         "furniture": room_data["furniture"],
         "player_furniture": room_data["player_furniture"],
         "rooms": room_data["rooms"],
@@ -3358,6 +3369,18 @@ class Handler(SimpleHTTPRequestHandler):
                 self._ok({"needs_setup": count == 0})
                 return
             if path == "/api/payload":
+                screen = self.headers.get("X-Screen-Key", "")
+                with _db_lock, _conn() as conn:
+                    key = get_setting(conn, "screen_key", "")
+                    if screen and key and hmac.compare_digest(screen, key) and not auth_for_request(self):
+                        # a wall screen: the first GM's view, read only (only this GET honors the key)
+                        gm = conn.execute("SELECT * FROM players WHERE is_gm=1 ORDER BY id LIMIT 1").fetchone()
+                        if gm is None:
+                            raise AuthRequired("Authentication required")
+                        out = rpg_payload(conn, gm)
+                        out["screen_key"] = None
+                        self._ok(out)
+                        return
                 p = self._require_player()
                 with _db_lock, _conn() as conn:
                     self._ok(rpg_payload(conn, p))

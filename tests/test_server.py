@@ -289,6 +289,24 @@ class TestServer(unittest.TestCase):
         status, r = self.request("POST", "/api/quote/delete", {"id": q["id"]}, token=self.gm_token)
         self.assertEqual(status, 200, r)
 
+    def test_wall_screen_key_reads_party_only(self):
+        self.make_family()
+        status, payload = self.request("GET", "/api/payload", token=self.gm_token)
+        key = payload["screen_key"]
+        self.assertTrue(key)
+        self.assertNotIn("screen_key", payload["settings"])
+        def call(method, path, k, body=None):
+            req = urllib.request.Request(self.url(path), data=json.dumps(body).encode() if body else None, method=method)
+            req.add_header("X-Screen-Key", k); req.add_header("Content-Type", "application/json")
+            try:
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    return r.status
+            except HTTPError as e:
+                return e.code
+        self.assertEqual(call("GET", "/api/payload", key), 200)
+        self.assertEqual(call("GET", "/api/payload", "wrong"), 401)
+        self.assertEqual(call("POST", "/api/quote", key, {"text": "x"}), 401)
+
     def test_static_index(self):
         status, body = self.request("GET", "/", expect_json=False)
         self.assertEqual(status, 200)

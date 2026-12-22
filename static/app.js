@@ -109,9 +109,13 @@
 
   // ------------------------------------------------------------------ api
 
+  // A wall screen (the kitchen TV) opens party.html?kiosk&screen=<key> and needs no login.
+  const SCREEN_KEY = new URLSearchParams(location.search).get("screen") || "";
+
   async function api(method, path, body) {
     const opts = { method, headers: { "Content-Type": "application/json" } };
     if (state.token) opts.headers.Authorization = "Bearer " + state.token;
+    else if (SCREEN_KEY) opts.headers["X-Screen-Key"] = SCREEN_KEY;
     if (body !== undefined) opts.body = JSON.stringify(body);
     let res;
     try {
@@ -1542,6 +1546,9 @@
         ${hasDrawings ? `<div class="form-row"><label>Pets</label><label><input type="checkbox" name="pet_drawings" ${drawings ? "checked" : ""}> let kids' drawings become pets</label></div>` : ""}
         <div class="actions"><button class="primary" type="submit">Save settings</button></div>
       </form>
+      <div class="section-head" style="margin-top:1rem"><h4>Wall screen</h4></div>
+      <p class="muted small-text">A TV or tablet can show the Party page without anyone logging in, using this link. It can only look, not change anything. Keep it inside the family.</p>
+      ${state.payload.screen_key ? `<input readonly onclick="this.select()" style="width:100%" value="${esc(location.origin + "/party.html?kiosk&screen=" + state.payload.screen_key)}">` : ""}
       <div class="section-head" style="margin-top:1rem"><h4>Bookshelf</h4></div>
       <p class="muted small-text">The Party page shows a quote or short passage from a fantasy book. Add your family's favorites here; they mix in with the built-in classics.</p>
       ${(state.payload.quotes || []).length ? `<div class="list" style="margin-bottom:.6rem">${state.payload.quotes.map((q) => `<div class="card"><div class="quote-text">${esc(q.text)}</div>
@@ -2058,8 +2065,8 @@
         </div>
         <div class="party-layout">
           <div class="party-main">
-            <section class="panel party-spot" id="party-spot"></section>
             <div class="party-grid">${cards}</div>
+            <section class="panel party-spot" id="party-spot"></section>
           </div>
           <div class="party-side">
             ${panel("From the bookshelf", PILLS[7], "", `<div id="party-quote"></div>`)}
@@ -2104,7 +2111,7 @@
       return showLogin(true);
     }
     if (state.view === "party") {
-      if (!state.token) return showLogin(false, "Log in once on this screen to show the party.");
+      if (!state.token && !SCREEN_KEY) return showLogin(false, "Log in once on this screen to show the party.");
       return startParty();
     }
     if (!state.token) return showLogin(false);

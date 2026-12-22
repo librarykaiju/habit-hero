@@ -942,3 +942,4 @@ tr.put-away td:last-child { opacity: 1; }
   body.kiosk .party-spot .room-svg { height: 560px !important; width: auto !important; max-width: 100%; }
   body.kiosk .party-card .party-avatar { width: 3.6rem; height: 4.4rem; }
   body.kiosk .party-card .panel-body { gap: .45rem; }
+body.kiosk .party-foot { display: none; }
