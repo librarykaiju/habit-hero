@@ -4,6 +4,8 @@ These rules settle how a hero room looks. Read them before touching `rooms.py`,
 `static/rooms.js` or any furniture art. If a request seems to break one of them,
 say so and ask Brandon before building it.
 
+Before showing any new art, run through `docs/ART-POLISH.md`.
+
 Reference feel: classic cozy rooms like Stardew Valley or the Pokémon games.
 One room, seen from the front and a little above, with everything drawn the same way.
 
