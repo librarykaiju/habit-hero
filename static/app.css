@@ -1146,7 +1146,7 @@ body.kiosk .party-spot .room-svg { height: 560px !important; width: auto !import
 .game-view .game-key { display: inline-block; border: 2px solid var(--ink); background: var(--paper); padding: 0 .3rem; font-family: var(--display); font-size: .72rem; }
 .game-view .game-phone-top, .game-view .game-phone-controls { display: none; }
 .game-view .dpad { display: grid; grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(3, 48px); gap: 4px; flex: 0 0 auto; }
-.game-view .dpad button { min-height: 48px; min-width: 48px; padding: 0; font-size: 1.15rem; display: grid; place-items: center; }
+.game-view .dpad button { min-height: 48px; min-width: 48px; padding: 0; font-size: 1.15rem; display: grid; place-items: center; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .game-view .dpad span { display: block; }
 .game-view .dpad-mid { display: grid !important; place-items: center; color: var(--muted); font-family: var(--display); font-size: .62rem; text-align: center; line-height: 1.15; }
 @media (min-width: 960px) {

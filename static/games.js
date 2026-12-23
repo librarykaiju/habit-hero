@@ -83,8 +83,8 @@
   const PORTRAIT_MQ = "(max-width: 599px)";
   const SCALE = 2;             // CSS px per art pixel (2x everywhere, phone included)
   const TILE = 16;             // art px per tile
-  const BASE_STEP = 250;       // ms per step at the start of a round
-  const MIN_STEP = 120;        // fastest step
+  const BASE_STEP = 200;       // ms per step at the start of a round
+  const MIN_STEP = 100;        // fastest step
   const STEP_GAIN = 15;        // ms shaved off every 5 treats
   const POTS = { landscape: 3, portrait: 2 };
   const DIR_VEC = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
@@ -156,7 +156,18 @@
   function loadPetImage(pet) {
     return new Promise((resolve) => {
       const img = new Image();
-      img.onload = () => resolve(img);
+      img.onload = () => {
+        // Bake the pet into a small canvas once: drawing an SVG image every step is slow on iPhones.
+        try {
+          const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+          const c = document.createElement("canvas");
+          c.width = 16 * SCALE * dpr; c.height = 18 * SCALE * dpr;
+          const x = c.getContext("2d");
+          x.imageSmoothingEnabled = false;
+          x.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c);
+        } catch (e) { resolve(img); }
+      };
       img.onerror = () => resolve(null);
       if (pet.drawing) img.src = pet.drawing;
       else img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(HH.creatureSvg(pet, { mood: "happy" }));
@@ -578,9 +589,14 @@
         else startRound(G);
       }
     });
+    // Arrow buttons turn the moment they're pressed (a click only fires after the finger lifts).
+    on(G.root, "pointerdown", (e) => {
+      const dirBtn = e.target.closest("[data-snack-dir]");
+      if (dirBtn && G.root.contains(dirBtn)) { e.preventDefault(); turn(G, dirBtn.dataset.snackDir); }
+    });
     on(G.root, "click", (e) => {
       const dirBtn = e.target.closest("[data-snack-dir]");
-      if (dirBtn && G.root.contains(dirBtn)) { e.preventDefault(); turn(G, dirBtn.dataset.snackDir); return; }
+      if (dirBtn && G.root.contains(dirBtn)) { e.preventDefault(); if (e.detail === 0) turn(G, dirBtn.dataset.snackDir); return; }
       const actBtn = e.target.closest("[data-snack-act]");
       if (!actBtn || !G.root.contains(actBtn) || actBtn.disabled) return;
       e.preventDefault();
@@ -594,15 +610,18 @@
       const t = e.changedTouches[0];
       sx = t.clientX; sy = t.clientY; tracking = true;
     }, { passive: true });
-    on(G.canvas, "touchmove", (e) => { if (tracking) e.preventDefault(); }, { passive: false });
-    on(G.canvas, "touchend", (e) => {
+    // Turn as soon as the finger has moved far enough (no waiting for it to lift);
+    // keep tracking from there so one long swipe can turn again.
+    on(G.canvas, "touchmove", (e) => {
       if (!tracking) return;
-      tracking = false;
+      e.preventDefault();
       const t = e.changedTouches[0];
       const dx = t.clientX - sx, dy = t.clientY - sy;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 14) return;
       turn(G, Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
-    });
+      sx = t.clientX; sy = t.clientY;
+    }, { passive: false });
+    on(G.canvas, "touchend", () => { tracking = false; });
     on(G.canvas, "touchcancel", () => { tracking = false; });
     on(document, "visibilitychange", () => {
       if (document.hidden && G.state === "running") {
