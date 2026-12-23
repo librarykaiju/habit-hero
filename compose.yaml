@@ -7,6 +7,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./heroes.py:/app/heroes.py:ro
+      - ./boss.py:/app/boss.py:ro
       - ./import_dashboard.py:/app/import_dashboard.py:ro
       - ./dashboard_compat.py:/app/dashboard_compat.py:ro
       - ./loot.py:/app/loot.py:ro
