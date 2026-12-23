@@ -170,10 +170,12 @@
   // Run an action, refresh, then show any level-up / loot moments.
   async function act(fn, okMsg) {
     try {
+      const prevBoss = state.payload && state.payload.boss ? { ...state.payload.boss } : null;
       const res = await fn();
       await loadPayload();
       render();
       if (okMsg) flash(typeof okMsg === "function" ? okMsg(res) : okMsg);
+      showBossResult(prevBoss);
       queueEvents(res);
       checkLevelUp();
       return res;
@@ -521,7 +523,8 @@
               <div><div class="n">${habitDays}</div><div class="l">habit days</div></div>
               <div><div class="n">${week.fit_minutes || 0}</div><div class="l">active minutes</div></div>
               <div><div class="n">${me.gold || 0}</div><div class="l">gold</div></div>
-            </div>`)}
+            </div>
+            ${bossSheetBar()}`)}
         </div>
       </div>
       ${renderSheetTabs()}
@@ -570,7 +573,7 @@
     const me = state.me;
     return `
       ${panel("Edit hero", PILLS[7], `~/settings/${slug(me.name)}.cfg`, heroEditor(me, false))}
-      ${me.is_gm ? `<p class="muted small-text" style="margin-top:1rem">Game rules (backlog days, kid approval, pet drawings) are under Game master, then Settings.</p>` : ""}`;
+      ${me.is_gm ? `<p class="muted small-text" style="margin-top:1rem">Game rules (backlog days, kid approval, pet drawings, party boss) are under Game master, then Settings.</p>` : ""}`;
   }
 
   function renderMyLog() {
@@ -1539,13 +1542,26 @@
     const kidApproval = !["0", "false", "off", ""].includes(String(setting("kid_approval", "1")));
     const drawings = ["1", "true", "on"].includes(String(setting("pet_drawings", "0")));
     const hasDrawings = "pet_drawings" in ((state.payload && state.payload.settings) || {});
+    const bossOn = !["0", "false", "off", ""].includes(String(setting("boss_on", "1")));
+    const bossHp = parseInt(setting("boss_hp_per_hero", "40"), 10) || 40;
+    const boss = state.payload.boss;
+    const bossStatus = !bossOn ? ""
+      : boss ? (boss.defeated_on
+        ? `<p class="muted small-text" style="margin-top:.5rem">This week's boss (${esc(boss.name)}) was defeated. A new boss arrives Monday.</p>`
+        : `<div class="actions" style="margin-top:.5rem"><button class="small" data-act="boss-skip">Skip this week's boss</button><span class="muted small-text">This week: ${esc(boss.name)} — ${boss.left} / ${boss.hp} HP left</span></div>`)
+      : `<p class="muted small-text" style="margin-top:.5rem">This week's boss is skipped. A new boss arrives Monday.</p>`;
     return panel("Settings", PILLS[7], "~/gm/settings.cfg", `
       <form class="form" data-form="settings">
         <div class="form-row"><label>Backlog</label><input type="number" name="backlog_days" min="0" max="60" value="${backlogDays()}"><span class="muted small-text">days back a hero can log</span></div>
         <div class="form-row"><label>Approvals</label><label><input type="checkbox" name="kid_approval" ${kidApproval ? "checked" : ""}> kids' entries wait for a game master</label></div>
         ${hasDrawings ? `<div class="form-row"><label>Pets</label><label><input type="checkbox" name="pet_drawings" ${drawings ? "checked" : ""}> let kids' drawings become pets</label></div>` : ""}
+        <div class="section-head" style="margin-top:.4rem"><h4>Party boss</h4></div>
+        <div class="form-row"><label>Boss</label><label><input type="checkbox" name="boss_on" ${bossOn ? "checked" : ""}> a weekly boss for the whole party to fight together</label></div>
+        <div class="form-row"><label>HP per hero</label><input type="number" name="boss_hp_per_hero" min="1" max="999" value="${bossHp}"><span class="muted small-text">boss HP = this × heroes in the party</span></div>
+        <p class="muted small-text">Every action that earns XP deals damage (XP ÷ 5). Beating the boss pays every helper +10 gold and a treat. If it is still standing on Sunday it slips away and nothing is lost.</p>
         <div class="actions"><button class="primary" type="submit">Save settings</button></div>
       </form>
+      ${bossStatus}
       <div class="section-head" style="margin-top:1rem"><h4>Wall screen</h4></div>
       <p class="muted small-text">A TV or tablet can show the Party page without anyone logging in, using this link. It can only look, not change anything. Keep it inside the family.</p>
       ${state.payload.screen_key ? `<input readonly onclick="this.select()" style="width:100%" value="${esc(location.origin + "/party.html?kiosk&screen=" + state.payload.screen_key)}">` : ""}
@@ -1579,7 +1595,7 @@
       <thead><tr><th>Day</th><th>Hero</th><th>What</th><th>XP</th><th>Gold</th><th>By</th><th></th></tr></thead><tbody>
       ${rows.map((l) => `<tr class="${l.undone ? "undone" : ""}"><td>${esc(fmtDay(l.log_date))}</td><td>${esc(nameOf(l.player_id))}</td><td>${esc(l.note || l.kind)}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}</td>
         <td class="num">${l.xp}</td><td class="num">${l.gold}</td><td>${esc(l.by || "")}</td>
-        <td>${!l.undone && !l.pending && l.kind !== "trophy" ? `<button class="small ghost" data-act="undo" data-id="${l.id}">Undo</button>` : ""}</td></tr>`).join("")}
+        <td>${!l.undone && !l.pending && l.kind !== "trophy" && !(l.kind === "bonus" && l.ref_id) ? `<button class="small ghost" data-act="undo" data-id="${l.id}">Undo</button>` : ""}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="empty">Nothing logged yet.</p>`);
   }
 
@@ -1747,6 +1763,8 @@
     "player-delete": (el) => confirm(`Remove ${nameOf(+el.dataset.id)} and all their history? This cannot be undone.`) && act(() => api("POST", "/player/delete", { id: +el.dataset.id }), "Player removed."),
     "starter-pack": () => confirm("Add the starter pack? Anything with the same name as something you already have is skipped.") &&
       act(() => api("POST", "/starter-pack", {}), (r) => `Starter pack: ${plural((r && r.added_total) || 0, "item")} added${r && r.skipped_total ? `, ${r.skipped_total} already there` : ""}.`),
+    "boss-skip": () => confirm("Skip this week's boss? A new boss arrives Monday. Nobody loses anything.") &&
+      act(() => api("POST", "/boss/skip", {}), "This week's boss skipped."),
   };
 
   const forms = {
@@ -1817,7 +1835,10 @@
       if (d.pin) body.pin = d.pin;
       return act(() => api("POST", "/players", body).then((r) => { state.edit.player = null; return r; }), d.id ? "Player saved." : "Player added.");
     },
-    settings: (f, d) => act(() => api("POST", "/settings", { backlog_days: parseInt(d.backlog_days, 10) || 0, kid_approval: !!d.kid_approval, pet_drawings: !!d.pet_drawings }), "Settings saved."),
+    settings: (f, d) => act(() => api("POST", "/settings", {
+      backlog_days: parseInt(d.backlog_days, 10) || 0, kid_approval: !!d.kid_approval, pet_drawings: !!d.pet_drawings,
+      boss_on: !!d.boss_on, boss_hp_per_hero: parseInt(d.boss_hp_per_hero, 10) || 40,
+    }), "Settings saved."),
     party: (f, d) => act(() => api("POST", "/parties", { name: d.name }), "Party added."),
   };
 
@@ -1960,12 +1981,100 @@
     Promise.resolve(fn(f, formData(f))).finally(() => { if (btn && document.body.contains(btn)) btn.disabled = false; });
   });
 
+  // ------------------------------------------------------------------ weekly party boss UI
+
+  // Stage tint behind a boss sprite (same mix as the mockup).
+  function bossTint(b) { return HH.mix ? HH.mix(b.color || PILLS[2], "#fffcf6", 0.68) : PILLS[6]; }
+
+  // The Party page "Party boss" panel. hurt=true plays the white frame + shake for one hit.
+  function bossPanelHtml(payload, hurt) {
+    const b = payload.boss;
+    if (!b || !HH.bossSvg) return "";
+    const defeated = !!b.defeated_on;
+    const left = defeated ? 0 : b.left;
+    const pct = b.hp ? Math.max(0, Math.min(100, Math.round(left / b.hp * 100))) : 0;
+    const byId = Object.fromEntries((payload.players || []).map((p) => [p.id, p]));
+    const hits = Object.keys(b.by_player || {}).map((id) => ({ p: byId[id], damage: b.by_player[id] || 0 })).filter((x) => x.p)
+      .sort((a, c) => c.damage - a.damage || a.p.id - c.p.id);
+    const maxD = Math.max(1, ...hits.map((x) => x.damage));
+    const hitters = hits.map(({ p, damage }) => `<span class="boss-hitter"><i style="background:${esc(heroColor(p))}"></i>${esc(p.name)} <span class="boss-mini"><span style="width:${Math.round(damage / maxD * 100)}%;background:${esc(heroColor(p))}"></span></span><b class="num">${damage}</b></span>`).join("");
+    const state = defeated ? "defeated" : hurt ? "hurt" : "normal";
+    const days = b.days_left === 0 ? "Last day!" : `${b.days_left} day${b.days_left === 1 ? "" : "s"} left`;
+    const foot = defeated
+      ? `<span class="boss-days">Every helper: +10 gold and a treat</span><span class="boss-quip">Next boss Monday</span>`
+      : `<span class="boss-days">${days}</span><span class="boss-quip">“${esc(b.line || b.intro || "")}”</span>`;
+    const classes = ["panel", "party-boss", defeated ? "defeated" : "", b.rage ? "raging" : ""].filter(Boolean).join(" ");
+    return `<section class="${classes}" id="party-boss">${titleBar("Party boss", PILLS[2], "")}
+      ${defeated ? `<div class="boss-banner">Defeated!</div>` : ""}
+      <div class="panel-body boss-body">
+        <div class="boss-stage${hurt ? " hurt" : ""}" id="party-boss-stage" style="--boss-bg:${bossTint(b)}">${HH.bossSvg(b.sprite, { state, label: b.name })}</div>
+        <div class="boss-info">
+          <div class="boss-headline"><span class="boss-name">${esc(b.name)}</span><span class="boss-hp-num"><b>${left}</b> / ${b.hp} HP</span></div>
+          <div class="bar boss-hp" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(b.name)} health"><div class="fill" style="width:${pct}%"></div></div>
+          <div class="boss-hitters">${hitters}</div>
+          <div class="boss-foot">${foot}</div>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  // Slim boss bar under "This week" on the character sheet.
+  function bossSheetBar() {
+    const b = state.payload && state.payload.boss;
+    if (!b || !HH.bossSvg) return "";
+    const defeated = !!b.defeated_on;
+    const left = defeated ? 0 : b.left;
+    const pct = b.hp ? Math.max(0, Math.min(100, Math.round(left / b.hp * 100))) : 0;
+    const dealt = (b.by_player || {})[String(state.me.id)] || 0;
+    return `<div class="sheet-boss${defeated ? " defeated" : ""}${b.rage ? " raging" : ""}">
+      <div class="sheet-boss-sprite" style="--boss-bg:${bossTint(b)}">${HH.bossSvg(b.sprite, { state: defeated ? "defeated" : "normal", label: b.name })}</div>
+      <div class="sheet-boss-info">
+        <div class="boss-headline"><span class="boss-name">${esc(b.name)}</span>${defeated ? `<span class="pill tag boss-tag">Defeated!</span>` : ""}<span class="boss-hp-num"><b>${left}</b> / ${b.hp} HP</span></div>
+        <div class="bar boss-hp" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(b.name)} health"><div class="fill" style="width:${pct}%"></div></div>
+        <div class="sheet-boss-foot"><span>You've dealt <b>${dealt}</b> damage</span><span class="boss-quip">${esc(defeated ? b.defeat_line : (b.line || b.intro || ""))}</span></div>
+      </div>
+    </div>`;
+  }
+
+  let bossFlashTimer = null;
+  function bossFlash(msg) {
+    let el = document.getElementById("flash-boss");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "flash-boss";
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.className = "ok";
+    clearTimeout(bossFlashTimer);
+    bossFlashTimer = setTimeout(() => el.classList.add("hidden"), 3000);
+  }
+
+  // After an action: boss hits raise a toast, and the winning blow opens the level-up style moment.
+  function showBossResult(prevBoss) {
+    const next = state.payload && state.payload.boss;
+    if (!prevBoss || !next || prevBoss.name !== next.name) return;
+    const delta = Math.max(0, (next.damage || 0) - (prevBoss.damage || 0));
+    if (delta > 0) bossFlash(`Hit the ${next.name} for ${delta}!`);
+    if (!prevBoss.defeated_on && next.defeated_on) {
+      showMoment({
+        title: "Boss defeated!", color: PILLS[2],
+        art: HH.bossSvg ? HH.bossSvg(next.sprite, { state: "defeated", label: next.name }) : "",
+        headline: `${next.name} is defeated!`,
+        sub: `${next.defeat_line || ""} Every hero who helped earned +10 gold and a treat.`.trim(),
+        path: "~/boss/defeated.txt",
+      });
+    }
+  }
+
   // ------------------------------------------------------------------ kitchen party view
 
   // The Party page doubles as the kitchen screen: a room spotlight that cycles
   // through the heroes, a card per hero, the bounty board, today's feed and the
   // party's week. It refetches every minute and moves the spotlight every 15 s.
   let partySpot = 0;
+  let partyBossSeen = null, bossHurtTimer = null;
   function partyHeroInfo(payload, p) {
     const t = today();
     const week = p.week || {};
@@ -2029,16 +2138,27 @@
           </div></section>`;
       }).join("");
 
+      // Boss panel: play the hurt frame when damage went up since the last refresh.
+      const boss = payload.boss;
+      let bossHurt = false;
+      if (boss) {
+        bossHurt = !!(partyBossSeen && partyBossSeen.name === boss.name && !partyBossSeen.defeated && !boss.defeated_on
+          && (boss.damage || 0) > partyBossSeen.damage);
+        partyBossSeen = { name: boss.name, damage: boss.damage || 0, defeated: !!boss.defeated_on };
+      } else {
+        partyBossSeen = null;
+      }
+
       const bounties = (payload.quests || []).filter((q) => q.bounty && !q.hidden);
       const open = bounties.filter((q) => !q.claimed_by);
-      const shown = open.slice(0, 5);
+      const shown = open.slice(0, 3);
       const bountyBody = open.length ? `<ul class="party-bounties">
           ${shown.map((q) => `<li><b>${esc(q.title)}</b><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span><span class="num">+${q.gold} gold</span></li>`).join("")}
           ${open.length > shown.length ? `<li class="muted">and ${open.length - shown.length} more on the board</li>` : ""}
         </ul>` : `<p class="empty">No bounties up right now.</p>`;
 
       const feed = (payload.ledger || []).filter((l) => !l.undone && l.log_date >= addDays(t, -1) && byId[l.player_id] && ["quest", "habit", "goal", "reward", "bonus"].includes(l.kind))
-        .sort((a, b) => String(b.log_date).localeCompare(String(a.log_date)) || String(b.created).localeCompare(String(a.created))).slice(0, 6);
+        .sort((a, b) => String(b.log_date).localeCompare(String(a.log_date)) || String(b.created).localeCompare(String(a.created))).slice(0, 4);
       const feedBody = feed.length ? `<ul class="party-feed">${feed.map((l) => {
         const p = byId[l.player_id];
         const what = l.kind === "reward" ? `cashed in ${esc(l.note || "a reward")}` : esc(l.note || l.kind);
@@ -2069,6 +2189,7 @@
             <section class="panel party-spot" id="party-spot"></section>
           </div>
           <div class="party-side">
+            ${bossPanelHtml(payload, bossHurt)}
             ${panel("From the bookshelf", PILLS[7], "", `<div id="party-quote"></div>`)}
             ${panel("This week", PILLS[6], "", weekBody)}
             ${panel("Today in the party", PILLS[1], "", feedBody)}
@@ -2079,6 +2200,17 @@
       state.partyPlayers = players;
       renderPartySpotlight(payload, players);
       renderPartyQuote(payload);
+      if (bossHurt && boss) {
+        clearTimeout(bossHurtTimer);
+        bossHurtTimer = setTimeout(() => {
+          const stage = document.getElementById("party-boss-stage");
+          const cur = state.payload && state.payload.boss;
+          if (stage && stage.isConnected && cur && cur.name === boss.name) {
+            stage.classList.remove("hurt");
+            stage.innerHTML = HH.bossSvg(boss.sprite, { state: "normal", label: boss.name });
+          }
+        }, 450);
+      }
     } catch (err) {
       if (err.status === 401) return showLogin(false, "Log in once on this screen to show the party.");
       root.innerHTML = `<p class="error">Could not load the party: ${esc(err.message)}</p>`;
