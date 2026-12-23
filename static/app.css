@@ -946,7 +946,7 @@ tr.put-away td:last-child { opacity: 1; }
 .boss-hitter b { font-size: .76rem; }
 .boss-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .6rem; font-size: .78rem; }
 .boss-days { flex: 0 1 auto; min-width: 0; font-family: var(--display); font-weight: 700; }
-.boss-quip { flex: 1 1 6rem; min-width: 0; color: var(--muted); font-style: italic; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boss-quip { flex: 1 1 12rem; min-width: 0; color: var(--muted); font-style: italic; text-align: right; }
 .party-boss.defeated .boss-quip { font-style: normal; }
 .party-boss.raging .boss-quip, .sheet-boss.raging .boss-quip { color: var(--heading); font-weight: 700; font-style: normal; }
 .boss-stage.hurt svg { animation: boss-shake .45s linear 1; }
