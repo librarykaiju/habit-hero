@@ -1,13 +1,17 @@
 """Habit Hero starter pack.
 
-A ready-made game for a new family: 10 habits, 9 weekly quests, 12 bounties,
+A ready-made game for a new family: 21 habits, 14 weekly quests, 17 bounties,
 12 reward-shop treats, 10 pieces of armory stock and a set of pre-drawn
 Workshop designs (20 gear items, 11 hair styles, 8 beards and 2 races:
 Dwarf and Fairy).
 
 The habits and weekly quests are created as unassigned templates (template=1)
-so a game master can assign them to each kid; bounties are open to everyone.
-Three seasonal bounties start put away (hidden=1).
+so a game master can assign them to each kid, and players can ask for the
+habits under "Pick a new habit"; bounties are open to everyone.
+Four seasonal bounties start put away (hidden=1).
+
+STARTER_GOALS are ideas only: goals belong to one hero, so nothing is added to
+the game until a player proposes one or a game master gives one out.
 
 `add_starter_pack(conn, by_player)` is idempotent: anything already in the
 game with the same name (case-insensitive) is skipped.
@@ -20,17 +24,29 @@ import json
 # ---------------------------------------------------------------------------
 
 STARTER_HABITS = [
-    # title, stat, times a week, trophy item, count mode, unit, weekly target
-    ("Active minutes", "STR", 7, "gloves", "amount", "minutes", 150),
-    ("Brush teeth morning and night", "CON", 7, "circlet", "tick", None, None),
-    ("Eat a fruit or vegetable with every meal", "CON", 5, "circlet", "tick", None, None),
-    ("In bed on time", "CON", 5, "cape", "tick", None, None),
-    ("Make your bed", "DEX", 7, "broom", "tick", None, None),
-    ("Read for 20 minutes", "INT", 5, "tome", "tick", None, None),
-    ("Practice something (instrument, sport, skill)", "INT", 3, "tome", "tick", None, None),
-    ("Quiet time: draw, journal or rest without screens", "WIS", 3, "cape", "tick", None, None),
-    ("Do something kind without being asked", "CHA", 3, "boots", "tick", None, None),
-    ("Say thank you to someone", "CHA", 5, "boots", "tick", None, None),
+    # title, stat, times a week, trophy item, count mode, unit, weekly target, difficulty
+    # Difficulty only sets how long a player waits before picking another habit.
+    ("Active minutes", "STR", 7, "gloves", "amount", "minutes", 150, "hard"),
+    ("Brush teeth morning and night", "CON", 7, "circlet", "tick", None, None, "medium"),
+    ("Eat a fruit or vegetable with every meal", "CON", 5, "circlet", "tick", None, None, "medium"),
+    ("In bed on time", "CON", 5, "cape", "tick", None, None, "hard"),
+    ("Make your bed", "DEX", 7, "broom", "tick", None, None, "easy"),
+    ("Read for 20 minutes", "INT", 5, "tome", "tick", None, None, "hard"),
+    ("Practice something (instrument, sport, skill)", "INT", 3, "tome", "tick", None, None, "medium"),
+    ("Quiet time: draw, journal or rest without screens", "WIS", 3, "cape", "tick", None, None, "easy"),
+    ("Do something kind without being asked", "CHA", 3, "boots", "tick", None, None, "easy"),
+    ("Say thank you to someone", "CHA", 5, "boots", "tick", None, None, "easy"),
+    ("Stretch for 5 minutes", "STR", 5, "gloves", "tick", None, None, "easy"),
+    ("Eat a real breakfast", "CON", 5, "circlet", "tick", None, None, "medium"),
+    ("Wash hands before meals", "CON", 7, "circlet", "tick", None, None, "easy"),
+    ("Take a shower or bath", "CON", 5, "circlet", "tick", None, None, "medium"),
+    ("Try a bite of something new", "CON", 2, "circlet", "tick", None, None, "medium"),
+    ("Hang up your coat and put away your shoes", "DEX", 5, "broom", "tick", None, None, "easy"),
+    ("Practice math facts", "INT", 4, "tome", "tick", None, None, "medium"),
+    ("Name one good thing about today", "WIS", 5, "cape", "tick", None, None, "easy"),
+    ("No screens for the last hour before bed", "WIS", 5, "cape", "tick", None, None, "hard"),
+    ("Take five deep breaths when upset", "WIS", 3, "cape", "tick", None, None, "easy"),
+    ("Call or message a grandparent", "CHA", 1, "boots", "tick", None, None, "easy"),
 ]
 
 STARTER_QUESTS = [
@@ -44,6 +60,11 @@ STARTER_QUESTS = [
     ("Homework done before screens", "INT", "easy", 5),
     ("Pack your school bag the night before", "WIS", "easy", 5),
     ("Help a sibling or parent with their job", "CHA", "medium", 1),
+    ("Water the plants", "DEX", "easy", 2),
+    ("Change your bedsheets", "DEX", "medium", 1),
+    ("Clean out your backpack", "DEX", "easy", 1),
+    ("Pack your own lunch", "CON", "easy", 3),
+    ("Plan one family dinner", "INT", "medium", 1),
 ]
 
 STARTER_BOUNTIES = [
@@ -57,9 +78,28 @@ STARTER_BOUNTIES = [
     ("Help cook dinner start to finish", "INT", "medium", False),
     ("Sort the toys and donate three", "WIS", "medium", False),
     ("Write a thank-you card", "CHA", "easy", False),
+    ("Match all the lost socks", "DEX", "easy", False),
+    ("Wipe the light switches and door handles", "DEX", "easy", False),
+    ("Organize a junk drawer", "DEX", "medium", False),
+    ("Teach someone a skill", "CHA", "medium", False),
     ("Rake the leaves", "STR", "hard", True),
     ("Shovel the walk", "STR", "hard", True),
     ("Put up or take down holiday decorations", "DEX", "epic", True),
+    ("Weed a garden bed", "STR", "hard", True),
+]
+
+STARTER_GOALS = [
+    # title, stat, size
+    ("Learn to tie a tie", "INT", "small"),
+    ("Memorize your address and a parent's number", "INT", "small"),
+    ("Finish a chapter book", "INT", "big"),
+    ("Cook a meal on your own", "DEX", "big"),
+    ("Learn a song by heart", "INT", "big"),
+    ("Read 10 books", "INT", "huge"),
+    ("Run a mile without stopping", "STR", "huge"),
+    ("Save up for something you want", "WIS", "huge"),
+    ("Finish a book series", "INT", "legendary"),
+    ("Run a 5K", "STR", "legendary"),
 ]
 
 STARTER_REWARDS = [
@@ -1075,16 +1115,16 @@ def add_starter_pack(conn, by_player) -> dict:
         return row is not None
 
     # Habits (unassigned templates)
-    for title, stat, aim, trophy_item, count_mode, unit, target in STARTER_HABITS:
+    for title, stat, aim, trophy_item, count_mode, unit, target, diff in STARTER_HABITS:
         if exists("habits", "title", title):
             skipped["habits"] += 1
             continue
         conn.execute(
             """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled,
-                                   trophy_title, trophy_item, template, count_mode, unit, target,
+                                   trophy_title, trophy_item, template, count_mode, unit, target, diff,
                                    created, updated)
-               VALUES (?, ?, ?, NULL, '[]', 1, NULL, ?, 1, ?, ?, ?, ?, ?)""",
-            (title, stat, aim, trophy_item, count_mode, unit, target, n, n),
+               VALUES (?, ?, ?, NULL, '[]', 1, NULL, ?, 1, ?, ?, ?, ?, ?, ?)""",
+            (title, stat, aim, trophy_item, count_mode, unit, target, diff, n, n),
         )
         added["habits"] += 1
 

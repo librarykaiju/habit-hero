@@ -430,7 +430,7 @@
     const tabs = TABS.filter((t) => !t.gm || me.is_gm);
     if (state.tab !== "settings" && !tabs.find((t) => t.id === state.tab)) state.tab = "character";
     const lp = levelProgress(me.xp);
-    const pendingCount = (state.payload.pending || []).length;
+    const pendingCount = waitingCount();
     const unreadCount = state.payload.messages_unread || 0;
     const tab = tabs.find((t) => t.id === state.tab);
     root.innerHTML = `
@@ -816,7 +816,27 @@
       body = (todo.length ? `<div class="habit-rows">${todo.map(row).join("")}</div>` : `<p class="empty">Every habit met its aim this week. Nice!</p>`)
         + (met.length ? `<details class="habit-done"><summary>Done for this week (${met.length})</summary><div class="habit-rows">${met.map(row).join("")}</div></details>` : "");
     }
-    return panel("Your habits", PILLS[4], `~/heroes/${slug(state.me.name)}.habits`, body + `<p class="muted small-text" style="margin-top:.6rem">Tap a day to tick it. Missed days never cost anything.</p>`);
+    return panel("Your habits", PILLS[4], `~/heroes/${slug(state.me.name)}.habits`, body + `<p class="muted small-text" style="margin-top:.6rem">Tap a day to tick it. Missed days never cost anything.</p>`) + renderHabitPicker();
+  }
+
+  // Ready-made habits a hero can add. Harder ones mean a longer wait before the next pick.
+  function renderHabitPicker() {
+    const ideas = state.payload.habit_ideas || [];
+    const pick = state.payload.habit_pick || {};
+    const waits = pick.waits || {};
+    if (!ideas.length && !pick.waiting) return "";
+    const blocked = !!pick.waiting || !!pick.next_on;
+    const status = pick.waiting
+      ? `<div class="actions"><span>Waiting for your game master: <strong>${esc(pick.waiting.title)}</strong></span><button class="small" data-act="habit-pick-cancel">Never mind</button></div>`
+      : pick.next_on ? `<p>You can add another habit on <strong>${esc(fmtDay(pick.next_on))}</strong>. Until then, enjoy the ones you have.</p>`
+      : `<p>Add one new habit at a time, so each one has time to stick.</p>`;
+    const card = (h) => `<div class="card"><div class="card-head"><h5>${esc(h.title)}</h5><span class="pill tag">${esc(h.diff)}</span></div>
+      <div class="meta"><span>${h.count_mode === "amount" ? `${h.target} ${esc(h.unit || "")} a week` : h.week_aim >= 7 ? "every day" : `${plural(h.week_aim, "day")} a week`}</span></div>
+      ${blocked ? "" : `<div class="actions"><button class="small primary" data-act="habit-pick" data-id="${h.id}">${state.me.is_kid ? "Ask to add" : "Add"}</button></div>`}</div>`;
+    const groups = STATS.map((s) => [s, ideas.filter((h) => h.stat === s)]).filter(([, list]) => list.length);
+    return panel("Pick a new habit", PILLS[2], `~/heroes/${slug(state.me.name)}.ideas`, `${status}
+      <p class="muted small-text">After an easy habit you wait ${plural(waits.easy, "day")} to add another, after a medium one ${plural(waits.medium, "day")}, and after a hard one ${plural(waits.hard, "day")}. They all pay the same XP.</p>
+      ${ideas.length ? `<details class="habit-ideas"><summary>See the ideas (${ideas.length})</summary>${groups.map(([s, list]) => `<h4>${esc(STAT_NAMES[s])}</h4><div class="list">${list.map(card).join("")}</div>`).join("")}</details>` : ""}`);
   }
 
   function renderGoals() {
@@ -832,7 +852,13 @@
         <div class="meta"><span class="num">+${xp} XP, +${gold} gold</span>·<span>${esc(g.stat)}</span></div>
         <div class="actions">${action}</div></div>`;
     }).join("")}</div>` : `<p class="empty">No goals yet. Dream one up below.</p>`;
-    return panel("Your goals", PILLS[7], `~/heroes/${slug(state.me.name)}.goals`, `${list}
+    const have = new Set(goals.map((g) => g.title.toLowerCase()));
+    const ideas = (state.payload.goal_ideas || []).filter((g) => !have.has(g.title.toLowerCase()));
+    const ideaList = ideas.length ? `<details style="margin-top:.75rem"><summary>Goal ideas (${ideas.length})</summary><div class="list">${ideas.map((g) => `
+      <div class="card"><div class="card-head"><h5>${esc(g.title)}</h5><span class="pill tag">${esc(g.size)}</span></div>
+        <div class="meta"><span class="num">+${GOAL_SIZES[g.size][0]} XP, +${GOAL_SIZES[g.size][1]} gold</span>·<span>${esc(g.stat)}</span></div>
+        <div class="actions"><button class="small primary" data-act="goal-idea" data-title="${esc(g.title)}">${state.me.is_kid ? "Propose" : "Add"}</button></div></div>`).join("")}</div></details>` : "";
+    return panel("Your goals", PILLS[7], `~/heroes/${slug(state.me.name)}.goals`, `${list}${ideaList}
       <details style="margin-top:.75rem"><summary>${state.me.is_gm ? "Add a goal" : "Propose a goal"}</summary>
         <form class="form" data-form="goal-new" style="margin-top:.5rem">
           <div class="form-row"><label>Goal</label><input name="title" required placeholder="Read a whole chapter book"></div>
@@ -871,14 +897,15 @@
   // instead of one long two-column page.
   const GM_SECTIONS = [["today", "Today"], ["quests", "Quests"], ["habits", "Habits"], ["rewards", "Rewards"],
     ["heroes", "Heroes"], ["settings", "Settings"], ["history", "History"]];
+  const waitingCount = () => (state.payload.pending || []).length + (state.payload.habit_requests || []).length;
   function renderGM() {
     if (!state.me.is_gm) return "";
     const cur = GM_SECTIONS.some(([k]) => k === state.gmSection) ? state.gmSection : "today";
-    const pending = (state.payload.pending || []).length;
+    const pending = waitingCount();
     const tabs = `<div class="workshop-tabs gm-tabs" role="tablist">${GM_SECTIONS.map(([k, label]) =>
       `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? "primary" : ""}" data-act="gm-section" data-tab="${k}">${label}${k === "today" && pending ? `<span class="badge">${pending}</span>` : ""}</button>`).join("")}</div>`;
     const body = {
-      today: () => `<div class="grid two"><div class="stack">${gmApprovals()}${gmGoals()}</div><div class="stack">${gmLogForParty()}${gmBonus()}</div></div>`,
+      today: () => `<div class="grid two"><div class="stack">${gmHabitRequests()}${gmApprovals()}${gmGoals()}</div><div class="stack">${gmLogForParty()}${gmBonus()}</div></div>`,
       quests: gmQuests,
       habits: gmHabits,
       rewards: gmRewards,
@@ -898,6 +925,16 @@
       ${pending.length > 1 ? `<div class="actions"><button class="small primary" data-act="approve-all">Approve all ${pending.length}</button></div>` : ""}</div>`
       : `<p class="empty">Nothing waiting. Nice.</p>`;
     return panel("Approval queue", PILLS[0], "~/gm/pending.txt", body);
+  }
+
+  function gmHabitRequests() {
+    const asks = state.payload.habit_requests || [];
+    if (!asks.length) return "";
+    const waits = (state.payload.habit_pick || {}).waits || {};
+    return panel("New habit requests", PILLS[4], "~/gm/habit-requests.txt", `<div class="list">${asks.map((k) => `
+      <div class="card"><div class="card-head"><h5>${esc(k.title)}</h5><span class="pill tag">${esc(k.diff)}</span></div>
+        <div class="meta"><strong>${esc(nameOf(k.player_id))}</strong>·<span>${plural(waits[k.diff], "day")} until the next pick</span></div>
+        <div class="actions"><button class="small primary" data-act="habit-pick-ok" data-id="${k.id}">Yes</button><button class="small" data-act="habit-pick-no" data-id="${k.id}">Not yet</button></div></div>`).join("")}</div>`);
   }
 
   function gmLogForParty() {
@@ -931,7 +968,14 @@
       ${goals.map((g) => `<tr><td>${esc(nameOf(g.player_id))}</td><td>${esc(g.title)}</td><td>${esc(g.size)}</td><td><div class="actions">
         ${g.proposed ? `<button class="small primary" data-act="goal-ok" data-id="${g.id}">Yes</button><button class="small" data-act="goal-no" data-id="${g.id}">Not yet</button>` : g.status === "completed" ? `<span class="muted">done</span>` : ""}
         <button class="small danger" data-act="goal-delete" data-id="${g.id}">Delete</button></div></td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">No goals yet.</p>`;
-    return panel("Goals", PILLS[7], "~/gm/goals.txt", body);
+    const ideas = state.payload.goal_ideas || [];
+    return panel("Goals", PILLS[7], "~/gm/goals.txt", `${body}
+      <details style="margin-top:.75rem"><summary>Give a goal</summary>
+        <form class="form" data-form="goal-give" style="margin-top:.5rem">
+          <div class="form-row"><label>Goal</label><select name="title">${options(ideas.map((g) => [g.title, `${g.title} (${g.size})`]))}</select></div>
+          <fieldset><legend>For</legend>${playerChecks("players")}</fieldset>
+          <div class="actions"><button class="primary" type="submit">Give goal</button></div>
+        </form></details>`);
   }
 
   function assignedNames(item) {
@@ -979,13 +1023,14 @@
         <div class="form-row"><label>Stat</label><select name="stat">${options(STATS.map((s) => [s, `${s}: ${STAT_NAMES[s]}`]), editing.stat || "CON")}</select></div>
         <div class="form-row"><label>Counts</label><select name="count_mode">${options([["tick", "Days done (tick once a day)"], ["amount", "An amount (minutes, pages...)"]], countMode)}</select></div>
         <div class="form-row only-tick"><label>Weekly goal</label><input type="number" name="week_aim" min="1" max="7" value="${editing.week_aim || 5}"><span>days a week</span></div>
+        <div class="form-row"><label>Difficulty</label><select name="diff">${options(["easy", "medium", "hard"].map((k) => [k, k]), editing.diff || "easy")}</select><span class="muted small-text">sets the wait before a player's next pick, not the XP</span></div>
         <div class="form-row only-amount"><label>Measured in</label><select name="unit">${options(unitChoices.map((u) => [u, u]), unit)}</select></div>
         <div class="form-row only-amount"><label>Weekly goal</label><input type="number" name="target" min="1" value="${editing.target || 150}"><span class="habit-unit-label">${esc(unit)} a week</span></div>
         <div class="form-row"><label>Trophy</label><label><input type="checkbox" name="trophy_enabled" ${trophyOn ? "checked" : ""}> award a trophy item</label></div>
         <div class="form-row"><label>Trophy item</label><select name="trophy_item">${trophyOptions(editing.trophy_item || "")}</select></div>
         <p class="muted small-text" style="margin:-.25rem 0 .5rem">It starts as leather and upgrades to iron, golden, crystal and flame as the weeks add up. Upload your own in the Item library.</p>
         ${partySelect("party_id", editing.party_id, true)}
-        <div class="form-row"><label>Template</label><label><input type="checkbox" name="template" ${editing.template ? "checked" : ""}> keep unassigned until I assign it to a hero</label></div>
+        <div class="form-row"><label>Template</label><label><input type="checkbox" name="template" ${editing.template ? "checked" : ""}> keep unassigned, on the "Pick a new habit" list</label></div>
         <fieldset><legend>For (none ticked = everyone, unless it's a template)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
         <div class="actions"><button class="primary" type="submit">Save habit</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="habit" data-id="">Cancel</button>` : ""}</div>
       </form>
@@ -1672,6 +1717,9 @@
       <form class="form" data-form="settings">
         <div class="form-row"><label>Backlog</label><input type="number" name="backlog_days" min="0" max="60" value="${backlogDays()}"><span class="muted small-text">days back a hero can log</span></div>
         <div class="form-row"><label>Approvals</label><label><input type="checkbox" name="kid_approval" ${kidApproval ? "checked" : ""}> kids' entries wait for a game master</label></div>
+        <div class="section-head" style="margin-top:.4rem"><h4>Picking new habits</h4></div>
+        ${["easy", "medium", "hard"].map((k) => `<div class="form-row"><label for="wait-${k}">After ${k === "easy" ? "an" : "a"} ${k} one</label><input id="wait-${k}" type="number" name="habit_wait_${k}" min="0" max="90" required value="${esc(setting(`habit_wait_${k}`, { easy: "4", medium: "7", hard: "14" }[k]))}"><span class="muted small-text">days until the next pick</span></div>`).join("")}
+        <p class="muted small-text">Players can have as many habits as they like, but add them slowly. Habits you assign yourself don't count. Set 0 for no wait.</p>
         ${hasDrawings ? `<div class="form-row"><label>Pets</label><label><input type="checkbox" name="pet_drawings" ${drawings ? "checked" : ""}> let kids' drawings become pets</label></div>` : ""}
         <div class="section-head" style="margin-top:.4rem"><h4>Phone alerts</h4></div>
         <div class="form-row"><label for="quiet-start">Quiet from</label><input id="quiet-start" type="time" name="quiet_start" required value="${esc(setting("quiet_start", "21:00"))}"></div>
@@ -1848,6 +1896,14 @@
       return out;
     }, "All approved."),
     reject: (el) => act(() => api("POST", "/reject", { ledger_id: +el.dataset.id }), "Turned down."),
+    "habit-pick": (el) => act(() => api("POST", "/habit/pick", { habit_id: +el.dataset.id }), (r) => (r && r.pending ? "Asked your game master." : "Habit added.")),
+    "habit-pick-cancel": () => act(() => api("POST", "/habit/pick/cancel", {}), "Request taken back."),
+    "habit-pick-ok": (el) => act(() => api("POST", "/habit/pick/ok", { pick_id: +el.dataset.id }), "Habit added to their sheet."),
+    "habit-pick-no": (el) => act(() => api("POST", "/habit/pick/notyet", { pick_id: +el.dataset.id }), "Told them not yet."),
+    "goal-idea": (el) => {
+      const g = (state.payload.goal_ideas || []).find((x) => x.title === el.dataset.title);
+      return g && act(() => api("POST", "/goal", { ...g, player_id: state.me.id }), state.me.is_kid ? "Sent to your game master." : "Goal added.");
+    },
     "goal-ok": (el) => act(() => api("POST", "/goal/ok", { goal_id: +el.dataset.id }), "Goal approved."),
     "goal-no": (el) => act(() => api("POST", "/goal/notyet", { goal_id: +el.dataset.id }), "Goal set aside."),
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
@@ -1910,6 +1966,12 @@
     "quest-done": (f, d) => act(() => api("POST", "/quest/done", { quest_id: +f.dataset.id, player_id: state.me.id, date: d.date || today() }),
       (r) => (r && r.pending ? `Logged. ${earned(r)} once a game master approves.` : `Quest done! ${earned(r)}`)),
     "goal-new": (f, d) => act(() => api("POST", "/goal", { title: d.title, size: d.size, stat: d.stat, player_id: state.me.id }), state.me.is_gm ? "Goal added." : "Sent to your game master."),
+    "goal-give": (f, d) => {
+      const g = (state.payload.goal_ideas || []).find((x) => x.title === d.title);
+      const players = ids(d.players);
+      if (!g || !players.length) return flash("Pick at least one hero.", true);
+      return act(async () => { for (const id of players) await api("POST", "/goal", { ...g, player_id: id }); return {}; }, "Goal given.");
+    },
     "habit-amount": (f, d) => act(() => api("POST", "/habit/log", {
       habit_id: +f.dataset.id, player_id: state.me.id, amount: parseInt(d.amount, 10) || 0, date: d.date || today(), what: d.what || "",
     }), (r) => (r && r.pending ? "Logged. Waiting for a game master." : `Logged! ${earned(r)}${r && r.bonus ? " Weekly target bonus!" : ""}`)),
@@ -1965,7 +2027,7 @@
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
       trophy_item: d.trophy_item || "", trophy_title: "", party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
-      count_mode: d.count_mode || "tick", unit: d.unit || "", target: d.target === "" || d.target == null ? null : parseInt(d.target, 10),
+      diff: d.diff || "easy", count_mode: d.count_mode || "tick", unit: d.unit || "", target: d.target === "" || d.target == null ? null : parseInt(d.target, 10),
     }).then((r) => { state.edit.habit = null; return r; }), "Habit saved."),
     reward: (f, d) => act(() => api("POST", "/reward", { title: d.title, price: parseInt(d.price, 10) || 0, party_id: intOrNull(d.party_id) }), "Reward added."),
     armory: (f, d) => act(() => api("POST", "/armory", { item_key: d.item_key, price: d.price === "" ? null : parseInt(d.price, 10), party_id: intOrNull(d.party_id) }), "Stocked."),
@@ -1977,6 +2039,7 @@
     },
     settings: (f, d) => act(() => api("POST", "/settings", {
       backlog_days: parseInt(d.backlog_days, 10) || 0, kid_approval: !!d.kid_approval, pet_drawings: !!d.pet_drawings,
+      habit_wait_easy: +d.habit_wait_easy, habit_wait_medium: +d.habit_wait_medium, habit_wait_hard: +d.habit_wait_hard,
       boss_on: !!d.boss_on, boss_hp_per_hero: parseInt(d.boss_hp_per_hero, 10) || 40,
       game_gold: !!d.game_gold, quiet_start: d.quiet_start, quiet_end: d.quiet_end,
       game_plays_per_day: Number.isFinite(parseInt(d.game_plays_per_day, 10)) ? parseInt(d.game_plays_per_day, 10) : 5,

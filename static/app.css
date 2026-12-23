@@ -898,6 +898,8 @@ tr.put-away td:last-child { opacity: 1; }
 .habit-log input[type=number] { width: 4rem; }
 .habit-log select { width: auto; }
 .habit-row.met .habit-name { text-decoration: line-through; text-decoration-thickness: 2px; opacity: .7; }
+.sheet-wide > * + * { margin-top: 1.5rem; }
+.habit-ideas h4 { margin: 1.25rem 0 .5rem; }
 .habit-done { margin-top: .5rem; padding-top: .5rem; border-top: 2px solid var(--ink); }
 .habit-done summary { cursor: pointer; font-family: var(--display); font-weight: 700; font-size: .85rem; }
 @media (max-width: 560px) { .habit-row { grid-template-columns: 1fr; } .habit-amount { min-width: 0; } }

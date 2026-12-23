@@ -309,6 +309,11 @@ def queue_approval(conn: sqlite3.Connection, ledger_id: int, gm_ids):
     _queue(conn, gm_ids, "approvals", ledger_id)
 
 
+def queue_habit_pick(conn: sqlite3.Connection, pick_id: int, gm_ids):
+    """A habit request shares the approvals alert; a negative ref_id marks it as one."""
+    _queue(conn, gm_ids, "approvals", -pick_id)
+
+
 def queue_test(conn: sqlite3.Connection, by_player) -> dict:
     if not conn.execute("SELECT 1 FROM push_subscriptions WHERE player_id=?", (by_player["id"],)).fetchone():
         raise ValueError("Turn on alerts on this device first.")
@@ -350,6 +355,8 @@ def _approval_alert(conn, player_id: int, rows) -> dict | None:
     found = []
     for r in rows:
         entry = conn.execute(
+            """SELECT p.name FROM habit_picks k JOIN players p ON p.id=k.player_id
+               WHERE k.id=? AND k.status='pending'""", (-r["ref_id"],)).fetchone() if r["ref_id"] < 0 else conn.execute(
             """SELECT p.name FROM ledger l JOIN players p ON p.id=l.player_id
                WHERE l.id=? AND l.pending=1 AND l.undone=0""", (r["ref_id"],)).fetchone()
         if entry:
