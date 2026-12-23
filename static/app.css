@@ -353,7 +353,11 @@ tr.undone td { text-decoration: line-through; color: var(--muted); }
 td .actions { flex-wrap: nowrap; }
 
 /* forms */
-.form { display: grid; gap: .6rem; }
+/* minmax(0, 1fr): a long option in a select (iPhone sizes selects to their
+   longest option) must not stretch the form past the panel on a phone. */
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+.form > *, fieldset, .grid > * { min-width: 0; }
+.form-row select, .form-row input { max-width: 100%; }
 .form-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .form-row > label:first-child, .field-label {
   min-width: 6.5rem;
