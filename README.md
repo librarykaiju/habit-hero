@@ -5,7 +5,7 @@ for quests, habits, goals and workouts, level up six stats, find pixel-art
 gear, earn habit trophies and raise a pet. A parent runs the game as the game
 master.
 
-It runs on one Python file with no dependencies beyond the standard library,
+It runs on Python's standard library (phone alerts need one extra package),
 stores everything in SQLite, and the web app is plain HTML, CSS and JS with no
 build step.
 
@@ -26,6 +26,7 @@ build step.
 - **Game master tools**: approval queue, logging for several kids and days at once, bonuses, undo, and settings for backlog days and kid approval.
 - **Party view** for a wall tablet or TV, refreshing every 30 seconds.
 - **Party messages** between family members: messages to the whole party show on the kitchen screen; private messages stay only between the sender and recipient.
+- **Phone alerts** for new messages and, for game masters, things to approve. Each player turns them on per device under Settings and picks which ones they want. Alerts name the sender, never the message, and wait during quiet hours.
 - Works on phones.
 
 | Bounty board | Inventory | Pet |
@@ -50,6 +51,9 @@ python heroes.py
 
 Open http://localhost:8097.
 
+For phone alerts, also run `pip install -r requirements.txt` first. The Docker
+image already includes it.
+
 ### With Docker
 
 ```bash
@@ -66,9 +70,20 @@ Change the port mapping to suit your network.
 |---|---|---|
 | `HABIT_HERO_PORT` | `8097` | Port the server listens on |
 | `HABIT_HERO_DATA_DIR` | `./data` | Where the SQLite database lives |
+| `HABIT_HERO_TZ` | `America/Chicago` | Time zone for quiet hours |
+| `HABIT_HERO_PUSH_CONTACT` | project address | How a push service can reach you: `mailto:you@example.com` or `https://your.site` (no path) |
 | `HABIT_HERO_SHARED_KEY` | empty | Only needed if a family dashboard proxies to Habit Hero |
 
-Back up the `data` folder to back up everything.
+Back up the `data` folder to back up everything. The database also holds the key
+that signs phone alerts; if it is lost, everyone has to turn alerts on again.
+
+### Phone alerts
+
+Alerts need the app on an `https` address with a certificate the phone trusts.
+On iPhone and iPad they only work from the Home Screen app (iOS 16.4 or later).
+The server sends them out through Apple, Google, Mozilla or Microsoft, so it needs
+internet access, but it doesn't have to be reachable from the internet. Game
+masters set quiet hours under **Game master**, then **Settings**.
 
 ## First run
 

@@ -26,6 +26,7 @@ import boss
 import games
 import loot
 import pets as petrules
+import push
 import rooms
 import starter_pack
 
@@ -94,6 +95,7 @@ DEFAULT_SETTINGS = {
     "boss_hp_per_hero": str(boss.DEFAULT_HP_PER_HERO),
     "game_gold": "1",
     "game_plays_per_day": str(games.DEFAULT_PLAYS_PER_DAY),
+    **push.DEFAULT_SETTINGS,
 }
 
 # Dice for loot drops and chests. Tests swap this for a seeded or rigged one.
@@ -557,6 +559,7 @@ def _schema_sql() -> str:
 
 def _init_schema(conn: sqlite3.Connection):
     conn.executescript(_schema_sql())
+    conn.executescript(push.SCHEMA)
     for key, value in DEFAULT_SETTINGS.items():
         conn.execute(
             "INSERT OR IGNORE INTO settings (key, value, updated) VALUES (?, ?, ?)",
@@ -1216,6 +1219,9 @@ def send_message(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -
         (party_id, by_player["id"], to_player, body, now.isoformat()),
     )
     row = conn.execute("SELECT * FROM messages WHERE id=?", (cur.lastrowid,)).fetchone()
+    push.queue_message(conn, row["id"], [to_player] if to_player is not None else [
+        p["id"] for p in conn.execute("SELECT * FROM players WHERE party_id=? AND id<>?", (party_id, by_player["id"])).fetchall()
+        if party_id in visible_party_ids(conn, p)])
     return message_dict(conn, row, viewer=by_player)
 
 
@@ -1344,6 +1350,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
         "quotes": [row_to_dict(r) for r in conn.execute("SELECT * FROM quotes ORDER BY id") if in_visible(r["party_id"])],
         "messages": message_rows,
         "messages_unread": message_unread,
+        "push": None if screen else push.payload(conn, player),
         "armory": armory,
         "custom_looks": [custom_look_dict(r) for r in conn.execute("SELECT * FROM custom_looks ORDER BY kind, name")],
         "custom_items": [custom_item_dict(r) for r in conn.execute("SELECT * FROM custom_items ORDER BY name")
@@ -1420,6 +1427,7 @@ def add_ledger(
             "INSERT INTO approvals (ledger_id, requested_by, status, created, updated) VALUES (?, ?, 'pending', ?, ?)",
             (lid, player_id, now_iso(), now_iso()),
         )
+        push.queue_approval(conn, lid, approver_ids(conn, player_id))
     else:
         _apply_xp_gold(conn, player_id, xp, gold)
         on_entry_applied(conn, lid)
@@ -1441,6 +1449,13 @@ def _deduct_xp_gold(conn: sqlite3.Connection, player_id: int, xp: int, gold: int
         "UPDATE players SET xp=MAX(0, COALESCE(xp,0)-?), gold=MAX(0, COALESCE(gold,0)-?), updated=? WHERE id=?",
         (xp, gold, now_iso(), player_id),
     )
+
+
+def approver_ids(conn: sqlite3.Connection, player_id: int) -> list[int]:
+    """The game masters whose approval queue shows this player's entries."""
+    return [r["player_id"] for r in conn.execute(
+        """SELECT g.player_id FROM gm_parties g JOIN players gm ON gm.id=g.player_id AND gm.is_gm=1
+           WHERE g.party_id=(SELECT party_id FROM players WHERE id=?)""", (player_id,))]
 
 
 def approve_ledger(conn: sqlite3.Connection, ledger_id: int, by: str | None):
@@ -3467,6 +3482,8 @@ def save_settings(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) 
                 value = str(max(0, min(games.MAX_PLAYS_PER_DAY, int(value))))
             except (TypeError, ValueError):
                 raise ValueError("Plays per day must be a whole number")
+        elif key in push.DEFAULT_SETTINGS:
+            value = push.clean_time(value)
         elif isinstance(value, bool):
             value = "1" if value else "0"
         else:
@@ -3932,6 +3949,7 @@ class Handler(SimpleHTTPRequestHandler):
                     break
         if token:
             with _db_lock, _conn() as conn:
+                push.forget_session(conn, _hash_token(token))
                 conn.execute("DELETE FROM sessions WHERE token_hash=?", (_hash_token(token),))
         self._ok({"logged_out": True})
 
@@ -4176,6 +4194,16 @@ class Handler(SimpleHTTPRequestHandler):
             return delete_message(conn, body, p)
         if path == "/api/messages/read":
             return mark_messages_read(conn, p)
+
+        # Phone alerts
+        if path == "/api/push/subscribe":
+            return push.subscribe(conn, body, p)
+        if path == "/api/push/unsubscribe":
+            return push.unsubscribe(conn, body, p)
+        if path == "/api/push/prefs":
+            return push.save_prefs(conn, body, p)
+        if path == "/api/push/test":
+            return push.queue_test(conn, p)
         if path == "/api/armory":
             return save_armory(conn, body, p)
         if path == "/api/armory/buy":
@@ -4247,6 +4275,7 @@ def serve_static(handler: Handler):
 
 def run():
     init_db()
+    push.start_worker(_conn, _db_lock)
     server = ThreadingHTTPServer(("", PORT), Handler)
     print(f"Habit Hero serving on http://localhost:{PORT}")
     try:

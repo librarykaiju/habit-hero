@@ -42,7 +42,7 @@ minutes. A game master resetting the PIN lifts the lock.
 
 `GET /api/payload` returns everything the web app needs:
 `me, players, parties, quests, habits, goals, rewards, armory, ledger,
-pending, settings, inventory, pets, trophies, catalog, pet_lines, pet_rules, boss, games, messages, messages_unread`.
+pending, settings, inventory, pets, trophies, catalog, pet_lines, pet_rules, boss, games, messages, messages_unread, push`.
 Each hero's `week` includes `habit_amounts` and `pending_habit_amounts` keyed
 by habit id for amount habits. `pet_rules` is `{brush_bond: 2, trick_stars: 3}`.
 Game masters see every party they run. Other players see their own party.
@@ -168,8 +168,23 @@ as coming soon.
 - `POST /api/message` `{to_player, body}`: `to_player` is `"party"` (or null/omitted) or another member of the sender's party. `body` is plain text, trimmed, runs of blank lines collapsed to one, 200 characters max; empty is refused. At most 20 messages per player per hour (deleted messages count); a refused send writes nothing and returns a friendly error. Returns the saved message.
 - `POST /api/message/delete` `{id}`: soft delete (`deleted=1`), so it disappears everywhere. Senders can delete their own messages; a game master can delete any **party** message in their party, but never a private message between others. Refused deletes are 403.
 - `POST /api/messages/read` `{}`: marks every message the player can see as read (per-player rows in `message_reads`) and returns `{read: true, messages_unread: 0}`.
-- Messages older than 30 days are removed when the server starts and once a day (the first payload of the UTC day). No sounds or push notifications. The app escapes message text with `HH.esc` (no links or images).
+- Messages older than 30 days are removed when the server starts and once a day (the first payload of the UTC day). No sounds. The app escapes message text with `HH.esc` (no links or images).
 - Tables: `messages (id, party_id, from_player, to_player, body, created, deleted)` and `message_reads (player_id, message_id, read_at)`.
+
+## Phone alerts (Web Push)
+
+`GET /api/payload` includes `push`: `{available, public_key, messages, approvals}` for the viewer (`null` for a wall screen). `available` is false when `pywebpush` isn't installed.
+
+- `POST /api/push/subscribe` `{endpoint, keys: {p256dh, auth}}`: send this login's alerts to this device. Only Apple, Google (FCM), Mozilla and Microsoft push addresses are accepted. An address belongs to the latest login that sent it, and is removed when that login ends.
+- `POST /api/push/unsubscribe` `{endpoint}`: your own devices only.
+- `POST /api/push/prefs` `{messages?, approvals?}`: true or false, per player, for all their devices. Both start on.
+- `POST /api/push/test` `{}`: a test alert to the player's own devices; ignores quiet hours.
+- **Messages:** everyone who can see a new message, except its sender, is told who it is from, never what it says. Messages read or deleted before sending are skipped.
+- **Approvals:** the game masters whose queue an entry lands in. The first alert goes right away; later ones are combined and sent at most once an hour. Entries already handled are skipped. The alert names the player, not the entry.
+- **Quiet hours:** settings `quiet_start` and `quiet_end` (`HH:MM`, default 21:00 to 07:00, equal means none) in `HABIT_HERO_TZ`. Alerts wait and go out combined afterwards.
+- A push service's 404 or 410 removes the device. Trouble reaching the service is retried up to 5 times.
+- Tables: `push_keys` (the signing key; never returned by the API), `push_subscriptions`, `push_prefs`, `push_queue`.
+- `static/sw.js` only shows alerts and opens the app. It has no `fetch` handler and caches nothing.
 
 ## Weekly party boss
 
