@@ -287,7 +287,7 @@ class TestGamesApi(unittest.TestCase):
     def setUp(self):
         with heroes._db_lock, heroes._conn() as conn:
             for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests",
-                          "rewards", "armory", "inventory", "custom_items", "custom_looks", "pet_tricks", "pets", "level_chests",
+                          "rewards", "armory", "inventory", "custom_items", "custom_looks", "message_reads", "messages", "pet_tricks", "pets", "level_chests",
                           "trophy_weeks", "habit_target_weeks", "habit_week_bonus", "party_bosses", "game_plays",
                           "sessions", "gm_parties", "login_fails", "players", "parties", "settings"]:
                 try:

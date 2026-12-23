@@ -25,6 +25,7 @@ build step.
 - **Rewards and an armory** where gold buys real-life treats (approved by the game master) or gear.
 - **Game master tools**: approval queue, logging for several kids and days at once, bonuses, undo, and settings for backlog days and kid approval.
 - **Party view** for a wall tablet or TV, refreshing every 30 seconds.
+- **Party messages** between family members: messages to the whole party show on the kitchen screen; private messages stay only between the sender and recipient.
 - Works on phones.
 
 | Bounty board | Inventory | Pet |

@@ -42,7 +42,7 @@ minutes. A game master resetting the PIN lifts the lock.
 
 `GET /api/payload` returns everything the web app needs:
 `me, players, parties, quests, habits, goals, rewards, armory, ledger,
-pending, settings, inventory, pets, trophies, catalog, pet_lines, pet_rules, boss, games`.
+pending, settings, inventory, pets, trophies, catalog, pet_lines, pet_rules, boss, games, messages, messages_unread`.
 Each hero's `week` includes `habit_amounts` and `pending_habit_amounts` keyed
 by habit id for amount habits. `pet_rules` is `{brush_bond: 2, trick_stars: 3}`.
 Game masters see every party they run. Other players see their own party.
@@ -159,6 +159,17 @@ as coming soon.
 - `POST /api/settings` `{backlog_days?, kid_approval?, pet_drawings?, boss_on?, boss_hp_per_hero?, game_gold?, game_plays_per_day?}`
 - `POST /api/boss/skip` `{party_id?}` (game master): skip this week's party boss for the party (defaults to the game master's party). Refused once the boss was defeated. Returns `{skipped, week_start}`.
 - `POST /api/starter-pack` `{}` (game master): add the starter pack to an existing game. Anything with the same name as something already there is skipped. Returns `{added, skipped, added_total, skipped_total}` with counts by category.
+
+## Party messages
+
+`GET /api/payload` includes `messages` (the newest 100 the viewer may see, oldest first and newest last) and `messages_unread` (a count for the viewer). Each message is `{id, party_id, from_player, from_name, to_player, to_name, body, created, mine, can_delete}`. `to_player` and `to_name` are null for a message to the whole party.
+
+- **Privacy:** a party message (`to_player` null) is visible to everyone in its party. A private message is visible only to its sender and recipient — never to a game master who is neither, never to a third party member. The wall-screen payload (`GET /api/payload` with `X-Screen-Key` and no login) returns only party messages from the last 3 days, `messages_unread: 0`, and never any private message.
+- `POST /api/message` `{to_player, body}`: `to_player` is `"party"` (or null/omitted) or another member of the sender's party. `body` is plain text, trimmed, runs of blank lines collapsed to one, 200 characters max; empty is refused. At most 20 messages per player per hour (deleted messages count); a refused send writes nothing and returns a friendly error. Returns the saved message.
+- `POST /api/message/delete` `{id}`: soft delete (`deleted=1`), so it disappears everywhere. Senders can delete their own messages; a game master can delete any **party** message in their party, but never a private message between others. Refused deletes are 403.
+- `POST /api/messages/read` `{}`: marks every message the player can see as read (per-player rows in `message_reads`) and returns `{read: true, messages_unread: 0}`.
+- Messages older than 30 days are removed when the server starts and once a day (the first payload of the UTC day). No sounds or push notifications. The app escapes message text with `HH.esc` (no links or images).
+- Tables: `messages (id, party_id, from_player, to_player, body, created, deleted)` and `message_reads (player_id, message_id, read_at)`.
 
 ## Weekly party boss
 

@@ -30,6 +30,7 @@
     { id: "inventory", label: "Inventory", color: PILLS[6] },
     { id: "pet", label: "Pet", color: PILLS[0] },
     { id: "room", label: "Room", color: PILLS[1] },
+    { id: "messages", label: "Messages", color: PILLS[6] },
     { id: "gm", label: "Game master", color: PILLS[2], gm: true },
     { id: "workshop", label: "Workshop", color: PILLS[7] },
   ];
@@ -68,6 +69,22 @@
   }
   function fmtDay(iso) {
     return new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  }
+  // Server timestamps are UTC without a zone suffix (e.g. "2026-12-23T06:05:45.123456"); treat as UTC.
+  function parseServerTime(iso) {
+    if (!iso) return null;
+    let s = String(iso);
+    if (!/([zZ]|[+-]\d\d:?\d\d)$/.test(s)) s += "Z";
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function messageTime(iso) {
+    const d = parseServerTime(iso);
+    if (!d) return "";
+    const diff = Math.max(0, Date.now() - d.getTime());
+    if (diff < 60000) return "just now";
+    if (diff < 3600000) return `${Math.floor(diff / 60000)} min ago`;
+    return d.toLocaleDateString(undefined, { weekday: "short" }) + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
   function levelFloor(l) { return 50 * l * (l - 1); }
   function levelOf(xp) {
@@ -411,6 +428,7 @@
     if (state.tab !== "settings" && !tabs.find((t) => t.id === state.tab)) state.tab = "character";
     const lp = levelProgress(me.xp);
     const pendingCount = (state.payload.pending || []).length;
+    const unreadCount = state.payload.messages_unread || 0;
     const tab = tabs.find((t) => t.id === state.tab);
     root.innerHTML = `
       <header class="app-header">
@@ -429,11 +447,11 @@
       </header>
       <button class="menu-toggle" data-act="menu" aria-expanded="${state.menuOpen}" aria-controls="main-menu">
         <span class="burger" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>${esc(state.tab === "settings" ? "Settings" : (tab ? tab.label : "Menu"))}</span>${pendingCount && me.is_gm ? `<span class="badge">${pendingCount}</span>` : ""}
+        <span>${esc(state.tab === "settings" ? "Settings" : (tab ? tab.label : "Menu"))}</span>${pendingCount && me.is_gm ? `<span class="badge">${pendingCount}</span>` : ""}${unreadCount ? `<span class="badge msg-badge" title="Unread messages">${unreadCount}</span>` : ""}
       </button>
       <div id="main-menu" class="menu ${state.menuOpen ? "open" : ""}">
         <nav class="tab-bar" role="tablist">
-          ${tabs.map((t) => `<button role="tab" aria-selected="${t.id === state.tab}" style="--tab-color:${t.color}" data-act="tab" data-tab="${t.id}">${esc(t.label)}${t.id === "gm" && pendingCount ? `<span class="badge">${pendingCount}</span>` : ""}</button>`).join("")}
+          ${tabs.map((t) => `<button role="tab" aria-selected="${t.id === state.tab}" style="--tab-color:${t.color}" data-act="tab" data-tab="${t.id}">${esc(t.label)}${t.id === "gm" && pendingCount ? `<span class="badge">${pendingCount}</span>` : ""}${t.id === "messages" && unreadCount ? `<span class="badge msg-badge" title="Unread messages">${unreadCount}</span>` : ""}</button>`).join("")}
         </nav>
         <div class="menu-links">
           <a class="pill" href="party.html">Party view</a>
@@ -445,6 +463,7 @@
       <div id="tab-content" role="tabpanel">${renderTab(state.tab)}</div>`;
     bindForge();
     if (HH.fitRoomScale) HH.fitRoomScale();
+    if (state.tab === "messages" && unreadCount > 0) markMessagesRead();
   }
 
   function renderTab(id) {
@@ -453,10 +472,70 @@
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
     if (id === "room") return HH.renderRoom ? HH.renderRoom(ctx()) : panel("Room", PILLS[1], "", `<p class="empty">Your room is getting ready.</p>`);
+    if (id === "messages") return renderMessages();
     if (id === "gm") return renderGM();
     if (id === "workshop") return `<div class="workshop">${state.workshop === "look" ? gmModeler() : state.workshop === "furniture" ? gmFurniture() : gmItems()}</div>`;
     if (id === "settings") return renderSettings();
     return renderCharacter();
+  }
+
+  // ------------------------------------------------------------------ party messages tab
+
+  let markingMessagesRead = false;
+  async function markMessagesRead() {
+    if (markingMessagesRead || !state.payload || !state.me || !(state.payload.messages_unread > 0)) return;
+    markingMessagesRead = true;
+    try {
+      await api("POST", "/messages/read", {});
+      if (state.payload) state.payload.messages_unread = 0;
+      document.querySelectorAll(".msg-badge").forEach((el) => el.remove());
+    } catch (err) {
+      if (err.status === 401) return logout(true);
+    } finally {
+      markingMessagesRead = false;
+    }
+  }
+
+  function renderMessages() {
+    const me = state.me;
+    const payload = state.payload || {};
+    const players = payload.players || [];
+    const mates = players.filter((p) => p.id !== me.id && me.party_id != null && p.party_id === me.party_id)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const options = `<option value="party">Whole party</option>` +
+      mates.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+    const compose = panel("New message", PILLS[6], "~/messages/new.txt", `
+      <form class="form msg-form" data-form="message">
+        <div class="form-row"><label for="msg-to">To</label><select id="msg-to" name="to_player">${options}</select></div>
+        <label class="field-label" for="msg-body">Message</label>
+        <textarea id="msg-body" name="body" class="msg-input" maxlength="200" rows="3" placeholder="Write a message..." required></textarea>
+        <div class="msg-form-foot"><span class="muted small-text msg-count" aria-live="polite">0 / 200</span><button class="primary" type="submit">Send</button></div>
+        <p class="muted small-text msg-note">Messages to the whole party show on the kitchen screen. Messages to one person are only visible to the two of you — not even a game master can read them.</p>
+      </form>`);
+    const msgs = payload.messages || [];
+    const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+    const cards = msgs.map((m) => {
+      const sender = byId[m.from_player];
+      const color = sender ? heroColor(sender) : PILLS[4];
+      const fromName = m.from_name || (sender && sender.name) || "Someone";
+      const isPrivate = m.to_player != null;
+      const scope = !isPrivate ? "to everyone" : (m.mine ? `to ${m.to_name || "someone"}` : `from ${fromName}, just you`);
+      const scopeCls = !isPrivate ? "party" : (m.mine ? "sent" : "received");
+      const d = parseServerTime(m.created);
+      return `<article class="msg ${isPrivate ? "private" : "party"}">
+        <div class="msg-head">
+          <span class="msg-from" style="background:${esc(color)}">${esc(fromName)}</span>
+          <span class="msg-scope ${scopeCls}">${esc(scope)}</span>
+          <time class="msg-time" datetime="${esc(m.created || "")}"${d ? ` title="${esc(d.toLocaleString())}"` : ""}>${esc(messageTime(m.created))}</time>
+        </div>
+        <div class="msg-body">${esc(m.body)}</div>
+        ${m.can_delete ? `<div class="msg-actions"><button type="button" class="small ghost" data-act="message-delete" data-id="${m.id}">Delete</button></div>` : ""}
+      </article>`;
+    }).join("");
+    const list = panel("Messages", PILLS[5], "~/messages/list.txt", cards
+      ? `<div class="msg-list">${cards}</div>`
+      : `<p class="empty">No messages yet. Say hello!</p>`);
+    return `<div class="stack msg-page">${compose}${list}</div>`;
   }
 
   // Shared helpers handed to the inventory / pet / room renderers.
@@ -1780,6 +1859,8 @@
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
     refresh: () => freshen(true),
+    "message-delete": (el) => confirm("Delete this message? It will disappear for everyone.") &&
+      act(() => api("POST", "/message/delete", { id: +el.dataset.id }), "Message deleted."),
     "quote-delete": (el) => act(() => api("POST", "/quote/delete", { id: +el.dataset.id }), "Taken off the bookshelf."),
     "sheet-tab": (el) => { state.sheetTab = el.dataset.tab; localStorage.setItem("habit_hero_sheet_tab", el.dataset.tab); render(); },
     "log-more": () => { state.logAll = !state.logAll; render(); },
@@ -1863,6 +1944,15 @@
       party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
       reopen_days: d.reopen_days ? parseInt(d.reopen_days, 10) : null,
     }).then((r) => { state.edit.quest = null; return r; }), (r) => (r && r.bounty ? "Posted on the bounty board." : "Quest saved.")),
+    message: async (f, d) => {
+      const to = d.to_player && d.to_player !== "party" ? parseInt(d.to_player, 10) : "party";
+      const res = await act(() => api("POST", "/message", { to_player: to, body: d.body }), "Message sent.");
+      if (res) {
+        const list = document.querySelector(".msg-list");
+        if (list && list.lastElementChild) list.lastElementChild.scrollIntoView({ block: "nearest" });
+      }
+      return res;
+    },
     quote: (f, d) => act(() => api("POST", "/quote", { text: d.text, source: d.source, author: d.author }), "Added to the bookshelf."),
     habit: (f, d) => act(() => api("POST", "/habit", {
       id: intOrNull(d.id), title: d.title, stat: d.stat, week_aim: parseInt(d.week_aim, 10) || 7, trophy_enabled: !!d.trophy_enabled,
@@ -1940,6 +2030,11 @@
     box.innerHTML = heroAvatar({ ...state.me, color: chosen ? chosen.value : state.me.color }, look);
   }
   root.addEventListener("input", (e) => {
+    const msgForm = e.target.closest('[data-form="message"]');
+    if (msgForm && e.target.name === "body") {
+      const counter = msgForm.querySelector(".msg-count");
+      if (counter) counter.textContent = `${Array.from(e.target.value).length} / 200`;
+    }
     const hf = e.target.closest('[data-form="habit"]');
     if (hf) {
       if (e.target.name === "count_mode") hf.dataset.count = e.target.value;
@@ -2152,6 +2247,29 @@
       <div class="party-quote-src">${esc(q.source || "")}${q.author ? `<span>, ${esc(q.author)}</span>` : ""}</div>`;
   }
 
+  // Latest three party messages from the last three days for the kitchen screen. Private messages are
+  // excluded even for a logged-in viewer (the wall-screen payload already leaves them out on the server).
+  function partyMessagesHtml(payload) {
+    const cutoff = Date.now() - 3 * 24 * 60 * 60 * 1000;
+    const recent = (payload.messages || []).filter((m) => {
+      if (m.to_player != null) return false;
+      const d = parseServerTime(m.created);
+      return !!(d && d.getTime() >= cutoff);
+    });
+    const shown = recent.slice(-3);
+    if (!shown.length) return "";
+    const byId = Object.fromEntries((payload.players || []).map((p) => [p.id, p]));
+    const lines = shown.map((m) => {
+      const sender = byId[m.from_player];
+      const color = sender ? heroColor(sender) : PILLS[4];
+      const name = m.from_name || (sender && sender.name) || "Someone";
+      return `<div class="party-message"><span class="msg-from" style="background:${esc(color)}">${esc(name)}</span>` +
+        `<span class="party-message-text">${esc(m.body)}</span><span class="party-message-time">${esc(messageTime(m.created))}</span></div>`;
+    }).join("");
+    return `<section class="panel party-messages" id="party-messages">${titleBar("Messages", PILLS[6], "")}` +
+      `<div class="panel-body party-message-list">${lines}</div></section>`;
+  }
+
   async function renderParty() {
     try {
       const payload = await api("GET", "/payload");
@@ -2231,6 +2349,7 @@
         <div class="party-layout">
           <div class="party-main">
             <section class="panel party-spot" id="party-spot"></section>
+            ${partyMessagesHtml(payload)}
           </div>
           <div class="party-side">
             ${bossPanelHtml(payload, bossHurt)}
@@ -2321,9 +2440,10 @@
   }
   async function freshen(manual) {
     if (freshening || state.view !== "app" || !state.token || !state.payload) return;
-    // Don't wipe a half-filled form, a drawing, a pet game or a pet care session in progress.
+    // Don't wipe a half-filled form, a drawing, a pet game, a pet care session or a half-typed message.
+    const msgDraft = document.querySelector('[data-form="message"] textarea');
     if (!manual && (busyTyping() || state.tab === "workshop" || document.querySelector(".game-board-wrap") ||
-        document.querySelector(".pet-stage.brushing, .train-dock"))) return;
+        document.querySelector(".pet-stage.brushing, .train-dock") || (msgDraft && msgDraft.value.trim()))) return;
     freshening = true;
     try {
       if (await newVersionOut()) { location.reload(); return; }
