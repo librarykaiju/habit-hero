@@ -444,7 +444,7 @@ class TestBossApi(unittest.TestCase):
         with heroes._db_lock, heroes._conn() as conn:
             for table in ["approvals", "fitness_log", "fitness_targets", "ledger", "goals", "habits", "quests",
                           "rewards", "armory", "inventory", "custom_items", "custom_looks", "pets", "level_chests",
-                          "trophy_weeks", "habit_target_weeks", "habit_week_bonus", "party_bosses", "sessions",
+                          "trophy_weeks", "habit_target_weeks", "habit_week_bonus", "party_bosses", "game_plays", "sessions",
                           "gm_parties", "login_fails", "players", "parties", "settings"]:
                 try:
                     conn.execute(f"DELETE FROM {table}")

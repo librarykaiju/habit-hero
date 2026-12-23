@@ -42,7 +42,7 @@ minutes. A game master resetting the PIN lifts the lock.
 
 `GET /api/payload` returns everything the web app needs:
 `me, players, parties, quests, habits, goals, rewards, armory, ledger,
-pending, settings, inventory, pets, trophies, catalog, pet_lines, boss`.
+pending, settings, inventory, pets, trophies, catalog, pet_lines, boss, games`.
 Each hero's `week` includes `habit_amounts` and `pending_habit_amounts` keyed
 by habit id for amount habits.
 Game masters see every party they run. Other players see their own party.
@@ -119,13 +119,35 @@ Gear is cosmetic. It never changes XP, gold or stats.
 - `POST /api/pet/active` `{pet_id}`
 - `POST /api/pet/rename` `{pet_id, name}`
 - `POST /api/pet/drawing` `{player_id, image, name?, line?}` (game master, when drawing pets are on): `image` is a PNG, JPEG or WebP data URL
+- `POST /api/game/play` `{game, score}`: record a finished pet mini game round (no approval needed).
+
+## Pet mini games
+
+Snack trail is built first (16×12 garden on computers/tablets, 10×14 portrait garden
+on phones under 600 px, both drawn at 2×). Road crossing and Paddle play are listed
+as coming soon.
+
+- `GET /api/payload` includes `games`: `{enabled, plays_per_day, plays_left,
+  played_today, gold_on, gold_reward, list: [{id, name, blurb, goal, goal_text,
+  unit, max_score, built, best, gold_today}]}` for the signed-in player only.
+- `POST /api/game/play` `{game, score}` validates the game (unknown or unbuilt games
+  and scores that are not whole numbers in `0..max_score` are 400), enforces
+  `game_plays_per_day` (default 5; 0 turns games off) and returns
+  `{game, name, score, goal, goal_met, gold, ledger_id, plays_left, best, played_daily}`.
+  Over the cap: "Your pet is tired, play again tomorrow."
+- Reaching the goal score pays +2 gold once per game per day when `game_gold` is on
+  (default `1`). Every round adds a ledger row of kind `game` with a note such as
+  "Snack trail: 12 treats" (gold on it only when paid); game masters can undo it.
+  A round also counts as the pet's daily play once per day (Happy and Bond from
+  `pets.play_pet`), the same as `POST /api/pet/play`.
+- Settings: `game_plays_per_day` (0–50, default 5) and `game_gold` (default on).
 
 ## Game master tools
 
 - `POST /api/approve` and `POST /api/reject` `{ledger_id}`: resolve a pending entry
 - `POST /api/bonus` `{player_id, xp?, gold?, reason}`
 - `POST /api/undo` `{done_id}`: game masters can undo anything in their parties; players can undo their own entries from today
-- `POST /api/settings` `{backlog_days?, kid_approval?, pet_drawings?, boss_on?, boss_hp_per_hero?}`
+- `POST /api/settings` `{backlog_days?, kid_approval?, pet_drawings?, boss_on?, boss_hp_per_hero?, game_gold?, game_plays_per_day?}`
 - `POST /api/boss/skip` `{party_id?}` (game master): skip this week's party boss for the party (defaults to the game master's party). Refused once the boss was defeated. Returns `{skipped, week_start}`.
 - `POST /api/starter-pack` `{}` (game master): add the starter pack to an existing game. Anything with the same name as something already there is skipped. Returns `{added, skipped, added_total, skipped_total}` with counts by category.
 
