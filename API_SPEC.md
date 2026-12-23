@@ -158,7 +158,7 @@ as coming soon.
 ## Game master tools
 
 - `POST /api/approve` and `POST /api/reject` `{ledger_id}`: resolve a pending entry
-- `POST /api/bonus` `{player_id, xp?, gold?, reason}`
+- `POST /api/bonus` `{player_id, xp?, gold?, stat_point?, reason}`: `stat_point` is a stat such as `"STR"` and raises that score by 1. Refused at 30. Undoing the bonus takes the point back
 - `POST /api/undo` `{done_id}`: game masters can undo anything in their parties; players can undo their own entries from today
 - `POST /api/settings` `{backlog_days?, kid_approval?, habit_wait_easy?, habit_wait_medium?, habit_wait_hard?, pet_drawings?, boss_on?, boss_hp_per_hero?, game_gold?, game_plays_per_day?}`
 - `POST /api/boss/skip` `{party_id?}` (game master): skip this week's party boss for the party (defaults to the game master's party). Refused once the boss was defeated. Returns `{skipped, week_start}`.

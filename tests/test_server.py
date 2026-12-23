@@ -434,6 +434,37 @@ class TestServer(unittest.TestCase):
         self.party_id = party_id
         self.kid_id = kid["id"]
 
+    def test_bonus_can_award_a_stat_point(self):
+        self.make_family()
+        def kid():
+            _, body = self.request("GET", "/api/players", token=self.gm_token)
+            return next(p for p in body["players"] if p["id"] == self.kid_id)
+        def score(p):
+            return heroes.stat_score(p["stats"]["CHA"], p["stat_points"]["CHA"])
+        bonus = {"player_id": self.kid_id, "xp": 0, "gold": 0, "stat_point": "CHA", "reason": "Kind to a friend"}
+        self.assertEqual(score(kid()), 10)
+        status, res = self.request("POST", "/api/bonus", bonus, token=self.gm_token)
+        self.assertEqual((status, res["stat_point"]), (200, "CHA"), res)
+        self.assertEqual((score(kid()), kid()["xp"], kid()["stat_points"]["STR"]), (11, 0, 0))
+        _, payload = self.request("GET", "/api/payload", token=self.gm_token)
+        self.assertEqual(next(l for l in payload["ledger"] if l["id"] == res["ledger_id"])["stat_point"], "CHA")
+        # A bonus without a stat point adds none, and undo takes the point back.
+        status, _ = self.request("POST", "/api/bonus", {"player_id": self.kid_id, "xp": 5, "reason": "Hi"}, token=self.gm_token)
+        self.assertEqual((status, score(kid())), (200, 11))
+        status, _ = self.request("POST", "/api/undo", {"done_id": res["ledger_id"]}, token=self.gm_token)
+        self.assertEqual((status, score(kid())), (200, 10))
+        # Bad stats, players without game master rights and scores of 30 are refused.
+        status, _ = self.request("POST", "/api/bonus", dict(bonus, stat_point="LUCK"), token=self.gm_token)
+        self.assertEqual(status, 400)
+        _, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        status, _ = self.request("POST", "/api/bonus", bonus, token=login["token"])
+        self.assertEqual(status, 403)
+        for _ in range(20):
+            status, _ = self.request("POST", "/api/bonus", bonus, token=self.gm_token)
+            self.assertEqual(status, 200)
+        status, err = self.request("POST", "/api/bonus", bonus, token=self.gm_token)
+        self.assertEqual((status, score(kid())), (400, 30), err)
+
     def test_party_and_player_crud(self):
         self.make_family()
 

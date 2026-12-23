@@ -25,6 +25,7 @@ from heroes import (
     diff_xp_gold,
     goal_xp_gold,
     level_of,
+    player_stat_points,
     stat_score,
     week_start,
     now_iso,
@@ -291,6 +292,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
                 cls = av["cls"]
         except Exception:
             pass
+        points = player_stat_points(conn, p["id"])
         chars.append({
             "name": p["name"],
             "color": p["color"] or "#76f9af",
@@ -300,7 +302,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
             "lvl_floor": floor,
             "lvl_next": nxt,
             "gold": e["gold"],
-            "stats": {s: stat_score(e["stats"].get(s, 0)) for s in STATS},
+            "stats": {s: stat_score(e["stats"].get(s, 0), points[s]) for s in STATS},
             "left": sum(1 for i in mine if i["state"] == "todo" and not i["bounty"]),
             "done_today": sum(1 for i in mine if i["state"] in ("approved", "pending")),
             "goals_done": goals_done.get(p["name"].lower(), 0),

@@ -23,7 +23,7 @@ build step.
 - **Habit trophies** for every week a habit's aim is met. They upgrade from leather to iron, gold, crystal and ember.
 - **Pets.** Every hero starts with an egg that hatches after a week of habit days, into a creature that matches the stat they used most. Treats come from habit days. Brush off mud splats for Bond, practice tricks, and play mini games. Pets never get sick or run away.
 - **Rewards and an armory** where gold buys real-life treats (approved by the game master) or gear.
-- **Game master tools**: approval queue, logging for several kids and days at once, bonuses, undo, and settings for backlog days and kid approval.
+- **Game master tools**: approval queue, logging for several kids and days at once, bonuses (XP, gold or a stat point), undo, and settings for backlog days and kid approval.
 - **Party view** for a wall tablet or TV, refreshing every 30 seconds.
 - **Party messages** between family members: messages to the whole party show on the kitchen screen; private messages stay only between the sender and recipient.
 - **Phone alerts** for new messages and, for game masters, things to approve. Each player turns them on per device under Settings and picks which ones they want. Alerts name the sender, never the message, and wait during quiet hours.
