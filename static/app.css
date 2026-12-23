@@ -559,6 +559,7 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   font-weight: 700;
 }
 .modal .reveal svg { width: 80%; height: 80%; }
+.modal .reveal svg.boss-svg { width: 128px; height: 128px; }
 .modal .headline { font-family: var(--display); font-size: 1.25rem; font-weight: 700; text-align: center; margin-bottom: .25rem; }
 .modal .sub { text-align: center; color: var(--muted); margin-bottom: 1rem; }
 .modal .actions { justify-content: center; }
@@ -588,6 +589,21 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
 }
 #flash.ok { background: var(--c5); }
 #flash.bad { background: var(--c3); }
+#flash-boss {
+  position: fixed;
+  left: 50%;
+  bottom: 3.6rem;
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: calc(100% - 2rem);
+  background: var(--c3);
+  border: var(--border);
+  box-shadow: 4px 4px 0 0 var(--sh);
+  padding: .5rem .9rem;
+  font-family: var(--display);
+  font-size: .88rem;
+  font-weight: 700;
+}
 
 /* ---------- login ---------- */
 
@@ -892,6 +908,86 @@ tr.put-away td:last-child { opacity: 1; }
 /* Character sheet: quests, habits and goals in full-width tabs. */
 .sheet-wide .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: .75rem; }
 
+/* Weekly party boss: panel (Party page), sheet bar and shared bits. */
+.boss-banner {
+  background: var(--c5);
+  border-bottom: var(--border);
+  text-align: center;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 1.05rem;
+  line-height: 1.3;
+  padding: .12rem .5rem;
+  letter-spacing: .02em;
+}
+.boss-body { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; }
+.boss-stage {
+  flex: 0 0 auto;
+  width: 134px;
+  height: 134px;
+  border: var(--border);
+  background: var(--boss-bg, var(--c6));
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.boss-stage svg { width: 128px; height: 128px; display: block; }
+.boss-info { flex: 1 1 12rem; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+.boss-headline { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .5rem; }
+.boss-name { font-family: var(--display); font-weight: 700; font-size: 1.12rem; line-height: 1.15; }
+.boss-hp-num { font-family: var(--display); font-size: .8rem; white-space: nowrap; margin-left: auto; }
+.boss-hp { height: 1.05rem; min-width: 0; }
+.boss-hp .fill { background: var(--c2); }
+.boss-hitters { display: flex; flex-wrap: wrap; gap: .18rem .65rem; font-size: .8rem; line-height: 1.25; }
+.boss-hitter { display: inline-flex; align-items: center; gap: .28rem; white-space: nowrap; }
+.boss-hitter > i { width: .55rem; height: .55rem; border: 2px solid var(--ink); flex: 0 0 auto; }
+.boss-mini { display: inline-block; width: 3.1rem; height: .55rem; border: 2px solid var(--ink); background: var(--panel); }
+.boss-mini > span { display: block; height: 100%; }
+.boss-hitter b { font-size: .76rem; }
+.boss-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .6rem; font-size: .78rem; }
+.boss-days { flex: 0 1 auto; min-width: 0; font-family: var(--display); font-weight: 700; }
+.boss-quip { flex: 1 1 12rem; min-width: 0; color: var(--muted); font-style: italic; text-align: right; }
+.party-boss.defeated .boss-quip { font-style: normal; }
+.party-boss.raging .boss-quip, .sheet-boss.raging .boss-quip { color: var(--heading); font-weight: 700; font-style: normal; }
+.boss-stage.hurt svg { animation: boss-shake .45s linear 1; }
+@keyframes boss-shake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-5px, 1px); }
+  30% { transform: translate(5px, -1px); }
+  45% { transform: translate(-4px, 0); }
+  60% { transform: translate(4px, 1px); }
+  75% { transform: translate(-2px, 0); }
+}
+.sheet-boss {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+  align-items: center;
+  margin-top: .75rem;
+  padding-top: .65rem;
+  border-top: 2px solid var(--ink);
+}
+.sheet-boss-sprite {
+  flex: 0 0 auto;
+  width: 70px;
+  height: 70px;
+  border: var(--border);
+  background: var(--boss-bg, var(--c6));
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.sheet-boss-sprite svg { width: 64px; height: 64px; display: block; }
+.sheet-boss-info { flex: 1 1 12rem; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+.sheet-boss-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .6rem; font-size: .8rem; }
+.sheet-boss .boss-tag { background: var(--c5); }
+@media (max-width: 520px) {
+  .boss-stage { width: 102px; height: 102px; }
+  .boss-stage svg { width: 96px; height: 96px; }
+  .boss-info { flex-basis: 10rem; }
+  .boss-name { font-size: 1rem; }
+}
+
 /* Party page / kitchen screen */
 .party-layout { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .party-main { display: grid; gap: 1.5rem; min-width: 0; }
@@ -925,30 +1021,74 @@ tr.put-away td:last-child { opacity: 1; }
 .quote-text { font-family: Georgia, serif; font-style: italic; }
 
 /* Kitchen screen: a big landscape monitor shows the whole page without scrolling.
-   Everything is sized in rem, so the root size follows the screen height. */
+   Everything is sized in rem, so the root size follows the screen height.
+   Tighter spacing leaves room for the Party boss panel above From the bookshelf. */
 @media (min-width: 1500px) and (min-aspect-ratio: 3/2) {
   html:has(body[data-view="party"]) { font-size: clamp(14px, 1.38vh, 26px); }
-  body[data-view="party"] main { max-width: none; padding: 1.2rem 2rem; }
-  body[data-view="party"] .party-head { margin-bottom: 1rem; }
+  body[data-view="party"] main { max-width: none; padding: .7rem 1.5rem .8rem; }
+  body[data-view="party"] .party-head { margin-bottom: .55rem; }
+  body[data-view="party"] .party-head .brand { font-size: 1.2rem; }
+  body[data-view="party"] .party-head .brand .logo { width: 2rem; height: 2rem; }
+  body[data-view="party"] .clock { font-size: 1.3rem; }
+  body[data-view="party"] .party-top { gap: 1rem; margin-bottom: .9rem; }
+  body[data-view="party"] .party-card .panel-title { padding: .2rem .6rem; }
+  body[data-view="party"] .party-card .panel-body { padding: .5rem .7rem; gap: .28rem; }
+  body[data-view="party"] .party-card .party-avatar { width: 2.9rem; height: 3.6rem; }
+  body[data-view="party"] .party-card .row { gap: .6rem; }
+  body[data-view="party"] .party-card .lvl { font-size: 1.75rem; }
+  body[data-view="party"] .party-card .pet-mini { line-height: 0; }
+  body[data-view="party"] .party-card .pet-mini svg { width: 3.6rem; height: 3.6rem; }
+  body[data-view="party"] .party-card .bar { height: 1rem; }
+  body[data-view="party"] .party-card .party-today { gap: .2rem; font-size: .8rem; }
+  body[data-view="party"] .party-card .habit-dots i { width: .8rem; height: .8rem; }
+  body[data-view="party"] .party-side { gap: .65rem; }
+  body[data-view="party"] .party-side > .panel > .panel-title { padding: .2rem .6rem; }
+  body[data-view="party"] .party-side > .panel > .panel-body { padding: .5rem .7rem; }
+  body[data-view="party"] .party-quote-text { font-size: .92rem; line-height: 1.35; }
+  body[data-view="party"] .party-quote-src { margin-top: .25rem; font-size: .72rem; }
+  body[data-view="party"] .party-side .big-numbers .n { font-size: 1.35rem; line-height: 1.2; }
+  body[data-view="party"] .party-side .big-numbers .l { font-size: .72rem; }
+  body[data-view="party"] .party-feed { gap: .3rem; font-size: .84rem; }
+  body[data-view="party"] .party-bounties { gap: .3rem; font-size: .84rem; }
+  body[data-view="party"] .party-spot .panel-title { padding: .2rem .6rem; }
+  body[data-view="party"] .party-spot .panel-body { padding: .45rem .7rem; }
   body[data-view="party"] .party-spot .room-svg { height: 52vh !important; width: auto !important; max-width: 100%; }
-  body[data-view="party"] .party-card .party-avatar { width: 3.6rem; height: 4.4rem; }
-  body[data-view="party"] .party-card .panel-body { gap: .45rem; }
 }
 
 /* ?kiosk: the TV always gets the one-screen layout, sized only by the screen height
    (party.html zooms the 1920x1080 layout to the real screen). */
-
-  html:has(body.kiosk) { font-size: 15px; }
-  body.kiosk { min-height: 0; }
-  body.kiosk main { max-width: none; padding: 1.2rem 2rem; }
-  body.kiosk .party-head { margin-bottom: 1rem; }
-  body.kiosk .party-spot .room-svg { height: 560px !important; width: auto !important; max-width: 100%; }
-  body.kiosk .party-card .party-avatar { width: 3.6rem; height: 4.4rem; }
-  body.kiosk .party-card .panel-body { gap: .45rem; }
+html:has(body.kiosk) { font-size: 15px; }
+body.kiosk { min-height: 0; }
+body.kiosk main { max-width: none; padding: .7rem 1.5rem .8rem; }
+body.kiosk .party-head { margin-bottom: .55rem; }
+body.kiosk .party-head .brand { font-size: 1.2rem; }
+body.kiosk .party-head .brand .logo { width: 2rem; height: 2rem; }
+body.kiosk .clock { font-size: 1.3rem; }
+body.kiosk .party-top { gap: 1rem; margin-bottom: .9rem; }
+body.kiosk .party-card .panel-title { padding: .2rem .6rem; }
+body.kiosk .party-card .panel-body { padding: .5rem .7rem; gap: .28rem; }
+body.kiosk .party-card .party-avatar { width: 2.9rem; height: 3.6rem; }
+body.kiosk .party-card .row { gap: .6rem; }
+body.kiosk .party-card .lvl { font-size: 1.75rem; }
+body.kiosk .party-card .pet-mini { line-height: 0; }
+body.kiosk .party-card .pet-mini svg { width: 3.6rem; height: 3.6rem; }
+body.kiosk .party-card .bar { height: 1rem; }
+body.kiosk .party-card .party-today { gap: .2rem; font-size: .8rem; }
+body.kiosk .party-card .habit-dots i { width: .8rem; height: .8rem; }
 body.kiosk .party-foot { display: none; }
+body.kiosk .party-side { gap: .65rem; }
+body.kiosk .party-side > .panel > .panel-title { padding: .2rem .6rem; }
+body.kiosk .party-side > .panel > .panel-body { padding: .5rem .7rem; }
+body.kiosk .party-quote-text { font-size: .92rem; line-height: 1.35; }
+body.kiosk .party-quote-src { margin-top: .25rem; font-size: .72rem; }
+body.kiosk .party-side .big-numbers .n { font-size: 1.35rem; line-height: 1.2; }
+body.kiosk .party-side .big-numbers .l { font-size: .72rem; }
+body.kiosk .party-feed { gap: .3rem; font-size: .84rem; }
+body.kiosk .party-bounties { gap: .3rem; font-size: .84rem; }
+body.kiosk .party-spot .panel-title { padding: .2rem .6rem; }
+body.kiosk .party-spot .panel-body { padding: .45rem .7rem; }
+body.kiosk .party-spot .room-svg { height: 560px !important; width: auto !important; max-width: 100%; }
 .party-top { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem; }
-body.kiosk .party-spot .room-svg { height: 520px !important; }
-body.kiosk .party-side { gap: 1rem; }
 /* Habit day boxes are squares; on a phone they stretch across the whole row. */
 .habit-row .week { grid-template-columns: repeat(7, 2.4rem); }
 .habit-row .week button { aspect-ratio: 1; height: auto; min-height: 0; padding: 0; align-content: center; line-height: 1.05; }

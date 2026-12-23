@@ -42,7 +42,7 @@ minutes. A game master resetting the PIN lifts the lock.
 
 `GET /api/payload` returns everything the web app needs:
 `me, players, parties, quests, habits, goals, rewards, armory, ledger,
-pending, settings, inventory, pets, trophies, catalog, pet_lines`.
+pending, settings, inventory, pets, trophies, catalog, pet_lines, boss`.
 Each hero's `week` includes `habit_amounts` and `pending_habit_amounts` keyed
 by habit id for amount habits.
 Game masters see every party they run. Other players see their own party.
@@ -125,8 +125,29 @@ Gear is cosmetic. It never changes XP, gold or stats.
 - `POST /api/approve` and `POST /api/reject` `{ledger_id}`: resolve a pending entry
 - `POST /api/bonus` `{player_id, xp?, gold?, reason}`
 - `POST /api/undo` `{done_id}`: game masters can undo anything in their parties; players can undo their own entries from today
-- `POST /api/settings` `{backlog_days?, kid_approval?, pet_drawings?}`
+- `POST /api/settings` `{backlog_days?, kid_approval?, pet_drawings?, boss_on?, boss_hp_per_hero?}`
+- `POST /api/boss/skip` `{party_id?}` (game master): skip this week's party boss for the party (defaults to the game master's party). Refused once the boss was defeated. Returns `{skipped, week_start}`.
 - `POST /api/starter-pack` `{}` (game master): add the starter pack to an existing game. Anything with the same name as something already there is skipped. Returns `{added, skipped, added_total, skipped_total}` with counts by category.
+
+## Weekly party boss
+
+`GET /api/payload` includes `boss`: `{id, name, sprite, color, hp, damage, left,
+by_player, defeated_on, days_left, last_hits, line, rage, intro, defeat_line,
+week_start}`, or `null` when bosses are off (`boss_on = 0`) or this week is skipped.
+
+- One boss per party per week, Monday to Sunday, created lazily the first time a
+  party member's payload is read. Rotation never repeats last week's boss.
+- `damage` = sum of `floor(xp / 5)` over the week's non-undone, non-pending ledger
+  rows for players in the party (computed every time; an undo takes it back).
+- `hp` = `boss_hp_per_hero` (default 40) × heroes in the party, stored when the boss
+  appears. `by_player` maps `player_id` to damage (0 for heroes who have not hit yet).
+- First time `damage >= hp`, `defeated_on` is set and each hero with 1+ damage gets
+  +10 gold, +1 treat and a `bonus` ledger row "Defeated &lt;name&gt;" (never paid twice,
+  never undone). Undoing an entry later never removes the win or the rewards.
+- `line` is the boss's current quote (`intro`, a rage line at 50% or 20% HP left, or
+  `defeat_line`); `last_hits` lists the five newest damage-dealing rows
+  `{player, player_id, damage, note, when}`.
+- If the week ends with the boss standing it slips away; nothing is taken away.
 
 ## Hero rooms
 

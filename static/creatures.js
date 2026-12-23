@@ -135,6 +135,153 @@
   }
   HH.creatureSvg = creatureSvg;
 
+  // ---------------------------------------------------------------- party bosses
+  // Weekly party bosses are full 32x32 letter grids (not mirrored), drawn with the
+  // same auto-shading and ink outline as the heroes: every letter is its own layer,
+  // e/w/k/p stay flat, and the top-left pixel of each eye gets a white shine.
+  // opts.state: "normal", "hurt" (white flash) or "defeated" (dazed + stars).
+  const BOSS_SPRITES = {
+    laundry_golem: {
+      palette: { b: "#76d4f9", a: "#d9a066", n: "#9a6a3a", p: "#f9769b", g: "#76f9af", w: "#fffcf6", k: "#232136" },
+      rows: [
+        "................................", "........wwppp......gggww........", "........pppppp.....ggggg........", "...........ppp.....ggg..........",
+        "...........ppp.....ggg..........", ".............bbbbbb.............", "..ww..bbbbbbbbbbbbbbbbbbbb......", "..ww..bbbbbbbbbbbbbbbbbbbb......",
+        "......bbbbeebbbbbbbbeebbbb......", "......bbbbeebbbbbbbbeebbbb......", "......bbbbeebbbbbbbbeebbbb......", "......bbbbbbbbbbbbbbbbbbbb......",
+        "......bbbbbbbkkkkkkbbbbbbb......", "..pppppbbbbkkbbbbbbkkbbbbb......", "..pppppbbbbbbbbbbbbbbbbbbb......", ".ppppppaaaaaaaaaaaaaaaaaaaa.....",
+        ".ppppppaaaaaaaaaaaaaaaaaaaa.....", ".ppppppaaaaaaaaaaaaaaaaaaa......", ".ppppppaaaaaaaaaaaaaaaaaaa......", ".ppppppannnaannnaannnannna......",
+        ".ggggggaaaaaaaaaaaaaaaaaaa......", ".ggggggaaaaaaaaaaaaaaaaaaa......", "...pppannnannnaannnannnaaappp...", "..pppppaaaaaaaaaaaaaaaaaappppp..",
+        ".pppppppaaaaaaaaaaaaaaaappppppp.", ".pppppppnnnaannnaannnannppppppp.", ".pppppppaaaaaaaaaaaaaaaappppppp.", "..pppppaaaaaaaaaaaaaaaaaappppp..",
+        "...ppp..bbbbaaaaaaaabbbb..ppp...", ".......bbbbbb......bbbbbb.......", ".......bbbbbb......bbbbbb.......", "................................",
+      ],
+      defeated: [
+        "................................", "........wwppp......gggww........", "........pppppp.....ggggg........", "...........ppp..y..ggg..........",
+        "...........ppp.yyy.ggg..........", ".............bbbybb..........y..", "..ww..bbbbbbbbbbbbbbbbbbbb..yyy.", "..ww..bbbbbbbbbbbbbbbbbbbb...y..",
+        "......bbbbkkbbbbbbbbkkbbbb......", "..y...bbbbkkbbbbbbbbkkbbbb......", ".yyy..bbbbkkbbbbbbbbkkbbbb......", "..y...bbbbbbbbkkkkbbbbbbbb......",
+        "......bbbbbbbbkkkkbbbbbbbb......", "..pppppbbbbbbbkkkkbbbbbbbb......", "..pppppbbbbbbbbbbbbbbbbbbb......", ".ppppppaaaaaaaaaaaaaaaaaaaa.....",
+        ".ppppppaaaaaaaaaaaaaaaaaaaa.....", ".ppppppaaaaaaaaaaaaaaaaaaa......", ".ppppppaaaaaaaaaaaaaaaaaaa......", ".ppppppannnaannnaannnannna......",
+        ".ggggggaaaaaaaaaaaaaaaaaaa......", ".ggggggaaaaaaaaaaaaaaaaaaa......", "...pppannnannnaannnannnaaappp...", "..pppppaaaaaaaaaaaaaaaaaappppp..",
+        ".pppppppaaaaaaaaaaaaaaaappppppp.", ".pppppppnnnaannnaannnannppppppp.", ".pppppppaaaaaaaaaaaaaaaappppppp.", "..pppppaaaaaaaaaaaaaaaaaappppp..",
+        "...ppp..bbbbaaaaaaaabbbb..ppp...", ".......bbbbbb......bbbbbb.......", ".......bbbbbb......bbbbbb.......", "................................",
+      ],
+    },
+    dust_bunny_king: {
+      palette: { b: "#cfc6dd", q: "#f9a9c0", y: "#e9b82f", r: "#f9769b", a: "#f9c076", n: "#8f5a2f", w: "#fffcf6", k: "#232136" },
+      rows: [
+        "................................", "...............yy...............", "........bbby...yy...ybbb........", ".......bbqbyy..yy..yybqbb.......",
+        ".......bqqqyyyyyyyyyyqqqb.......", ".......bqqqyyyyrryyyyqqqb.aaa...", ".......bqqqb........bqqqbaaaaa..", ".......bqqqb........bqqqbaaaaa..",
+        ".......bqqqb...bbb..bqqqb.aaaaa.", ".......bbbbb.bbbbbbbbbbbb.aaaaa.", ".......bbbbbbbbbbbbbbbbbbaaaaaa.", "......bbbbbbbbbbbbbbbbbbbaaaaa..",
+        "......bbbbbbbbbbbbbbbbbbbbaa....", "......bbbbbbbbbbbbbbbbbbbbb.....", ".......bbbbbbbbbbbbbbbbbbb......", "......bbbbeebbbbbbbbeebbbbb..nn.",
+        "....bbbbbbeebbbbbbbbeebbbbbbbnn.", "...bbbbbbbeebbbbbbbbeebbbbbbnn..", "...bbbbbbbbbbbbbbbbbbbbbbbbbnn..", "...bbbbbbbbbbbbkkbbbbbbbbbbbnn..",
+        "...bbbbbqqbbbbkkkkbbbbqqbbbnnb..", "...bbbbbbbbbbbkwwkbbbbbbbbbnnb..", "....bbbbbbbbbbkwwkbbbbbbbbbnn...", "........bbbbbbbbbbbbbbbbb.nn....",
+        "........bbbbbbbbbbbbbbbbb.nn....", ".......bbbbbbbbbbbbbbbbbbbnn....", ".......bbbbbbbbbbbbbbbbbbb......", ".......bbbbbbbbbbbbbbbbbbb......",
+        ".......bbbbbbb.....bbbbbbb......", "........bbbbb.......bbbbb.......", "................................", "................................",
+      ],
+      defeated: [
+        "................................", "...............yy...........y...", "........bbby...yy...ybbb...yyy..", ".......bbqbyy..yy..yybqbb...y...",
+        ".......bqqqyyyyyyyyyyqqqb.......", ".......bqqqyyyyrryyyyqqqb.aaa...", ".......bqqqb........bqqqbaaaaa..", "...y...bqqqb........bqqqbaaaaa..",
+        "..yyy..bqqqb...bbb..bqqqb.aaaaa.", "...y...bbbbb.bbbbbbbbbbbb.aaaaa.", ".......bbbbbbbbbbbbbbbbbbaaaaaa.", "......bbbbbbbbbbbbbbbbbbbaaaaa..",
+        "......bbbbbbbbbbbbbbbbbbbbaa....", "......bbbbbbbbbbbbbbbbbbbbb.....", ".......bbbbbbbbbbbbbbbbbbb......", "......bbbbkkbbbbbbbbkkbbbbb..nn.",
+        "....bbbbbbkkbbbbbbbbkkbbbbbbbnn.", "...bbbbbbbkkbbbbbbbbkkbbbbbbnn..", "...bbbbbbbbbbbbbbbbbbbbbbbbbnn..", "...bbbbbbbbbbbbkkbbbbbbbbbbbnn..",
+        "...bbbbbqqbbbbkkkkbbbbqqbbbnnb..", "...bbbbbbbbbbbkrrkbbbbbbbbbnnb..", "....bbbbbbbbbbkrrkbbbbbbbbbnn...", "........bbbbbbbbbbbbbbbbb.nn....",
+        "..y.....bbbbbbbbbbbbbbbbb.nn....", ".yyy...bbbbbbbbbbbbbbbbbbbnn....", "..y....bbbbbbbbbbbbbbbbbbb......", ".......bbbbbbbbbbbbbbbbbbb......",
+        ".......bbbbbbb.....bbbbbbb......", "........bbbbb.......bbbbb.......", "................................", "................................",
+      ],
+    },
+    sock_hydra: {
+      palette: { g: "#76f9af", p: "#f9769b", b: "#76d4f9", u: "#7692f9", a: "#f9c076", w: "#fffcf6", k: "#232136" },
+      rows: [
+        "................................", "...............gg...............", ".............gggggg.............", "............gggggggg............",
+        "............geegggee............", "............geegggee............", ".....ppppp..gggggggg..bbbbb.....", "....ppppppp.ggwkkwgg.bbbbbbb....",
+        "...peepppeep.gkkkkg.beebbbeeb...", "...peepppeep..gggg..beebbbeeb...", "...ppppppppp..gggg..bbbbbbbbb...", "...ppwkkwpppp.wwww.bbbwkkwbbb...",
+        "....pkkkkpppp.gggg.bbbkkkkbb....", ".....pppppppp.gggg.bbbbbbbb.....", "..........pwwwggggwwwb..........", "...........pppggggbbb...........",
+        "..........wpppggggbbbw..........", ".........wwwwwwwwwwwwww.........", ".........wwwwwwwwwwwwww.........", "........uuuwwwwwwwwwwuuu........",
+        "......uuuuuuuuuuuuuuuuuuuu......", "......uuuuuuuuuuuuuuuuuuuu......", "......uuuuuuuuuuuuuuuuuuuu......", "......uuuuuuuauaaauuuuuuuu......",
+        "......uuuuuuuaaaaauuuuuuuu......", "......uuuuuuuaaauauuuuuuuu......", "......uuuuuuuuuuuuuuuuuuuu......", "......uuuuuuuuuuuuuuuuuuuu......",
+        ".....uuuwwwwuuuuuuuuwwwwuuu.....", ".....uuuuu...uuuuuu...uuuuu.....", ".....uuuuu............uuuuu.....", "................................",
+      ],
+      defeated: [
+        "................................", "...............gg...............", "..y..........gggggg..........y..", ".yyy........gggggggg........yyy.",
+        "..y.........gkkgggkk.........y..", "............gkkgggkk............", ".....ppppp..gggggggg..bbbbb.....", "....ppppppp.ggkkkkgg.bbbbbbb....",
+        "...pkkpppkkp.gggggg.bkkbbbkkb...", "...pkkpppkkp..gggg..bkkbbbkkb...", "...ppppppppp..gggg..bbbbbbbbb...", "...ppkkkkpppp.wwww.bbbkkkkbbb...",
+        "....ppppppppp.gggg.bbbbbbbbb....", ".....pppppppp.gggg.bbbbbbbb.....", "..........pwwwggggwwwb..........", "...........pppggggbbb...........",
+        "..y.......wpppggggbbbw..........", ".yyy.....wwwwwwwwwwwwww.........", "..y......wwwwwwwwwwwwww.........", "........uuuwwwwwwwwwwuuu........",
+        "......uuuuuuuuuuuuuuuuuuuu......", "......uuuuuuuuuuuuuuuuuuuu......", "......uuuuuuuuuuuuuuuuuuuu......", "......uuuuuuuauaaauuuuuuuu......",
+        "......uuuuuuuaaaaauuuuuuuu......", "......uuuuuuuaaauauuuuuuuu......", "......uuuuuuuuuuuuuuuuuuuu......", "......uuuuuuuuuuuuuuuuuuuu......",
+        ".....uuuwwwwuuuuuuuuwwwwuuu.....", ".....uuuuu...uuuuuu...uuuuu.....", ".....uuuuu............uuuuu.....", "................................",
+      ],
+    },
+    couch_dragon: {
+      palette: { c: "#76e9f9", h: "#f9c076", t: "#f9c076", y: "#e9b82f", b: "#7692f9", w: "#fffcf6", k: "#232136", r: "#f99176" },
+      rows: [
+        "................................", "........rr............rr........", "........rrr..........rrr........", "...bb....rrr..hhhh..rrr....bb...",
+        "..bbbb....rrhhhhhhhhrr....bbbb..", "..bbbbbbb..hhhhhhhhhh..bbbbbbb..", "..bbbbbbb.heehhhhhheeh.bbbbbbb..", "..bbbbbbb.heehhhhhheeh.bbbbbbb..",
+        "..bbbbbb..heehhhhhheeh..bbbbbb..", ".bbbbbbbb.hhhhhhhhhhhh.bbbbbbbb.", ".bbbbbbbb..hhhhhhhhhh..bbbbbbbb.", "..bbbbbb..cchhhhhhhhcc..bbbbbb..",
+        "..bbbbbb.ccchkkhhkkhccc.bbbbbb..", "...bbbb.cccchhhhhhhhcccc.bbbb...", "....bb.cccchkkkkkkkkhcccc.rr....", ".......ccccchwhhhhwhcccccrrrr...",
+        "...hhhhcccccccchhcccccccrrrrr...", "..hhhhhhcccccccccccccccchhrrhh..", "..hhhhhhcyyccccyyccccyychhtthh..", "..hhhhhhcyyccccyyccccyychhtthh..",
+        "..hhhhhhcccccccccccccccchhhtth..", "..hhhhhhcccccccccccccccchhhhtt..", "..hhhhhhhhhhhhhhhhhhhhhhhhhhhtt.", "..hhhhhhhhhhhhhhhhhhhhhhhhhhhtt.",
+        "..hhhhhhhhhhhhhhhhhhhhhhhhhhht..", "..hhhhhhhhhhhhhhhhhhhhhhtthttt..", "...hhhhhhhhhhhhhhhhhhhhhhtttt...", "........hhhhh......hhhhh........",
+        "........hhhhh......hhhhh........", "........hhhhh......hhhhh........", "................................", "................................",
+      ],
+      defeated: [
+        "................................", "........rr.....y......rr........", "..y.....rrr...yyy....rrr.....y..", ".yyyb....rrr..hyhh..rrr....byyy.",
+        "..ybbb....rrhhhhhhhhrr....bbby..", "..bbbbbbb..hhhhhhhhhh..bbbbbbb..", "..bbbbbbb.hkkhhhhhhkkh.bbbbbbb..", "..bbbbbbb.hkkhhhhhhkkh.bbbbbbb..",
+        "..bbbbbb..hkkhhhhhhkkh..bbbbbb..", ".bbbbbbbb.hhhhhhhhhhhh.bbbbbbbb.", ".bbbbbbbb..hhhhhhhhhh..bbbbbbbb.", "..bbbbbb..cchhhhhhhhcc..bbbbbb..",
+        "..bbbbbb.ccchkkhhkkhccc.bbbbbb..", "...bbbb.cccchhhhhhhhcccc.bbbb...", "....bb.cccchhkkkkkkhhcccc.rr....", ".......ccccchhhhhhhhcccccrrrr...",
+        "...hhhhcccccccchhcccccccrrrrr...", "..hhhhhhcccccccccccccccchhrrhh..", "..hhhhhhcyyccccyyccccyychhtthh..", "..hhhhhhcyyccccyyccccyychhtthh..",
+        "..hhhhhhcccccccccccccccchhhtth..", "..hhhhhhcccccccccccccccchhhhtt..", "..hhhhhhhhhhhhhhhhhhhhhhhhhhhtt.", "..hhhhhhhhhhhhhhhhhhhhhhhhhhhtt.",
+        "..hhhhhhhhhhhhhhhhhhhhhhhhhhht..", "..hhhhhhhhhhhhhhhhhhhhhhtthttt..", "...hhhhhhhhhhhhhhhhhhhhhhtttt...", "........hhhhh......hhhhh........",
+        "........hhhhh......hhhhh........", "........hhhhh......hhhhh........", "................................", "................................",
+      ],
+    },
+  };
+  const BOSS_FLAT = new Set(["e", "w", "k", "p"]);
+  function bossSvg(sprite, opts) {
+    const b = BOSS_SPRITES[sprite];
+    if (!b) return "";
+    const o = opts || {};
+    const state = o.state || "normal";
+    const rows = state === "defeated" ? b.defeated : b.rows;
+    const W = 32, H = 32, INK = "#232136";
+    const mix = HH.mix || ((c) => c);
+    const pal = {};
+    for (const k of Object.keys(b.palette)) {
+      pal[k] = state === "hurt" && k !== "k" && k !== "e" ? mix(b.palette[k], "#ffffff", 0.7) : b.palette[k];
+    }
+    const at = (x, y) => (x >= 0 && x < W && y >= 0 && y < H) ? (rows[y][x] || ".") : ".";
+    const isEye = (x, y) => at(x, y) === "e";
+    const grid = Array.from({ length: H }, () => Array(W).fill(null));
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const ch = at(x, y);
+      if (ch === "." || !pal[ch]) continue;
+      let c = pal[ch];
+      if (ch === "e" && !isEye(x - 1, y) && !isEye(x, y - 1)) c = "#ffffff";
+      else if (state === "hurt" && ch === "e") c = INK;
+      else if (!BOSS_FLAT.has(ch)) {
+        if (at(x, y - 1) !== ch) c = mix(c, "#ffffff", 0.22);
+        else if (at(x, y + 1) !== ch || at(x + 1, y) !== ch) c = mix(c, INK, 0.2);
+      }
+      grid[y][x] = c;
+    }
+    const filled = (x, y) => x >= 0 && x < W && y >= 0 && y < H && grid[y][x] !== null;
+    const out = grid.map((r) => r.slice());
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (out[y][x] === null && (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1))) out[y][x] = INK;
+    }
+    let rects = "";
+    for (let y = 0; y < H; y++) {
+      let x = 0;
+      while (x < W) {
+        const c = out[y][x];
+        let run = 1;
+        while (x + run < W && out[y][x + run] === c) run++;
+        if (c) rects += `<rect x="${x}" y="${y}" width="${run}" height="1" fill="${c}"/>`;
+        x += run;
+      }
+    }
+    return `<svg class="boss-svg" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(o.label || "Party boss")}" xmlns="http://www.w3.org/2000/svg">${rects}</svg>`;
+  }
+  HH.bossSvg = bossSvg;
+
   // ------------------------------------------------------------------ Pet tab
 
   function meter(c, label, value, color) {

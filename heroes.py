@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import boss
 import loot
 import pets as petrules
 import rooms
@@ -88,6 +89,8 @@ DEFAULT_SETTINGS = {
     "backlog_days": str(DEFAULT_BACKLOG_DAYS),
     "kid_approval": "1",
     "pet_drawings": "0",
+    "boss_on": "1",
+    "boss_hp_per_hero": str(boss.DEFAULT_HP_PER_HERO),
 }
 
 # Dice for loot drops and chests. Tests swap this for a seeded or rigged one.
@@ -493,6 +496,17 @@ def _schema_sql() -> str:
             wallpaper TEXT NOT NULL DEFAULT '#fbf3e6',
             floor TEXT NOT NULL DEFAULT '#e8d8bf',
             updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS party_bosses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            party_id INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+            week_start TEXT NOT NULL,
+            boss_id TEXT,
+            hp INTEGER NOT NULL DEFAULT 0,
+            defeated_on TEXT,
+            rewarded INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(party_id, week_start)
         );
     """
 
@@ -1007,9 +1021,14 @@ def public_player(conn: sqlite3.Connection, p: sqlite3.Row) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
+def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | None = None) -> dict:
     """Everything the dashboard and front-end need."""
     visible = visible_party_ids(conn, player)
+    boss_party = player["party_id"]
+    if boss_party is None:
+        visible_sorted = sorted(visible)
+        boss_party = visible_sorted[0] if visible_sorted else None
+    boss_data = boss.boss_payload(conn, boss_party, today)
 
     players = []
     for p in conn.execute("SELECT * FROM players ORDER BY name"):
@@ -1086,6 +1105,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row) -> dict:
         "catalog": loot.CATALOG,
         "pet_lines": {k: {"stat": v[0], "name": v[1], "color": v[2]} for k, v in petrules.LINES.items()},
         "settings": settings,
+        "boss": boss_data,
         "screen_key": screen_key(conn) if player["is_gm"] else None,
         "furniture": room_data["furniture"],
         "player_furniture": room_data["player_furniture"],
@@ -1190,6 +1210,9 @@ def undo_ledger(conn: sqlite3.Connection, ledger_id: int, actor_is_gm: bool = Tr
         raise ValueError("Entry not found or already undone")
     if row["kind"] in ("trophy", "habit_target", "habit_week"):
         raise ValueError("Weekly bonuses follow their habit days; undo a habit day instead")
+    if row["kind"] == "bonus" and row["ref_id"] and conn.execute(
+            "SELECT 1 FROM party_bosses WHERE id=?", (row["ref_id"],)).fetchone():
+        raise ValueError("Boss defeat rewards can't be undone")
     # Non-GM can only undo their own recent entries (same calendar day)
     if not actor_is_gm:
         if row["log_date"] != date.today().isoformat():
@@ -3091,6 +3114,13 @@ def save_settings(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) 
             continue
         if key == "backlog_days":
             value = str(max(0, min(60, int(value))))
+        elif key == "boss_hp_per_hero":
+            try:
+                value = str(max(boss.HP_PER_HERO_MIN, min(boss.HP_PER_HERO_MAX, int(value))))
+            except (TypeError, ValueError):
+                raise ValueError("HP per hero must be a whole number")
+        elif key == "boss_on":
+            value = "0" if str(value).strip().lower() in ("0", "false", "off", "no", "") else "1"
         elif isinstance(value, bool):
             value = "1" if value else "0"
         else:
@@ -3101,6 +3131,22 @@ def save_settings(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) 
             (key, value, now_iso()),
         )
     return {r["key"]: r["value"] for r in conn.execute("SELECT * FROM settings")}
+
+
+def skip_boss_week(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    """GM action: skip this week's party boss. Nothing is taken from anyone."""
+    assert_gm_scope(conn, by_player)
+    party_id = data.get("party_id")
+    if party_id in (None, ""):
+        party_id = by_player["party_id"]
+    if party_id in (None, ""):
+        visible = sorted(visible_party_ids(conn, by_player))
+        party_id = visible[0] if visible else None
+    if party_id in (None, ""):
+        raise ValueError("Party not found")
+    party_id = int(party_id)
+    assert_gm_scope(conn, by_player, party_id)
+    return boss.skip_week(conn, party_id)
 
 
 # ---------------------------------------------------------------------------
@@ -3800,6 +3846,8 @@ class Handler(SimpleHTTPRequestHandler):
             return delete_reward(conn, body, p, "armory")
         if path == "/api/settings":
             return save_settings(conn, body, p)
+        if path == "/api/boss/skip":
+            return skip_boss_week(conn, body, p)
         if path == "/api/starter-pack":
             return starter_pack.add_starter_pack(conn, p)
 
