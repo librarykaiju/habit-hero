@@ -23,6 +23,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import boss
+import games
 import loot
 import pets as petrules
 import rooms
@@ -91,6 +92,8 @@ DEFAULT_SETTINGS = {
     "pet_drawings": "0",
     "boss_on": "1",
     "boss_hp_per_hero": str(boss.DEFAULT_HP_PER_HERO),
+    "game_gold": "1",
+    "game_plays_per_day": str(games.DEFAULT_PLAYS_PER_DAY),
 }
 
 # Dice for loot drops and chests. Tests swap this for a seeded or rigged one.
@@ -507,6 +510,17 @@ def _schema_sql() -> str:
             defeated_on TEXT,
             rewarded INTEGER NOT NULL DEFAULT 0,
             UNIQUE(party_id, week_start)
+        );
+
+        CREATE TABLE IF NOT EXISTS game_plays (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            game TEXT NOT NULL,
+            score INTEGER NOT NULL,
+            played_on TEXT NOT NULL,
+            rewarded INTEGER NOT NULL DEFAULT 0,
+            ledger_id INTEGER REFERENCES ledger(id) ON DELETE SET NULL,
+            created TEXT NOT NULL
         );
     """
 
@@ -1029,6 +1043,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
         visible_sorted = sorted(visible)
         boss_party = visible_sorted[0] if visible_sorted else None
     boss_data = boss.boss_payload(conn, boss_party, today)
+    games_data = games.player_games(conn, player, today)
 
     players = []
     for p in conn.execute("SELECT * FROM players ORDER BY name"):
@@ -1106,6 +1121,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
         "pet_lines": {k: {"stat": v[0], "name": v[1], "color": v[2]} for k, v in petrules.LINES.items()},
         "settings": settings,
         "boss": boss_data,
+        "games": games_data,
         "screen_key": screen_key(conn) if player["is_gm"] else None,
         "furniture": room_data["furniture"],
         "player_furniture": room_data["player_furniture"],
@@ -3121,6 +3137,13 @@ def save_settings(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) 
                 raise ValueError("HP per hero must be a whole number")
         elif key == "boss_on":
             value = "0" if str(value).strip().lower() in ("0", "false", "off", "no", "") else "1"
+        elif key == "game_gold":
+            value = "0" if str(value).strip().lower() in ("0", "false", "off", "no", "") else "1"
+        elif key == "game_plays_per_day":
+            try:
+                value = str(max(0, min(games.MAX_PLAYS_PER_DAY, int(value))))
+            except (TypeError, ValueError):
+                raise ValueError("Plays per day must be a whole number")
         elif isinstance(value, bool):
             value = "1" if value else "0"
         else:
@@ -3848,6 +3871,8 @@ class Handler(SimpleHTTPRequestHandler):
             return save_settings(conn, body, p)
         if path == "/api/boss/skip":
             return skip_boss_week(conn, body, p)
+        if path == "/api/game/play":
+            return games.record_play(conn, p, body.get("game"), body.get("score"))
         if path == "/api/starter-pack":
             return starter_pack.add_starter_pack(conn, p)
 

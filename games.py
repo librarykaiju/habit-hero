@@ -1,0 +1,179 @@
+"""Habit Hero pet mini games: short arcade rounds starring the player's own pet.
+
+Rules (see the handoff section "Next feature: pet mini games"):
+- Snack trail is built first (snake style): the pet moves one cell per step on a garden
+  grid (16 x 12 on computers/tablets, 10 x 14 portrait on phones under 600 px, both
+  drawn at 2x), eats treats that appear one at a time, and each treat adds a buddy
+  heart to the line following it. Speed starts about 250 ms a step and rises a little
+  every 5 treats, never faster than 120 ms. Hitting a wall, a flowerpot or the line
+  ends the round with a friendly "Nap time!" card. Road crossing and Paddle play are
+  listed as coming soon until built.
+- No punishment: a bad score never takes anything away. No lives, no cost.
+- A recorded round counts as the pet's daily play (pets._care with PLAY_HAPPY / PLAY_BOND,
+  the same once-a-day rule as the Pat / Play button).
+- Small gold reward: reaching a game's goal score earns +2 gold, at most once per game
+  per day (setting game_gold, default on).
+- Setting game_plays_per_day (default 5) caps rounds per player per day; 0 turns games
+  off (the pet page hides Play and the API refuses plays).
+- Rounds do not need GM approval. Every round writes a ledger row of kind 'game' with a
+  note like "Snack trail: 12 treats" (and the gold when it was paid) so it shows in the
+  history and a GM can undo it.
+- The server trusts the reported score but validates it (whole number, 0..max_score)
+  and enforces the caps. Players only see their own plays and best scores.
+"""
+
+import re
+from datetime import date
+
+DEFAULT_PLAYS_PER_DAY = 5
+MAX_PLAYS_PER_DAY = 50
+GOLD_REWARD = 2
+
+GAMES = [
+    {
+        "id": "snack_trail", "name": "Snack trail", "blurb": "Eat treats and grow a buddy line.",
+        "goal": 10, "goal_text": "10 treats", "unit": "treat", "max_score": 200, "built": True,
+    },
+    {
+        "id": "road_crossing", "name": "Road crossing", "blurb": "Hop past laundry and toys.",
+        "goal": 3, "goal_text": "3 beds", "unit": "bed", "max_score": 999, "built": False,
+    },
+    {
+        "id": "paddle_play", "name": "Paddle play", "blurb": "Bat yarn with a sleepy cat.",
+        "goal": 1, "goal_text": "a win", "unit": "win", "max_score": 99, "built": False,
+    },
+]
+GAME_BY_ID = {g["id"]: g for g in GAMES}
+
+
+def plays_per_day(conn) -> int:
+    from heroes import get_int_setting
+    value = get_int_setting(conn, "game_plays_per_day", DEFAULT_PLAYS_PER_DAY)
+    return max(0, min(MAX_PLAYS_PER_DAY, value))
+
+
+def gold_enabled(conn) -> bool:
+    from heroes import get_setting
+    return str(get_setting(conn, "game_gold", "1")).strip().lower() not in ("0", "false", "off", "no", "")
+
+
+def clean_score(game: dict, score) -> int:
+    """Validate a reported score: a whole number from 0 to the game's sane maximum."""
+    if isinstance(score, bool) or score is None:
+        raise ValueError("Score must be a whole number")
+    if isinstance(score, float):
+        if not score.is_integer():
+            raise ValueError("Score must be a whole number")
+        score = int(score)
+    elif isinstance(score, str):
+        text = score.strip()
+        if not re.fullmatch(r"-?\d+", text):
+            raise ValueError("Score must be a whole number")
+        score = int(text)
+    elif not isinstance(score, int):
+        raise ValueError("Score must be a whole number")
+    if score < 0:
+        raise ValueError("Score can't be negative")
+    if score > game["max_score"]:
+        raise ValueError("That score is too high")
+    return score
+
+
+def _plays_on(conn, player_id: int, day: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) AS c FROM game_plays WHERE player_id=? AND played_on=?",
+        (player_id, day),
+    ).fetchone()["c"]
+
+
+def _best_scores(conn, player_id: int) -> dict:
+    rows = conn.execute(
+        "SELECT game, MAX(score) AS best FROM game_plays WHERE player_id=? GROUP BY game",
+        (player_id,),
+    ).fetchall()
+    return {r["game"]: r["best"] or 0 for r in rows}
+
+
+def _rewarded_today(conn, player_id: int, day: str) -> dict:
+    rows = conn.execute(
+        "SELECT game FROM game_plays WHERE player_id=? AND played_on=? AND rewarded=1",
+        (player_id, day),
+    ).fetchall()
+    return {r["game"]: 1 for r in rows}
+
+
+def note_for(game: dict, score: int) -> str:
+    unit = game["unit"]
+    return f"{game['name']}: {score} {unit}{'' if score == 1 else 's'}"
+
+
+def player_games(conn, player, today: date | None = None) -> dict:
+    """The payload's `games` block for one player: today's plays left and their best scores."""
+    today = today or date.today()
+    day = today.isoformat()
+    limit = plays_per_day(conn)
+    played = _plays_on(conn, player["id"], day)
+    best = _best_scores(conn, player["id"])
+    rewarded = _rewarded_today(conn, player["id"], day)
+    items = [{
+        "id": g["id"], "name": g["name"], "blurb": g["blurb"], "goal": g["goal"],
+        "goal_text": g["goal_text"], "unit": g["unit"], "max_score": g["max_score"],
+        "built": g["built"], "best": best.get(g["id"], 0), "gold_today": bool(rewarded.get(g["id"])),
+    } for g in GAMES]
+    return {
+        "enabled": limit > 0,
+        "plays_per_day": limit,
+        "plays_left": max(0, limit - played),
+        "played_today": played,
+        "gold_on": gold_enabled(conn),
+        "gold_reward": GOLD_REWARD,
+        "list": items,
+    }
+
+
+def record_play(conn, player, game, score, today: date | None = None) -> dict:
+    """Record one finished round: cap check, ledger row, optional gold, pet daily play."""
+    from heroes import add_ledger, petrules, now_iso, _care
+    if not isinstance(game, str) or game not in GAME_BY_ID:
+        raise ValueError("Unknown game")
+    meta = GAME_BY_ID[game]
+    if not meta["built"]:
+        raise ValueError(f"{meta['name']} is coming soon")
+    score = clean_score(meta, score)
+    limit = plays_per_day(conn)
+    if limit <= 0:
+        raise ValueError("Games are turned off")
+    today = today or date.today()
+    day = today.isoformat()
+    played = _plays_on(conn, player["id"], day)
+    if played >= limit:
+        raise ValueError("Your pet is tired, play again tomorrow.")
+    pet = conn.execute(
+        "SELECT * FROM pets WHERE player_id=? AND active=1 ORDER BY id LIMIT 1", (player["id"],)
+    ).fetchone()
+    if pet is None:
+        raise ValueError("No pet yet")
+    if pet["stage"] == "egg":
+        raise ValueError("Eggs can't play yet")
+    goal_met = score >= meta["goal"]
+    already_rewarded = game in _rewarded_today(conn, player["id"], day)
+    gold = GOLD_REWARD if (goal_met and gold_enabled(conn) and not already_rewarded) else 0
+    lid = add_ledger(
+        conn, "game", None, player["id"], player["party_id"], 0, gold, today, player["name"],
+        pending=False, note=note_for(meta, score),
+    )
+    conn.execute(
+        """INSERT INTO game_plays (player_id, game, score, played_on, rewarded, ledger_id, created)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (player["id"], game, score, day, 1 if gold else 0, lid, now_iso()),
+    )
+    played_daily = False
+    if not petrules.played_today(pet["last_play"], today):
+        _care(conn, pet, 0, petrules.PLAY_HAPPY, petrules.PLAY_BOND, played=True)
+        played_daily = True
+    best = max(_best_scores(conn, player["id"]).get(game, 0), score)
+    return {
+        "game": game, "name": meta["name"], "score": score, "goal": meta["goal"],
+        "goal_met": goal_met, "gold": gold, "ledger_id": lid,
+        "plays_left": max(0, limit - (played + 1)), "best": best, "played_daily": played_daily,
+    }
