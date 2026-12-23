@@ -292,6 +292,23 @@ def _schema_sql() -> str:
             created TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            party_id INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+            from_player INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            to_player INTEGER REFERENCES players(id) ON DELETE CASCADE,
+            body TEXT NOT NULL,
+            created TEXT NOT NULL,
+            deleted INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS message_reads (
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            read_at TEXT NOT NULL,
+            PRIMARY KEY (player_id, message_id)
+        );
+
         CREATE TABLE IF NOT EXISTS rewards (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT NOT NULL,
@@ -615,6 +632,7 @@ def init_db():
         rooms.migrate_legacy_spots(conn)
         rooms.reconcile_placements(conn)
         rooms.grant_starter_rooms(conn)
+        purge_old_messages(conn)
 
 
 DEFAULT_IMPORT_PIN = "0000"
@@ -1061,12 +1079,206 @@ def public_player(conn: sqlite3.Connection, p: sqlite3.Row) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Party messages
+# ---------------------------------------------------------------------------
+
+MESSAGE_MAX_CHARS = 200
+MESSAGE_RATE_LIMIT = 20
+MESSAGE_RATE_WINDOW_MINUTES = 60
+MESSAGE_KEEP_DAYS = 30
+MESSAGE_SCREEN_DAYS = 3
+MESSAGE_LIST_LIMIT = 100
+
+
+def _utc_naive_now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def clean_message_body(raw) -> str:
+    """Plain text, trimmed, runs of blank lines collapsed, up to 200 characters."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("Write a message first.")
+    text = raw.replace("\r\n", "\n").replace("\r", "\n").strip()
+    # Three or more line breaks (with or without spaces on the blank lines) become one blank line.
+    text = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", text)
+    if len(text) > MESSAGE_MAX_CHARS:
+        raise ValueError(f"Messages can be up to {MESSAGE_MAX_CHARS} characters.")
+    return text
+
+
+def _message_target(conn: sqlite3.Connection, raw, sender: sqlite3.Row) -> int | None:
+    """None for the whole party, or another member of the sender's party."""
+    if raw is None or (isinstance(raw, str) and raw.strip().lower() in ("", "party", "everyone")):
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+        raise ValueError("Pick who the message is for.")
+    try:
+        target_id = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError("Pick who the message is for.")
+    if target_id == sender["id"]:
+        raise ValueError("Pick someone else, or send it to the whole party.")
+    target = conn.execute("SELECT id, party_id FROM players WHERE id=?", (target_id,)).fetchone()
+    if not target or target["party_id"] is None or target["party_id"] != sender["party_id"]:
+        raise ValueError("That person is not in your party.")
+    return target_id
+
+
+def message_dict(conn: sqlite3.Connection, row: sqlite3.Row, viewer: sqlite3.Row | None = None,
+                 names: dict | None = None, screen: bool = False) -> dict:
+    names = names if names is not None else {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM players")}
+    mine = bool(viewer is not None and viewer["id"] == row["from_player"])
+    can_delete = bool(viewer is not None and not screen and (
+        mine or (row["to_player"] is None and viewer["is_gm"] and is_gm_for(conn, viewer["id"], row["party_id"]))
+    ))
+    return {
+        "id": row["id"],
+        "party_id": row["party_id"],
+        "from_player": row["from_player"],
+        "from_name": names.get(row["from_player"]) or "Someone",
+        "to_player": row["to_player"],
+        "to_name": names.get(row["to_player"]) if row["to_player"] is not None else None,
+        "body": row["body"],
+        "created": row["created"],
+        "mine": mine,
+        "can_delete": can_delete,
+    }
+
+
+def _message_visibility(conn: sqlite3.Connection, viewer: sqlite3.Row) -> tuple[str, list]:
+    """SQL condition + parameters for the non-deleted messages this viewer may see.
+
+    Party messages are visible in the viewer's parties. A private message matches
+    only its sender (from_player) or recipient (to_player) -- never a GM who is
+    neither, and never a third party member.
+    """
+    visible = sorted(visible_party_ids(conn, viewer))
+    clauses = ["m.from_player=?", "m.to_player=?"]
+    params: list = [viewer["id"], viewer["id"]]
+    if visible:
+        clauses.append(f"(m.to_player IS NULL AND m.party_id IN ({','.join('?' for _ in visible)}))")
+        params.extend(visible)
+    return "m.deleted=0 AND (" + " OR ".join(clauses) + ")", params
+
+
+def messages_payload(conn: sqlite3.Connection, viewer: sqlite3.Row, screen: bool = False,
+                     now: datetime | None = None) -> tuple[list[dict], int]:
+    """(messages, unread) the viewer may see, newest last.
+
+    Private messages appear only for their sender and recipient, never for a GM
+    who is neither. A wall screen gets only party messages from the last 3 days
+    and never private messages.
+    """
+    now = now or _utc_naive_now()
+    names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM players")}
+    if screen:
+        visible = sorted(visible_party_ids(conn, viewer))
+        if not visible:
+            return [], 0
+        marks = ",".join("?" for _ in visible)
+        cutoff = (now - timedelta(days=MESSAGE_SCREEN_DAYS)).isoformat()
+        rows = conn.execute(
+            f"""SELECT * FROM messages WHERE deleted=0 AND to_player IS NULL AND created >= ?
+                AND party_id IN ({marks}) ORDER BY created DESC, id DESC LIMIT ?""",
+            (cutoff, *visible, MESSAGE_LIST_LIMIT),
+        ).fetchall()
+        rows = list(reversed(rows))
+        return [message_dict(conn, r, viewer=None, names=names, screen=True) for r in rows], 0
+    where, params = _message_visibility(conn, viewer)
+    rows = conn.execute(
+        f"SELECT m.* FROM messages m WHERE {where} ORDER BY m.created DESC, m.id DESC LIMIT ?",
+        (*params, MESSAGE_LIST_LIMIT),
+    ).fetchall()
+    rows = list(reversed(rows))
+    unread = conn.execute(
+        f"""SELECT COUNT(*) AS c FROM messages m WHERE {where} AND m.from_player<>?
+            AND NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.player_id=? AND r.message_id=m.id)""",
+        (*params, viewer["id"], viewer["id"]),
+    ).fetchone()["c"]
+    return [message_dict(conn, r, viewer=viewer, names=names) for r in rows], int(unread)
+
+
+def send_message(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    body = clean_message_body(data.get("body"))
+    party_id = by_player["party_id"]
+    if party_id is None:
+        raise ValueError("Join a party before sending messages.")
+    to_player = _message_target(conn, data.get("to_player", "party"), by_player)
+    now = _utc_naive_now()
+    since = (now - timedelta(minutes=MESSAGE_RATE_WINDOW_MINUTES)).isoformat()
+    recent = conn.execute(
+        "SELECT COUNT(*) AS c FROM messages WHERE from_player=? AND created>=?", (by_player["id"], since)
+    ).fetchone()["c"]
+    if recent >= MESSAGE_RATE_LIMIT:
+        raise ValueError("Whoa, that's a lot of messages! Take a little break and try again soon.")
+    cur = conn.execute(
+        "INSERT INTO messages (party_id, from_player, to_player, body, created, deleted) VALUES (?, ?, ?, ?, ?, 0)",
+        (party_id, by_player["id"], to_player, body, now.isoformat()),
+    )
+    row = conn.execute("SELECT * FROM messages WHERE id=?", (cur.lastrowid,)).fetchone()
+    return message_dict(conn, row, viewer=by_player)
+
+
+def delete_message(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    try:
+        message_id = int(data.get("id"))
+    except (TypeError, ValueError):
+        raise ValueError("Message not found")
+    row = conn.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
+    if not row or row["deleted"]:
+        raise ValueError("Message not found")
+    mine = row["from_player"] == by_player["id"]
+    gm_party = row["to_player"] is None and bool(by_player["is_gm"]) and is_gm_for(conn, by_player["id"], row["party_id"])
+    if not (mine or gm_party):
+        raise PermissionError("You can only delete your own messages.")
+    conn.execute("UPDATE messages SET deleted=1 WHERE id=?", (message_id,))
+    return {"deleted": message_id}
+
+
+def mark_messages_read(conn: sqlite3.Connection, by_player: sqlite3.Row) -> dict:
+    """Mark every message this player can see as read (per-player read rows)."""
+    where, params = _message_visibility(conn, by_player)
+    now = _utc_naive_now().isoformat()
+    conn.execute(
+        f"""INSERT OR IGNORE INTO message_reads (player_id, message_id, read_at)
+            SELECT ?, m.id, ? FROM messages m WHERE {where}""",
+        (by_player["id"], now, *params),
+    )
+    return {"read": True, "messages_unread": 0}
+
+
+def purge_old_messages(conn: sqlite3.Connection, now: datetime | None = None) -> int:
+    now = now or _utc_naive_now()
+    cutoff = (now - timedelta(days=MESSAGE_KEEP_DAYS)).isoformat()
+    conn.execute("DELETE FROM message_reads WHERE message_id IN (SELECT id FROM messages WHERE created<?)", (cutoff,))
+    return conn.execute("DELETE FROM messages WHERE created<?", (cutoff,)).rowcount
+
+
+def daily_message_cleanup(conn: sqlite3.Connection, now: datetime | None = None) -> int:
+    """Once a day (same place other housekeeping runs), remove messages older than 30 days."""
+    now = now or _utc_naive_now()
+    day = now.date().isoformat()
+    row = conn.execute("SELECT value FROM settings WHERE key='messages_cleaned_on'").fetchone()
+    if row and row["value"] == day:
+        return 0
+    removed = purge_old_messages(conn, now)
+    conn.execute(
+        """INSERT INTO settings (key, value, updated) VALUES ('messages_cleaned_on', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated=excluded.updated""",
+        (day, now.isoformat()),
+    )
+    return removed
+
+
+# ---------------------------------------------------------------------------
 # RPG payload
 # ---------------------------------------------------------------------------
 
 
-def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | None = None) -> dict:
+def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | None = None, screen: bool = False) -> dict:
     """Everything the dashboard and front-end need."""
+    daily_message_cleanup(conn)
+    message_rows, message_unread = messages_payload(conn, player, screen=screen)
     visible = visible_party_ids(conn, player)
     boss_party = player["party_id"]
     if boss_party is None:
@@ -1130,6 +1342,8 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
         "goals": goals,
         "rewards": rewards,
         "quotes": [row_to_dict(r) for r in conn.execute("SELECT * FROM quotes ORDER BY id") if in_visible(r["party_id"])],
+        "messages": message_rows,
+        "messages_unread": message_unread,
         "armory": armory,
         "custom_looks": [custom_look_dict(r) for r in conn.execute("SELECT * FROM custom_looks ORDER BY kind, name")],
         "custom_items": [custom_item_dict(r) for r in conn.execute("SELECT * FROM custom_items ORDER BY name")
@@ -3555,7 +3769,7 @@ class Handler(SimpleHTTPRequestHandler):
                         gm = conn.execute("SELECT * FROM players WHERE is_gm=1 ORDER BY id LIMIT 1").fetchone()
                         if gm is None:
                             raise AuthRequired("Authentication required")
-                        out = rpg_payload(conn, gm)
+                        out = rpg_payload(conn, gm, screen=True)
                         out["screen_key"] = None
                         self._ok(out)
                         return
@@ -3956,6 +4170,12 @@ class Handler(SimpleHTTPRequestHandler):
             return save_quote(conn, body, p)
         if path == "/api/quote/delete":
             return delete_reward(conn, body, p, "quotes")
+        if path == "/api/message":
+            return send_message(conn, body, p)
+        if path == "/api/message/delete":
+            return delete_message(conn, body, p)
+        if path == "/api/messages/read":
+            return mark_messages_read(conn, p)
         if path == "/api/armory":
             return save_armory(conn, body, p)
         if path == "/api/armory/buy":
