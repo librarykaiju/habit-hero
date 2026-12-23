@@ -275,6 +275,7 @@
             </div>
             <div class="actions game-actions-phone">${act("start", "primary", "Start")}${act("pause", "gold", "Pause")}${act("done", "ghost", "Done")}</div>
           </div>
+          <div class="game-phone-audio">${audioButtons()}<p class="muted small-text game-credit">${MUSIC_CREDIT}</p></div>
         </div>
         <aside class="game-side">
           <div class="game-score-row"><div class="game-score"><span class="n" data-snack-score>0</span><span class="l">treats</span></div><span class="game-score-icon" title="Treat">${boneIcon}</span></div>
@@ -288,7 +289,9 @@
             <div><span>Plays left today</span><b><span data-snack-plays>${playsLeft} of ${perDay}</span></b></div>
           </div>
           <div class="actions game-actions desktop-actions">${act("start", "primary", "Start")}${act("pause", "gold", "Pause")}${act("done", "ghost", "Done")}</div>
+          <div class="game-desktop-audio">${audioButtons()}</div>
           <p class="muted small-text"><b>Turn:</b> <span class="game-key">←↑↓→</span> or <span class="game-key">W A S D</span>, or swipe the garden.</p>
+          <p class="muted small-text game-credit game-desktop-audio">${MUSIC_CREDIT}</p>
           <p class="muted small-text">Eat a treat and a buddy joins your line. Every 5 treats ${c.esc(petName)} trots faster. Bump a hedge, a flowerpot or your own line and it's nap time!</p>
         </aside>
       </div>
@@ -296,6 +299,18 @@
   };
 
   // ---------------------------------------------------------------- Snack trail engine
+
+  const audio = () => HH.gameAudio || null; // static/audio.js (music + sound effects)
+  function audioButtons() {
+    const a = audio();
+    if (!a) return "";
+    const b = (kind, label) => {
+      const on = a.isOn(kind);
+      return `<button type="button" class="small ${on ? "" : "ghost"}" data-snack-audio="${kind}" aria-pressed="${on}">${label} ${on ? "on" : "off"}</button>`;
+    };
+    return `<div class="actions game-audio">${b("music", "Music")}${b("sounds", "Sounds")}</div>`;
+  }
+  const MUSIC_CREDIT = `Music: <a href="https://opengameart.org/content/peaceful-times" target="_blank" rel="noopener">“Peaceful Times”</a> by Marcelo Fernández, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC-BY 4.0</a>`;
 
   let game = null;
 
@@ -395,6 +410,7 @@
       G.snake.pop();
     } else {
       G.score += 1;
+      if (audio()) audio().play(G.score === G.goal ? "goal" : "eat");
       G.stepMs = Math.max(MIN_STEP, BASE_STEP - STEP_GAIN * Math.floor(G.score / 5));
       spawnTreat(G);
       updateHud(G);
@@ -487,6 +503,7 @@
     if (G.state === "running" || G.state === "paused") return;
     if (G.playsLeft <= 0) { updateOverlay(G); return; }
     resetRound(G);
+    if (audio()) { audio().start(); audio().play("start"); }
     G.state = "running";
     updateHud(G);
     updateOverlay(G);
@@ -497,9 +514,11 @@
     if (!G || G.removed) return;
     if (G.state === "running") {
       G.state = "paused";
+      if (audio()) audio().pause();
       updateHud(G);
       updateOverlay(G);
     } else if (G.state === "paused") {
+      if (audio()) audio().resume();
       G.state = "running";
       G.lastTs = 0;
       updateHud(G);
@@ -508,6 +527,7 @@
   }
 
   function endRound(G) {
+    if (audio()) audio().play("bump");
     G.state = "ended";
     G.queue = [];
     G.recording = true;
@@ -562,6 +582,7 @@
   function teardown() {
     const G = game;
     if (!G) return;
+    if (audio()) audio().stop();
     G.removed = true;
     if (G.raf) cancelAnimationFrame(G.raf);
     G.listeners.forEach(([t, type, fn, opts]) => { try { t.removeEventListener(type, fn, opts); } catch (e) { /* ignore */ } });
@@ -595,6 +616,18 @@
       if (dirBtn && G.root.contains(dirBtn)) { e.preventDefault(); turn(G, dirBtn.dataset.snackDir); }
     });
     on(G.root, "click", (e) => {
+      const audioBtn = e.target.closest("[data-snack-audio]");
+      if (audioBtn && G.root.contains(audioBtn) && audio()) {
+        e.preventDefault();
+        const kind = audioBtn.dataset.snackAudio;
+        const on = audio().toggle(kind, G.state === "running");
+        G.root.querySelectorAll(`[data-snack-audio="${kind}"]`).forEach((b) => {
+          b.setAttribute("aria-pressed", String(on));
+          b.classList.toggle("ghost", !on);
+          b.textContent = `${kind === "music" ? "Music" : "Sounds"} ${on ? "on" : "off"}`;
+        });
+        return;
+      }
       const dirBtn = e.target.closest("[data-snack-dir]");
       if (dirBtn && G.root.contains(dirBtn)) { e.preventDefault(); if (e.detail === 0) turn(G, dirBtn.dataset.snackDir); return; }
       const actBtn = e.target.closest("[data-snack-act]");

@@ -1145,6 +1145,12 @@ body.kiosk .party-spot .room-svg { height: 560px !important; width: auto !import
 .game-view .game-side .small-text { margin: 0; }
 .game-view .game-key { display: inline-block; border: 2px solid var(--ink); background: var(--paper); padding: 0 .3rem; font-family: var(--display); font-size: .72rem; }
 .game-view .game-phone-top, .game-view .game-phone-controls { display: none; }
+/* Music / Sounds switches and the music credit: in the side panel on wide screens, under the controls on phones. */
+.game-view .game-phone-audio { display: none; }
+.game-view .game-audio { gap: .4rem; }
+.game-view .game-audio button { min-height: 36px; }
+.game-view .game-credit { font-size: .72rem; }
+.game-view .game-credit a { color: inherit; }
 .game-view .dpad { display: grid; grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(3, 48px); gap: 4px; flex: 0 0 auto; }
 .game-view .dpad button { min-height: 48px; min-width: 48px; padding: 0; font-size: 1.15rem; display: grid; place-items: center; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .game-view .dpad span { display: block; }
@@ -1174,6 +1180,8 @@ body.kiosk .party-spot .room-svg { height: 560px !important; width: auto !import
   .game-view .game-body { gap: .45rem; }
   .game-view .game-main { gap: .45rem; }
   .game-view .game-side { display: none; }
+  .game-view .game-phone-audio { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .3rem .6rem; width: 100%; padding: 0 .65rem; box-sizing: border-box; text-align: center; }
+  .game-view .game-phone-audio .game-credit { margin: 0; flex: 1 1 100%; }
   .game-view .game-phone-top { display: flex; align-items: center; justify-content: space-between; gap: .6rem; width: 100%; padding: 0 .65rem; box-sizing: border-box; }
   .game-view .game-phone-top .game-score .n { font-size: 1.8rem; }
   .game-view .game-phone-top .game-score .l { font-size: .8rem; }
