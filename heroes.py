@@ -124,11 +124,11 @@ def level_of(xp: int) -> int:
     return lo
 
 
-def stat_score(xp: int) -> int:
-    """min(30, 10 + floor(sqrt(xp/25)))."""
+def stat_score(xp: int, points: int = 0) -> int:
+    """min(30, 10 + floor(sqrt(xp/25)) + points a game master awarded)."""
     import math
 
-    return min(30, 10 + int(math.isqrt(xp // 25)))
+    return min(30, 10 + int(math.isqrt(xp // 25)) + points)
 
 
 def stat_mod(score: int) -> int:
@@ -361,6 +361,7 @@ def _schema_sql() -> str:
             note TEXT,
             log_date TEXT NOT NULL,
             by TEXT,
+            stat_point TEXT,
             pending INTEGER NOT NULL DEFAULT 0,
             undone INTEGER NOT NULL DEFAULT 0,
             created TEXT NOT NULL,
@@ -599,6 +600,7 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str)
 def _migrate(conn: sqlite3.Connection):
     """Additive schema changes for databases created by older versions."""
     _ensure_column(conn, "quests", "stat", "TEXT")
+    _ensure_column(conn, "ledger", "stat_point", "TEXT")
     _ensure_column(conn, "quests", "hidden", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "quests", "bounty", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "quests", "bounty_since", "TEXT")
@@ -1048,6 +1050,19 @@ def player_stat_xp(conn: sqlite3.Connection, player_id: int) -> dict:
     return out
 
 
+def player_stat_points(conn: sqlite3.Connection, player_id: int) -> dict:
+    """Whole points a game master awarded with a bonus, on top of what XP earns."""
+    out = {st: 0 for st in STATS}
+    for r in conn.execute(
+        """SELECT stat_point, COUNT(*) AS c FROM ledger
+           WHERE player_id=? AND stat_point IS NOT NULL AND pending=0 AND undone=0 GROUP BY stat_point""",
+        (player_id,),
+    ):
+        if r["stat_point"] in out:
+            out[r["stat_point"]] = r["c"]
+    return out
+
+
 def week_summary(conn: sqlite3.Connection, player_id: int, today: date | None = None) -> dict:
     """This week's progress for one hero (Monday start), counting pending entries separately."""
     today = today or date.today()
@@ -1099,6 +1114,7 @@ def public_player(conn: sqlite3.Connection, p: sqlite3.Row) -> dict:
     d["has_password"] = bool(p["password_hash"])
     d["level"] = level_of(d.get("xp", 0))
     d["stats"] = player_stat_xp(conn, p["id"])
+    d["stat_points"] = player_stat_points(conn, p["id"])
     d["cls"] = player_class(p)
     d["look"] = player_look(p)
     d["week"] = week_summary(conn, p["id"])
@@ -3589,9 +3605,16 @@ def give_bonus(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     xp = int(data.get("xp", 0))
     gold = int(data.get("gold", 0))
     reason = data.get("reason", "bonus")
+    stat_point = data.get("stat_point") or None
+    if stat_point is not None and stat_point not in STATS:
+        raise ValueError(f"Unknown stat: {stat_point}")
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to bonus this player")
     assert_gm_scope(conn, by_player)
+    if stat_point:
+        score = stat_score(player_stat_xp(conn, player_id)[stat_point], player_stat_points(conn, player_id)[stat_point])
+        if score >= 30:
+            raise ValueError(f"{stat_point} is already at 30, the highest it goes")
     lid = add_ledger(
         conn,
         "bonus",
@@ -3605,7 +3628,9 @@ def give_bonus(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         pending=False,
         note=reason,
     )
-    return {"ledger_id": lid}
+    if stat_point:
+        conn.execute("UPDATE ledger SET stat_point=? WHERE id=?", (stat_point, lid))
+    return {"ledger_id": lid, "stat_point": stat_point}
 
 
 def gm_undo(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:

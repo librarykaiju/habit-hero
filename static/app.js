@@ -98,7 +98,8 @@
     const lo = levelFloor(l), hi = levelFloor(l + 1);
     return { level: l, next: hi, pct: Math.max(0, Math.min(100, Math.round(((xp || 0) - lo) / (hi - lo) * 100))) };
   }
-  function statScore(xp) { return Math.min(30, 10 + Math.floor(Math.sqrt(Math.floor((xp || 0) / 25)))); }
+  // Points are whole stat points a game master gave with a bonus.
+  function statScore(xp, points) { return Math.min(30, 10 + Math.floor(Math.sqrt(Math.floor((xp || 0) / 25))) + (points || 0)); }
   function statMod(score) { return Math.floor((score - 10) / 2); }
   function heroColor(p) { return (p && p.color) || PILLS[4]; }
   function jsonList(v) {
@@ -601,7 +602,7 @@
     const lp = levelProgress(me.xp);
     const cls = me.cls || "Adventurer";
     const stats = STATS.map((s) => {
-      const score = statScore((me.stats || {})[s]);
+      const score = statScore((me.stats || {})[s], (me.stat_points || {})[s]);
       const mod = statMod(score);
       return `<div class="stat-box"><div class="abbr">${s}</div><div class="what">${esc(STAT_NAMES[s])}</div><div class="score">${score}</div><span class="mod">${mod >= 0 ? "+" : ""}${mod}</span></div>`;
     }).join("");
@@ -688,7 +689,7 @@
     if (!mine.length) return `<p class="empty">Nothing logged yet. Tick a habit or finish a quest above.</p>`;
     return `<div class="table-wrap"><table><thead><tr><th>Day</th><th>What</th><th>XP</th><th>Gold</th><th></th></tr></thead><tbody>
       ${mine.map((l) => `<tr class="${l.undone ? "undone" : ""}">
-        <td>${esc(fmtDay(l.log_date))}</td><td>${esc(l.note || l.kind)}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}</td>
+        <td>${esc(fmtDay(l.log_date))}</td><td>${esc(l.note || l.kind)}${l.stat_point ? ` <span class="pill tag">+1 ${esc(l.stat_point)}</span>` : ""}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}</td>
         <td class="num">${l.xp}</td><td class="num">${l.gold}</td>
         <td>${!l.undone && !l.pending && l.log_date === today() && ["quest", "habit", "fit"].includes(l.kind) ? `<button class="small ghost" data-act="undo" data-id="${l.id}">Undo</button>` : ""}</td>
       </tr>`).join("")}</tbody></table></div>
@@ -957,7 +958,9 @@
     return panel("Bonus", PILLS[3], "~/gm/bonus.txt", `
       <form class="form" data-form="bonus">
         <div class="form-row"><label>Hero</label><select name="player_id">${options((state.payload.players || []).map((p) => [p.id, p.name]))}</select></div>
-        <div class="form-row"><label>XP</label><input type="number" name="xp" value="10" min="0"><label style="min-width:auto">Gold</label><input type="number" name="gold" value="0" min="0"></div>
+        <div class="form-row"><label>XP</label><input type="number" name="xp" value="10" min="0"></div>
+        <div class="form-row"><label>Gold</label><input type="number" name="gold" value="0" min="0"></div>
+        <div class="form-row"><label>Stat point</label><select name="stat_point">${options([["", "None"]].concat(STATS.map((s) => [s, `+1 ${s}: ${STAT_NAMES[s]}`])))}</select></div>
         <div class="form-row"><label>Why</label><input name="reason" placeholder="Helped a neighbor" required></div>
         <div class="actions"><button class="gold" type="submit">Give bonus</button></div>
       </form>`);
@@ -1799,7 +1802,7 @@
     const rows = (state.payload.ledger || []).slice(0, 40);
     return panel("Activity log", PILLS[1], "~/gm/ledger.txt", rows.length ? `<div class="table-wrap"><table>
       <thead><tr><th>Day</th><th>Hero</th><th>What</th><th>XP</th><th>Gold</th><th>By</th><th></th></tr></thead><tbody>
-      ${rows.map((l) => `<tr class="${l.undone ? "undone" : ""}"><td>${esc(fmtDay(l.log_date))}</td><td>${esc(nameOf(l.player_id))}</td><td>${esc(l.note || l.kind)}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}</td>
+      ${rows.map((l) => `<tr class="${l.undone ? "undone" : ""}"><td>${esc(fmtDay(l.log_date))}</td><td>${esc(nameOf(l.player_id))}</td><td>${esc(l.note || l.kind)}${l.stat_point ? ` <span class="pill tag">+1 ${esc(l.stat_point)}</span>` : ""}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}</td>
         <td class="num">${l.xp}</td><td class="num">${l.gold}</td><td>${esc(l.by || "")}</td>
         <td>${!l.undone && !l.pending && l.kind !== "trophy" && !(l.kind === "bonus" && l.ref_id) ? `<button class="small ghost" data-act="undo" data-id="${l.id}">Undo</button>` : ""}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="empty">Nothing logged yet.</p>`);
@@ -2042,7 +2045,7 @@
       color: d.color, accent: d.accent, pixels: forgePixels(state.furn),
     }).then((r) => { state.edit.furniture = null; state.furn = null; return r; }), (r) => `${r ? r.name : "Furniture"} added to the Furniture shop.`),
     give: (f, d) => act(() => api("POST", "/items/give", { item_key: d.item_key, player_id: +d.player_id }), `Given to ${nameOf(+d.player_id)}.`),
-    bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, reason: d.reason }), "Bonus given."),
+    bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, stat_point: d.stat_point || null, reason: d.reason }), (r) => `Bonus given.${r && r.stat_point ? ` +1 ${r.stat_point}!` : ""}`),
     quest: (f, d) => act(() => api("POST", "/quest", {
       id: intOrNull(d.id), title: d.title, diff: d.diff, stat: d.stat, stats: [d.stat], repeats: parseInt(d.repeats, 10) || 1,
       party_id: intOrNull(d.party_id), assigned_to: ids(d.assigned_to), template: !!d.template,
@@ -2430,7 +2433,7 @@
       const feedBody = feed.length ? `<ul class="party-feed">${feed.map((l) => {
         const p = byId[l.player_id];
         const what = l.kind === "reward" ? `cashed in ${esc(l.note || "a reward")}` : esc(l.note || l.kind);
-        return `<li><i style="background:${esc(heroColor(p))}"></i><b>${esc(p.name)}</b> ${l.kind === "reward" ? what : `· ${what}`}${l.xp ? ` <span class="num">+${l.xp} XP</span>` : ""}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}<span class="when">${l.log_date === t ? "today" : "yesterday"}</span></li>`;
+        return `<li><i style="background:${esc(heroColor(p))}"></i><b>${esc(p.name)}</b> ${l.kind === "reward" ? what : `· ${what}`}${l.xp ? ` <span class="num">+${l.xp} XP</span>` : ""}${l.stat_point ? ` <span class="num">+1 ${esc(l.stat_point)}</span>` : ""}${l.pending ? ` <span class="pill tag">waiting</span>` : ""}<span class="when">${l.log_date === t ? "today" : "yesterday"}</span></li>`;
       }).join("")}</ul>` : `<p class="empty">Nothing yet today. Who's first?</p>`;
 
       const tot = players.reduce((a, p) => {
