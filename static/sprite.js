@@ -566,6 +566,21 @@
     return toSvg(shade(paint(l, gearBySlot(o.gear))), o.label);
   };
 
+  // A plain wooden doll the size of a human hero, for drawing gear on. It has no
+  // hair, clothes or face, only faint eye marks to help place masks and hats.
+  HH.mannequinSvg = function (label) {
+    const g = paint(normalizeLook({ hairStyle: "bald" }), {}), wood = "#d2a679", eyes = mix(wood, INK, 0.35);
+    g.cells.forEach((c, i) => {
+      if (!c) return;
+      const y = Math.floor(i / W), eye = c.l === "face" && y < g.meta.t + 10;
+      if (eye) { c.c = eyes; return; }
+      c.c = wood;
+      if (c.l === "face") c.l = "head";
+      else if (c.l === "trimx") c.l = "body";
+    });
+    return toSvg(shade(g), label || "Mannequin");
+  };
+
   // Convenience for a player row plus the payload's inventory.
   HH.playerAvatar = function (player, payload, color) {
     const gear = ((payload && payload.inventory) || []).filter((i) => i.player_id === player.id && i.equipped);

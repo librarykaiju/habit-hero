@@ -38,6 +38,7 @@
   const state = {
     token: localStorage.getItem(TOKEN_KEY),
     tab: localStorage.getItem(TAB_KEY) || "character",
+    forgeModel: localStorage.getItem("habit_hero_forge_model") || "mannequin",
     gmSection: localStorage.getItem("habit_hero_gm_section") || "today",
     logAll: false,
     sheetTab: localStorage.getItem("habit_hero_sheet_tab") || "habits",
@@ -1085,11 +1086,19 @@
   function forgePixels(f) { return [...f.px].map(([k, p]) => { const [x, y] = k.split(",").map(Number); return [x, y, p]; }); }
   function forgeItem(f) { return { slot: f.slot, pixels: forgePixels(f), color: f.color, accent: f.accent, shape: "custom", equipped: 1 }; }
 
-  // The ghost hero is always a plain human, because forged gear is drawn on one.
-  // It has no beard, so the whole chest shows; the previews keep the beard.
+  // What gear is drawn on: a plain mannequin, or the player's own hero. Short races
+  // show as a human, because forged gear is drawn at human height.
   function forgeGhost() {
-    const look = { ...(state.me.look || {}), race: "human", beardStyle: "none" };
-    return HH.avatarSvg ? HH.avatarSvg(look, { color: heroColor(state.me) }) : "";
+    if (!HH.avatarSvg) return "";
+    if (state.forgeModel !== "hero") return HH.mannequinSvg();
+    const look = { ...(state.me.look || {}) }, custom = HH.customLooks && HH.customLooks.race[look.race];
+    if (look.race === "halfling" || (custom && custom.short)) look.race = "human";
+    return HH.avatarSvg(look, { color: heroColor(state.me) });
+  }
+  function forgeModelSwitch() {
+    const cur = state.forgeModel === "hero" ? "hero" : "mannequin";
+    return `<div class="model-switch" role="group" aria-label="Draw on"><span>Draw on</span>${[["mannequin", "Mannequin"], ["hero", "My hero"]].map(([k, label]) =>
+      `<button type="button" class="small ${k === cur ? "primary" : ""}" data-act="forge-model" data-model="${k}" aria-pressed="${k === cur}">${label}</button>`).join("")}</div>`;
   }
   function forgeLayer(f) {
     const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
@@ -1258,6 +1267,7 @@
       ${templatePicker(f)}
       ${studio("forge", "item", {
         paints: FORGE_PAINTS.map(([p, label]) => [p, label, pal[p]]),
+        above: forgeModelSwitch(),
         canvas: `<g opacity=".35">${forgeGhost()}</g><g id="forge-px">${forgeLayer(f)}</g>`,
         colorFields: `<div class="studio-colors"><label>Main <input type="color" name="color" value="${esc(f.color)}"></label><label>Accent <input type="color" name="accent" value="${esc(f.accent)}"></label></div>`,
         settings: `
@@ -1266,7 +1276,7 @@
           <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, f.rarity)}</select></div>`,
         title: f.id ? "Edit gear" : "New gear",
         previews: `<div id="forge-previews" class="forge-previews">${forgePreviews(f)}</div>`,
-        note: "Draw on the faded hero. Worn gear gets an ink outline and fits every race. As a trophy, Main turns into leather, iron, gold, crystal or flame as the weeks add up.",
+        note: "Draw on the faded figure. Worn gear gets an ink outline and fits every race. As a trophy, Main turns into leather, iron, gold, crystal or flame as the weeks add up.",
         save: f.id ? "Save gear" : "Forge it", cancelKind: f.id ? "item" : "",
       })}
       <h4 style="margin-top:1.5rem">${state.me.is_gm ? "Your gear" : "Party gear"}</h4>
@@ -1317,6 +1327,7 @@
         </div>
       </aside>
       <div class="studio-stage">
+        ${o.above || ""}
         <svg id="${ed}-canvas" class="pixel-canvas ${st.grid === false ? "no-grid" : ""}" viewBox="0 0 ${gw} ${gh}"${o.style ? ` style="${esc(o.style)}"` : ""} shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
           ${o.canvas}<g class="forge-grid">${gridLines(gw, gh)}</g>
         </svg>
@@ -1958,6 +1969,7 @@
       const look = (state.payload.custom_looks || []).find((c) => c.id === +el.dataset.id);
       if (look) exportDesign("look", look);
     },
+    "forge-model": (el) => { state.forgeModel = el.dataset.model; localStorage.setItem("habit_hero_forge_model", el.dataset.model); render(); },
     "forge-template": (el) => applyTemplate(el.dataset.key),
     "forge-clear": () => { remember("forge"); state.forge.px = new Map(); refreshForge(); },
     "item-delete": (el) => confirm("Delete this item from the library?") && act(() => api("POST", "/items/delete", { id: +el.dataset.id }), "Item deleted."),
