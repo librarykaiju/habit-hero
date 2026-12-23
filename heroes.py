@@ -951,7 +951,7 @@ def player_class(player: sqlite3.Row | dict, default: str = "Adventurer") -> str
 # Avatar look choices. Purely cosmetic; must match static/sprite.js.
 LOOK_CHOICES = {
     "race": {"human", "elf", "halfling", "catfolk"},
-    "body": {"m", "f"},
+    "body": {"m", "f", "n"},  # he, she, they
     "hairStyle": {"short", "long", "ponytail", "bun", "curly", "spiky", "mohawk", "bald"},
     "beardStyle": {"none", "short", "full"},
     "outfit": {"tunic", "robe", "plate"},

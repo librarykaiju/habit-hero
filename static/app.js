@@ -1588,7 +1588,7 @@
     const key = { hair: "hairStyle", beard: "beardStyle", race: "race" }[m.kind];
     const mine = HH.normalizeLook(state.me.look, heroColor(state.me));
     const looks = m.kind === "race"
-      ? [[{ body: "m", skin: m.skins[0] }, "Male"], [{ body: "f", skin: m.skins[Math.min(2, m.skins.length - 1)] }, "Female"], [{ body: "m", skin: m.skins[m.skins.length - 1], hairStyle: "long" }, "Long hair"]]
+      ? [[{ body: "m", skin: m.skins[0] }, "He"], [{ body: "f", skin: m.skins[Math.min(2, m.skins.length - 1)] }, "She"], [{ body: "n", skin: m.skins[m.skins.length - 1], hairStyle: "long" }, "They, long hair"]]
       : [[{ body: "m", race: "human" }, "Human"], [{ body: "f", race: "halfling", hair: "#e9b82f", beard: "#e9b82f" }, "Halfling"], [{ body: "m", race: "elf", hair: "#3a3638", beard: "#3a3638" }, "Elf"]];
     return withPreview(m, () => looks.map(([extra, label]) => {
       const look = { ...mine, hairStyle: m.kind === "hair" ? "custom:preview" : mine.hairStyle, beardStyle: "none", ...extra, [key]: "custom:preview" };

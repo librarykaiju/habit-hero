@@ -17,7 +17,7 @@ build step.
 - **Habits** ticked by day, with a weekly aim. Missed days never cost anything. Players can pick new ones from a list, with a short wait after each so they add them slowly.
 - **Goals** a player proposes, or picks from a list of ideas, and the game master signs off.
 - **Fitness** minutes with a weekly target.
-- **Pixel avatars.** Pick a race (human, elf, halfling or cat-folk), a male or female body, hair, beard, outfit and colors. Equipped gear shows on the hero. Looks are cosmetic only.
+- **Pixel avatars.** Pick a race (human, elf, halfling or cat-folk), a body (he, she or they), hair, beard, outfit and colors. Equipped gear shows on the hero. Looks are cosmetic only.
 - **Six stats** (STR, CON, DEX, INT, WIS, CHA) that grow from what each player actually does.
 - **Loot.** Quests, habit days, workouts and goals can drop gear, from common to legendary. Level-ups open a chest.
 - **Habit trophies** for every week a habit's aim is met. They upgrade from leather to iron, gold, crystal and ember.
