@@ -759,6 +759,12 @@ class TestServer(unittest.TestCase):
         self.request("POST", "/api/character", {"look": {"hairStyle": "mohawk"}}, token=gm_token)
         _, me = self.request("GET", "/api/me", token=gm_token)
         self.assertEqual((me["look"]["race"], me["look"]["hairStyle"]), ("catfolk", "mohawk"))
+        # He, she and they are all saved.
+        for body in ("m", "f", "n"):
+            status, _ = self.request("POST", "/api/character", {"look": {"body": body}}, token=gm_token)
+            self.assertEqual(status, 200, body)
+            _, me = self.request("GET", "/api/me", token=gm_token)
+            self.assertEqual(me["look"]["body"], body)
         for bad in ({"race": "dragon"}, {"body": "x"}, {"skin": "red"}, {"hair": "#12345"}):
             status, err = self.request("POST", "/api/character", {"look": bad}, token=gm_token)
             self.assertEqual(status, 400, (bad, err))

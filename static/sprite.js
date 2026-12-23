@@ -20,7 +20,7 @@
     halfling: { label: "Halfling", skins: ["#f5c9a0", "#e2ad84", "#c68a5c", "#8d5a3a"] },
     catfolk: { label: "Cat-folk", skins: ["#f2a65a", "#efe3cf", "#9e9e9e", "#b5835a", "#3a3638"] },
   };
-  const BODIES = { m: "Male", f: "Female" };
+  const BODIES = { m: "He", f: "She", n: "They" };
   const HAIR_STYLES = { short: "Short", long: "Long", ponytail: "Ponytail", bun: "Bun", curly: "Curly", spiky: "Spiky", mohawk: "Mohawk", bald: "Bald" };
   const BEARDS = { none: "None", short: "Short", full: "Full" };
   const OUTFITS = { tunic: "Tunic", robe: "Robe", plate: "Plate" };
@@ -128,6 +128,7 @@
     const gear = {}, forged = {};
     Object.entries(allGear || {}).forEach(([slot, it]) => { (it.forged ? forged : gear)[slot] = it; });
     const fem = look.body === "f";
+    const slim = fem || look.body === "n"; // They: the slim frame with straight sides and a plain face
     const cRace = CUSTOM.race[look.race], cHair = CUSTOM.hair[look.hairStyle], cBeard = CUSTOM.beard[look.beardStyle];
     const half = look.race === "halfling" || !!(cRace && cRace.short), elf = look.race === "elf", cat = look.race === "catfolk";
     const skin = look.skin, hair = look.hair;
@@ -135,8 +136,8 @@
     const hx0 = elf ? 10 : 9, hx1 = MIRROR(hx0); // head left and right
     const T0 = t + 15;                    // torso top
     const legTop = T0 + 9, feetY = 38;
-    const sh0 = fem ? 11 : 10;            // shoulder left edge
-    const armX = fem ? 9 : 8;             // left arm column
+    const sh0 = slim ? 11 : 10;           // shoulder left edge
+    const armX = slim ? 9 : 8;            // left arm column
     const handY = T0 + 7;
     const c1 = gear.body ? gear.body.color : look.c1;
     const t0 = t;
@@ -320,6 +321,7 @@
       // sides
       g.both(hx0, t + 5, hx0, t + 8, hair, "hair");
       if (style === "long" || (fem && style !== "spiky")) g.both(hx0, t + 5, hx0, t + 12, hair, "hair");
+      else if (look.body === "n" && style !== "spiky") g.both(hx0, t + 5, hx0, t + 10, hair, "hair");
       if (style === "spiky") {
         [hx0 + 2, 15, hx1 - 3].forEach((x) => { g.rect(x, t - 2, x + 1, t - 2, hair, "hair"); g.dot(x + (x < 16 ? 0 : 1), t - 3, hair, "hair"); });
       } else if (style === "curly") {
