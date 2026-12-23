@@ -31,7 +31,7 @@
     { id: "pet", label: "Pet", color: PILLS[0] },
     { id: "room", label: "Room", color: PILLS[1] },
     { id: "gm", label: "Game master", color: PILLS[2], gm: true },
-    { id: "workshop", label: "Workshop", color: PILLS[7], gm: true },
+    { id: "workshop", label: "Workshop", color: PILLS[7] },
   ];
 
   const state = {
@@ -113,7 +113,7 @@
   const SCREEN_KEY = new URLSearchParams(location.search).get("screen") || "";
 
   async function api(method, path, body) {
-    const opts = { method, headers: { "Content-Type": "application/json" } };
+    const opts = { method, headers: { "Content-Type": "application/json" }, cache: "no-store" };
     if (state.token) opts.headers.Authorization = "Bearer " + state.token;
     else if (SCREEN_KEY) opts.headers["X-Screen-Key"] = SCREEN_KEY;
     if (body !== undefined) opts.body = JSON.stringify(body);
@@ -163,6 +163,7 @@
   async function loadPayload() {
     state.payload = await api("GET", "/payload");
     state.me = state.payload.me;
+    lastFresh = Date.now();
     if (HH.setCustomLooks) HH.setCustomLooks(state.payload.custom_looks);
     document.documentElement.style.setProperty("--hero", heroColor(state.me));
   }
@@ -401,6 +402,7 @@
           <span class="pill gold"><span class="num">${me.gold || 0}</span> gold</span>
           <div class="header-links">
             <a class="pill" href="party.html">Party view</a>
+            <button class="small" data-act="refresh" title="Get the latest from the server">Refresh</button>
             <button class="small ${state.tab === "settings" ? "primary" : ""}" data-act="tab" data-tab="settings" aria-pressed="${state.tab === "settings"}">Settings</button>
             <button class="small ghost" data-act="logout">Log out</button>
           </div>
@@ -416,6 +418,7 @@
         </nav>
         <div class="menu-links">
           <a class="pill" href="party.html">Party view</a>
+          <button class="small" data-act="refresh">Refresh</button>
           <button class="small ${state.tab === "settings" ? "primary" : ""}" data-act="tab" data-tab="settings">Settings</button>
           <button class="small ghost" data-act="logout">Log out</button>
         </div>
@@ -432,7 +435,7 @@
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
     if (id === "room") return HH.renderRoom ? HH.renderRoom(ctx()) : panel("Room", PILLS[1], "", `<p class="empty">Your room is getting ready.</p>`);
     if (id === "gm") return renderGM();
-    if (id === "workshop") return state.me.is_gm ? `<div class="workshop">${state.workshop === "look" ? gmModeler() : state.workshop === "furniture" ? gmFurniture() : gmItems()}</div>` : renderCharacter();
+    if (id === "workshop") return `<div class="workshop">${state.workshop === "look" ? gmModeler() : state.workshop === "furniture" ? gmFurniture() : gmItems()}</div>`;
     if (id === "settings") return renderSettings();
     return renderCharacter();
   }
@@ -1036,7 +1039,7 @@
         <div class="rar">${esc((FURN_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1])} · ${esc(i.rarity)} · ${i.price} g${isOfficial ? ` · by ${esc(i.artist || "Unknown artist")}` : ""}</div>
         ${isOfficial
           ? `<div class="actions"><span class="pill tag">official</span></div>`
-          : `<div class="actions"><button class="small" data-act="edit" data-kind="furniture" data-id="${i.id}">Edit</button><button class="small" data-act="submit-furniture" data-id="${i.id}">Submit as official</button><button class="small danger" data-act="furniture-delete" data-id="${i.id}">Delete</button></div>`}
+          : designActions(i, "furniture")}
       </div>`;
     const official = items.filter((i) => i.official);
     const mine = items.filter((i) => !i.official);
@@ -1053,13 +1056,13 @@
           <div class="form-row"><label>Name</label><input name="name" required maxlength="40" value="${esc(f.name)}" placeholder="Bookshelf"></div>
           <div class="form-row"><label>Goes in</label><select name="slot">${options(FURN_SLOTS, f.slot)}</select></div>
           <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, f.rarity)}</select></div>
-          <div class="form-row"><label>Price</label><input type="number" name="price" min="0" value="${esc(f.price)}" placeholder="${FURN_PRICES[f.rarity] || 20}"> <span>gold</span></div>`,
+          ${state.me.is_gm ? `<div class="form-row"><label>Price</label><input type="number" name="price" min="0" value="${esc(f.price)}" placeholder="${FURN_PRICES[f.rarity] || 20}"> <span>gold</span></div>` : ""}`,
         title: f.id ? "Edit furniture" : "New furniture",
         previews: `<div id="furn-preview" class="furn-preview">${HH.furnIcon ? HH.furnIcon(furnPreview(f)) : ""}</div>`,
         note: `Canvas ${m.cw} x ${m.ch} px (${m.fw} x ${m.fh} tile footprint${m.overhang ? ` + ${m.overhang} px overhang` : ", no overhang"}). Cyan outline marks the footprint area${m.overhang ? "; the orange hatched band is the overhang above it" : ""}.`,
         save: f.id ? "Save furniture" : "Add furniture", cancelKind: f.id ? "furniture" : "",
       })}
-      <h4 style="margin-top:1.5rem">Your furniture</h4>
+      <h4 style="margin-top:1.5rem">${state.me.is_gm ? "Your furniture" : "Party furniture"}</h4>
       ${list}
       <h4 style="margin-top:1.5rem">Official designs</h4>
       ${officialList}`);
@@ -1080,7 +1083,7 @@
         <div class="rar">${esc(i.rarity)} · ${esc((ITEM_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1].split(" (")[0])}${isOfficial ? ` · by ${esc(i.artist || "Unknown artist")}` : ""}</div>
         ${isOfficial
           ? `<div class="actions"><span class="pill tag">official</span></div>`
-          : `<div class="actions"><button class="small" data-act="edit" data-kind="item" data-id="${i.id}">Edit</button><button class="small" data-act="submit-item" data-id="${i.id}">Submit as official</button><button class="small danger" data-act="item-delete" data-id="${i.id}">Delete</button></div>`}
+          : designActions(i, "item")}
       </div>`;
     const list = mine.length ? `<div class="item-grid">${mine.map((i) => tile(i, false)).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
     const officialList = official.length ? `<div class="item-grid">${official.map((i) => tile(i, true)).join("")}</div>` : `<p class="empty">No official designs loaded yet.</p>`;
@@ -1098,16 +1101,16 @@
         note: "Draw on the faded hero. Worn gear gets an ink outline and fits every race. As a trophy, Main turns into leather, iron, gold, crystal or flame as the weeks add up.",
         save: f.id ? "Save gear" : "Forge it", cancelKind: f.id ? "item" : "",
       })}
-      <h4 style="margin-top:1.5rem">Your gear</h4>
+      <h4 style="margin-top:1.5rem">${state.me.is_gm ? "Your gear" : "Party gear"}</h4>
       ${list}
       <h4 style="margin-top:1.5rem">Official designs</h4>
       ${officialList}
-      <h4 style="margin-top:1.25rem">Give an item</h4>
+      ${state.me.is_gm ? `<h4 style="margin-top:1.25rem">Give an item</h4>
       <form class="form" data-form="give">
         <div class="form-row"><label>Item</label><select name="item_key">${options(everyItem)}</select></div>
         <div class="form-row"><label>To</label><select name="player_id">${options((state.payload.players || []).map((p) => [p.id, p.name]))}</select></div>
         <div class="actions"><button class="primary" type="submit">Give it</button></div>
-      </form>`);
+      </form>` : ""}`);
   }
 
   // A Pixels-style editor: tools on the left, the canvas in the middle,
@@ -1161,6 +1164,17 @@
         <div class="actions"><button class="primary" type="submit">${esc(o.save)}</button>${o.cancelKind ? `<button type="button" class="small ghost" data-act="edit" data-kind="${o.cancelKind}" data-id="">Cancel</button>` : ""}</div>
       </aside>
     </form>`;
+  }
+
+  // Everyone can draw in the Workshop. Game masters manage every design;
+  // other players edit and delete only their own.
+  function designActions(i, kind) {
+    const me = state.me;
+    if (!me.is_gm && i.created_by !== me.id) {
+      const by = (state.payload.players || []).find((p) => p.id === i.created_by);
+      return by ? `<div class="actions"><span class="pill tag">by ${esc(by.name)}</span></div>` : "";
+    }
+    return `<div class="actions"><button class="small" data-act="edit" data-kind="${kind}" data-id="${i.id}">Edit</button>${me.is_gm ? `<button class="small" data-act="submit-${kind}" data-id="${i.id}">Submit as official</button>` : ""}<button class="small danger" data-act="${kind}-delete" data-id="${i.id}">Delete</button></div>`;
   }
 
   function workshopTabs() {
@@ -1458,7 +1472,7 @@
         <div class="nm">${esc(c.name)}</div><div class="rar">${esc(kindName(c.kind))}${isOfficial ? ` · by ${esc(c.artist || "Unknown artist")}` : ""}</div>
         ${isOfficial
           ? `<div class="actions"><span class="pill tag">official</span></div>`
-          : `<div class="actions"><button class="small" data-act="edit" data-kind="look" data-id="${c.id}">Edit</button><button class="small" data-act="submit-look" data-id="${c.id}">Submit as official</button><button class="small danger" data-act="look-delete" data-id="${c.id}">Delete</button></div>`}</div>`;
+          : designActions(c, "look")}</div>`;
     };
     const officialLooks = list.filter((c) => c.official);
     const myLooks = list.filter((c) => !c.official);
@@ -1486,7 +1500,7 @@
         note: `You draw on a bald hero. ${hint} Drawings fit halflings, and helmets hide modeled hair.`,
         save: m.id ? "Save" : "Add it", cancelKind: m.id ? "look" : "",
       })}
-      <h4 style="margin-top:1.5rem">Your looks</h4>
+      <h4 style="margin-top:1.5rem">${state.me.is_gm ? "Your looks" : "Party looks"}</h4>
       ${rows}
       <h4 style="margin-top:1.5rem">Official designs</h4>
       ${officialRows}`);
@@ -1738,6 +1752,7 @@
     "draw-undo": (el) => stepHistory(el.dataset.ed, true),
     "draw-redo": (el) => stepHistory(el.dataset.ed, false),
     workshop: (el) => { state.workshop = el.dataset.tab; render(); },
+    refresh: () => freshen(true),
     "quote-delete": (el) => act(() => api("POST", "/quote/delete", { id: +el.dataset.id }), "Taken off the bookshelf."),
     "sheet-tab": (el) => { state.sheetTab = el.dataset.tab; localStorage.setItem("habit_hero_sheet_tab", el.dataset.tab); render(); },
     "log-more": () => { state.logAll = !state.logAll; render(); },
@@ -2256,6 +2271,48 @@
       showLogin(false, "Could not reach the server: " + err.message);
     }
   }
+
+  // ------------------------------------------------------------ staying fresh
+  // The Home Screen app has no reload button and can sit open for days, so it
+  // checks for new data (and a new version of the app) when it comes back to the
+  // front, every couple of minutes while open, and when Refresh is pressed.
+  const loadedVersion = (document.querySelector('script[src*="app.js?v="]') || { src: "" }).src.split("v=")[1] || "";
+  let lastFresh = Date.now();
+  let freshening = false;
+  async function newVersionOut() {
+    try {
+      const html = await (await fetch("/", { cache: "no-store" })).text();
+      const m = html.match(/app\.js\?v=([\w.-]+)/);
+      return !!(m && loadedVersion && m[1] !== loadedVersion);
+    } catch (e) { return false; }
+  }
+  function busyTyping() {
+    const a = document.activeElement;
+    return !!(a && a !== document.body && a.matches && a.matches("input, textarea, select, [contenteditable]"));
+  }
+  async function freshen(manual) {
+    if (freshening || state.view !== "app" || !state.token || !state.payload) return;
+    if (!manual && (busyTyping() || state.tab === "workshop")) return; // don't wipe a half-filled form or a drawing
+    freshening = true;
+    try {
+      if (await newVersionOut()) { location.reload(); return; }
+      await loadPayload();
+      render();
+      if (manual) flash("Up to date.");
+    } catch (err) {
+      if (err.status === 401) return logout(true);
+      if (manual) flash(err.message, true);
+    } finally {
+      freshening = false;
+    }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - lastFresh > 15000) freshen(false);
+  });
+  window.addEventListener("pageshow", (e) => { if (e.persisted) freshen(false); });
+  setInterval(() => {
+    if (document.visibilityState === "visible" && Date.now() - lastFresh > 110000) freshen(false);
+  }, 30000);
 
   boot();
 })();

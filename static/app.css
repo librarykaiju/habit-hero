@@ -754,6 +754,8 @@ tr.put-away td:last-child { opacity: 1; }
 .room-panel .room-scene { border: 0; border-bottom: var(--border); box-shadow: none; }
 .room-panel, .room-scene { min-width: 0; }
 .room-svg { display: block; margin: 0 auto; max-width: 100%; height: auto; image-rendering: pixelated; shape-rendering: crispEdges; }
+/* While a piece is picked up, a finger on the room moves the piece, not the page. */
+.room-svg.placing { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .room-caption { margin: .5rem 0 0; font-weight: 600; }
 
 /* Hero in the room: posed frames (drawn in sprite.js) shown one at a time,

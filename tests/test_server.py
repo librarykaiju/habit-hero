@@ -443,9 +443,11 @@ class TestServer(unittest.TestCase):
         kid_token = login["token"]
         pigtails = {"front": [[x, 6, "h"] for x in range(10, 24)], "back": [[6, 14, "h"], [27, 14, "d"]]}
 
-        # Only a game master can model, and drawings must stay on the grid.
+        # Any player can model (and delete their own); drawings must stay on the grid.
         status, body = self.request("POST", "/api/looks", {"kind": "hair", "name": "Pigtails", "data": pigtails}, token=kid_token)
-        self.assertEqual(status, 403, body)
+        self.assertEqual(status, 200, body)
+        status, body = self.request("POST", "/api/looks/delete", {"id": body["id"]}, token=kid_token)
+        self.assertEqual(status, 200, body)
         for bad in ({"front": [[50, 1, "h"]]}, {"front": [[1, 1, "s"]]}, {"front": []}):
             status, body = self.request("POST", "/api/looks", {"kind": "hair", "name": "X", "data": bad}, token=self.gm_token)
             self.assertEqual(status, 400, (bad, body))
@@ -492,9 +494,11 @@ class TestServer(unittest.TestCase):
         kid_token = login["token"]
         bell = [[x, 30, "m"] for x in range(5, 12)] + [[5, 29, "d"], [11, 29, "a"]]
 
-        # Only a game master can forge, and pixels must stay on the grid.
+        # Any player can forge (and delete their own); pixels must stay on the grid.
         status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "weapon", "pixels": bell}, token=kid_token)
-        self.assertEqual(status, 403, body)
+        self.assertEqual(status, 200, body)
+        status, body = self.request("POST", "/api/items/delete", {"id": body["id"]}, token=kid_token)
+        self.assertEqual(status, 200, body)
         for bad in ([[40, 1, "m"]], [[1, 1, "z"]], [], "nope"):
             status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "weapon", "pixels": bad}, token=self.gm_token)
             self.assertEqual(status, 400, (bad, body))

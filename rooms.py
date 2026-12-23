@@ -702,7 +702,7 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
                           credit_url: str | None = None) -> dict:
     import heroes
 
-    heroes.assert_gm_scope(conn, by_player, None)
+    heroes.assert_design_rights(conn, by_player)
     name = (data.get("name") or "").strip()[:40]
     if not name:
         raise ValueError("Give the furniture a name")
@@ -723,6 +723,8 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
         price = int(data.get("price")) if data.get("price") not in (None, "") else RARITY_PRICES.get(rarity, 20)
     except (TypeError, ValueError):
         price = RARITY_PRICES.get(rarity, 20)
+    if not by_player["is_gm"]:
+        price = RARITY_PRICES.get(rarity, 20)  # only a game master sets prices
     if price < 0:
         raise ValueError("Price cannot be negative")
     pixels = _clean_pixels(data.get("pixels"), cw, ch)
@@ -735,6 +737,9 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
             raise ValueError("Furniture not found")
         if old["official"] and not official:
             raise ValueError("Official designs can't be edited. Copy it as a new design instead.")
+        heroes.assert_design_rights(conn, by_player, old)
+        if not by_player["is_gm"]:
+            price = old["price"]
         conn.execute(
             """UPDATE custom_furniture SET name=?, slot=?, fw=?, fh=?, overhang=?, rarity=?, price=?,
                       color=?, accent=?, pixels=?, updated=? WHERE id=?""",
@@ -747,14 +752,14 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
     else:
         item_id = conn.execute(
             """INSERT INTO custom_furniture (name, slot, fw, fh, overhang, rarity, price, color, accent, pixels,
-                                             official, artist, license, credit_url, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                             official, artist, license, credit_url, created, updated, created_by)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (name, slot, fw, fh, oh, rarity, price, color, accent, pixels,
              1 if official else 0,
              (artist or data.get("artist") or ("Habit Hero" if official else None)) if official else None,
              (license or data.get("license") or ("CC-BY-4.0" if official else None)) if official else None,
              (credit_url or data.get("credit_url")) if official else None,
-             n, n),
+             n, n, None if official else by_player["id"]),
         ).lastrowid
     return furniture_dict(conn.execute("SELECT * FROM custom_furniture WHERE id=?", (item_id,)).fetchone())
 
@@ -762,13 +767,13 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
 def delete_custom_furniture(conn, data: dict, by_player) -> dict:
     import heroes
 
-    heroes.assert_gm_scope(conn, by_player, None)
     item_id = int(data.get("id") or data.get("furniture_id"))
     row = conn.execute("SELECT * FROM custom_furniture WHERE id=?", (item_id,)).fetchone()
     if not row:
         raise ValueError("Furniture not found")
     if row["official"]:
         raise ValueError("Official designs can't be deleted")
+    heroes.assert_design_rights(conn, by_player, row)
     owned = conn.execute("SELECT COUNT(*) AS c FROM player_furniture WHERE furniture_id=?", (item_id,)).fetchone()["c"]
     if owned:
         raise ValueError("Heroes own this piece, so it can't be deleted")
