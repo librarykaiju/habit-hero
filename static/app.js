@@ -384,6 +384,7 @@
       localStorage.setItem(TOKEN_KEY, res.token);
       if (state.view === "party") return startParty();
       await loadPayload();
+      if (HH.pushSync) HH.pushSync();
       if (firstRun) { state.tab = "gm"; state.gmSection = "heroes"; }
       render();
       if (res.starter_pack) flash(`Starter pack added: ${plural(res.starter_pack.added_total, "item")}. Edit or delete any of it in Game master.`);
@@ -396,6 +397,8 @@
   async function logout(expired) {
     if (!expired) { try { await api("POST", "/logout", {}); } catch (e) { /* ignore */ } }
     if (HH.petCareLeave) HH.petCareLeave();
+    // This device stops getting the old player's alerts.
+    if (HH.pushLeave) HH.pushLeave(false);
     state.token = null;
     state.payload = null;
     state.me = null;
@@ -674,7 +677,8 @@
     const me = state.me;
     return `
       ${panel("Edit hero", PILLS[7], `~/settings/${slug(me.name)}.cfg`, heroEditor(me, false))}
-      ${me.is_gm ? `<p class="muted small-text" style="margin-top:1rem">Game rules (backlog days, kid approval, pet drawings, party boss) are under Game master, then Settings.</p>` : ""}`;
+      ${HH.renderPushPanel ? `<div style="margin-top:1rem">${HH.renderPushPanel(ctx())}</div>` : ""}
+      ${me.is_gm ? `<p class="muted small-text" style="margin-top:1rem">Game rules (backlog days, kid approval, quiet hours, pet drawings, party boss) are under Game master, then Settings.</p>` : ""}`;
   }
 
   function renderMyLog() {
@@ -1669,6 +1673,10 @@
         <div class="form-row"><label>Backlog</label><input type="number" name="backlog_days" min="0" max="60" value="${backlogDays()}"><span class="muted small-text">days back a hero can log</span></div>
         <div class="form-row"><label>Approvals</label><label><input type="checkbox" name="kid_approval" ${kidApproval ? "checked" : ""}> kids' entries wait for a game master</label></div>
         ${hasDrawings ? `<div class="form-row"><label>Pets</label><label><input type="checkbox" name="pet_drawings" ${drawings ? "checked" : ""}> let kids' drawings become pets</label></div>` : ""}
+        <div class="section-head" style="margin-top:.4rem"><h4>Phone alerts</h4></div>
+        <div class="form-row"><label for="quiet-start">Quiet from</label><input id="quiet-start" type="time" name="quiet_start" required value="${esc(setting("quiet_start", "21:00"))}"></div>
+        <div class="form-row"><label for="quiet-end">Until</label><input id="quiet-end" type="time" name="quiet_end" required value="${esc(setting("quiet_end", "07:00"))}"></div>
+        <p class="muted small-text">No one's phone gets an alert during quiet hours; it waits until they end. Set both to the same time for no quiet hours. Each player turns alerts on under Settings.</p>
         <div class="section-head" style="margin-top:.4rem"><h4>Party boss</h4></div>
         <div class="form-row"><label>Boss</label><label><input type="checkbox" name="boss_on" ${bossOn ? "checked" : ""}> a weekly boss for the whole party to fight together</label></div>
         <div class="form-row"><label>HP per hero</label><input type="number" name="boss_hp_per_hero" min="1" max="999" value="${bossHp}"><span class="muted small-text">boss HP = this × heroes in the party</span></div>
@@ -1970,13 +1978,14 @@
     settings: (f, d) => act(() => api("POST", "/settings", {
       backlog_days: parseInt(d.backlog_days, 10) || 0, kid_approval: !!d.kid_approval, pet_drawings: !!d.pet_drawings,
       boss_on: !!d.boss_on, boss_hp_per_hero: parseInt(d.boss_hp_per_hero, 10) || 40,
-      game_gold: !!d.game_gold,
+      game_gold: !!d.game_gold, quiet_start: d.quiet_start, quiet_end: d.quiet_end,
       game_plays_per_day: Number.isFinite(parseInt(d.game_plays_per_day, 10)) ? parseInt(d.game_plays_per_day, 10) : 5,
     }), "Settings saved."),
     party: (f, d) => act(() => api("POST", "/parties", { name: d.name }), "Party added."),
   };
 
   // items.js and creatures.js add their own handlers here.
+  Object.assign(actions, HH.pushActions);
   HH.actions = actions;
   HH.forms = forms;
   HH.act = act;
@@ -2395,6 +2404,26 @@
     }, 15000);
   }
 
+  // ------------------------------------------------------------------ opening from an alert
+
+  // An alert opens the page it is about: messages, the approval queue or Settings.
+  function goTo(tab) {
+    if (!["messages", "gm", "settings"].includes(tab)) return;
+    if (HH.petCareLeave) HH.petCareLeave();
+    state.tab = tab;
+    state.menuOpen = false;
+    state.playGame = null;
+    if (tab === "gm") state.gmSection = "today";
+  }
+  if ("serviceWorker" in navigator && state.view === "app") {
+    navigator.serviceWorker.addEventListener("message", async (e) => {
+      if (!e.data || e.data.habitHeroOpen === undefined || !state.payload) return;
+      goTo(e.data.habitHeroOpen);
+      try { await loadPayload(); } catch (err) { if (err.status === 401) return logout(true); }
+      render();
+    });
+  }
+
   // ------------------------------------------------------------------ boot
 
   async function boot() {
@@ -2412,8 +2441,11 @@
     if (!state.token) return showLogin(false);
     try {
       await loadPayload();
+      const wanted = new URLSearchParams(location.search).get("open");
+      if (wanted) { goTo(wanted); history.replaceState(null, "", location.pathname); }
       render();
       checkLevelUp();
+      if (HH.pushSync) HH.pushSync();
     } catch (err) {
       if (err.status === 401) return logout(true);
       showLogin(false, "Could not reach the server: " + err.message);

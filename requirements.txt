@@ -1,0 +1,3 @@
+# Phone alerts (Web Push) need encryption the standard library doesn't have.
+# This is the only package Habit Hero uses; without it everything but alerts works.
+pywebpush==2.5.0
