@@ -452,12 +452,25 @@ def _schema_sql() -> str:
             happy INTEGER NOT NULL DEFAULT 70,
             last_tick TEXT,
             last_play TEXT,
+            last_brush TEXT,
+            last_practice TEXT,
             active INTEGER NOT NULL DEFAULT 0,
             rare INTEGER NOT NULL DEFAULT 0,
             drawing TEXT,
             ledger_id INTEGER REFERENCES ledger(id) ON DELETE SET NULL,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS pet_tricks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            pet_id INTEGER NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
+            trick TEXT NOT NULL,
+            practices INTEGER NOT NULL DEFAULT 0,
+            learned INTEGER NOT NULL DEFAULT 0,
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL,
+            UNIQUE(pet_id, trick)
         );
 
         CREATE TABLE IF NOT EXISTS custom_furniture (
@@ -573,6 +586,8 @@ def _migrate(conn: sqlite3.Connection):
         conn.execute("""UPDATE players SET eggs_given=(SELECT COUNT(*) FROM pets
                         WHERE pets.player_id=players.id AND rare=0 AND drawing IS NULL)""")
     _ensure_column(conn, "pets", "color", "TEXT")
+    _ensure_column(conn, "pets", "last_brush", "TEXT")
+    _ensure_column(conn, "pets", "last_practice", "TEXT")
     _ensure_column(conn, "player_furniture", "x", "INTEGER")
     _ensure_column(conn, "player_furniture", "y", "INTEGER")
     _ensure_column(conn, "custom_furniture", "fw", "INTEGER")
@@ -1134,6 +1149,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
         ],
         "catalog": loot.CATALOG,
         "pet_lines": {k: {"stat": v[0], "name": v[1], "color": v[2]} for k, v in petrules.LINES.items()},
+        "pet_rules": {"brush_bond": petrules.BRUSH_BOND, "trick_stars": petrules.TRICK_STARS},
         "settings": settings,
         "boss": boss_data,
         "games": games_data,
@@ -2085,6 +2101,21 @@ def _pet_now(row) -> tuple[int, int]:
     return petrules.drift(row["full"], row["last_tick"], now), petrules.drift(row["happy"], row["last_tick"], now)
 
 
+def pet_tricks(conn, pet_id: int) -> list[dict]:
+    """All tricks in catalog order for one pet, with zeros where not practiced yet."""
+    rows = {r["trick"]: r for r in conn.execute("SELECT * FROM pet_tricks WHERE pet_id=?", (pet_id,))}
+    out = []
+    for trick in petrules.TRICKS:
+        row = rows.get(trick["id"])
+        practices = int(row["practices"]) if row else 0
+        out.append({
+            "id": trick["id"], "name": trick["name"], "pattern": list(trick["pattern"]),
+            "bubble": trick["bubble"], "practices": practices,
+            "learned": practices >= petrules.TRICK_STARS,
+        })
+    return out
+
+
 def pet_dict(conn, pet_id_or_row) -> dict:
     row = pet_id_or_row
     if not isinstance(row, sqlite3.Row):
@@ -2095,7 +2126,11 @@ def pet_dict(conn, pet_id_or_row) -> dict:
     d["mood"] = "egg" if row["stage"] == "egg" else petrules.mood(full, happy)
     d["color"] = row["color"] or petrules.line_color(row["line"])
     d["line_name"] = petrules.line_name(row["line"])
-    d["played_today"] = petrules.played_today(row["last_play"], date.today())
+    today = date.today()
+    d["played_today"] = petrules.played_today(row["last_play"], today)
+    d["brushed_today"] = petrules.did_today(row["last_brush"], today)
+    d["practiced_today"] = petrules.did_today(row["last_practice"], today)
+    d["tricks"] = pet_tricks(conn, row["id"])
     d["next_stage_at"] = {"baby": petrules.GROWN_AT, "grown": petrules.ELDER_AT}.get(row["stage"])
     if row["stage"] == "egg":
         d["hatch_days"] = len(_egg_days(conn, row))
@@ -2111,17 +2146,18 @@ def _load_pet(conn, data, by_player):
     return pet
 
 
-def _care(conn, pet, full_add: int, happy_add: int, bond_add: int, played: bool = False):
+def _care(conn, pet, full_add: int, happy_add: int, bond_add: int, played: bool = False, brushed: bool = False):
     full, happy = _pet_now(pet)
     bond = pet["bond"] + bond_add
     old_stage = pet["stage"]
     stage = petrules.stage_for(bond)
     n = now_iso()
     conn.execute(
-        """UPDATE pets SET full=?, happy=?, bond=?, stage=?, last_tick=?, last_play=COALESCE(?, last_play), updated=?
+        """UPDATE pets SET full=?, happy=?, bond=?, stage=?, last_tick=?,
+               last_play=COALESCE(?, last_play), last_brush=COALESCE(?, last_brush), updated=?
            WHERE id=?""",
         (min(petrules.METER_MAX, full + full_add), min(petrules.METER_MAX, happy + happy_add), bond, stage,
-         n, n if played else None, n, pet["id"]),
+         n, n if played else None, n if brushed else None, n, pet["id"]),
     )
     if stage != old_stage:
         emit({"type": "stage", "player_id": pet["player_id"], "pet": pet_dict(conn, pet["id"])})
@@ -2165,6 +2201,61 @@ def play_pet(conn, data, by_player) -> dict:
     if petrules.played_today(pet["last_play"], date.today()):
         raise ValueError("Already played today. Come back tomorrow!")
     _care(conn, pet, 0, petrules.PLAY_HAPPY, petrules.PLAY_BOND, played=True)
+    return pet_dict(conn, pet["id"])
+
+
+def brush_pet(conn, data, by_player) -> dict:
+    """Rub off the mud splats: +2 Bond, once per local day. Never costs anything."""
+    pet = _load_pet(conn, data, by_player)
+    if pet["stage"] == "egg":
+        raise ValueError("Eggs don't need brushing yet. Habit days will hatch it.")
+    if not pet["active"]:
+        raise ValueError("Bring this pet out of the stable first")
+    if petrules.did_today(pet["last_brush"], date.today()):
+        raise ValueError("Already brushed today. Come back tomorrow!")
+    _care(conn, pet, 0, 0, petrules.BRUSH_BOND, brushed=True)
+    return pet_dict(conn, pet["id"])
+
+
+def practice_pet(conn, data, by_player) -> dict:
+    """Spend one treat to practice the current trick, once per local day.
+    Every check runs before the treat is spent: a refused practice costs nothing."""
+    pet = _load_pet(conn, data, by_player)
+    if pet["stage"] == "egg":
+        raise ValueError("Eggs can't practice tricks yet")
+    if not pet["active"]:
+        raise ValueError("Bring this pet out of the stable first")
+    trick = data.get("trick")
+    if not isinstance(trick, str) or trick not in petrules.TRICK_BY_ID:
+        raise ValueError("Unknown trick")
+    if petrules.did_today(pet["last_practice"], date.today()):
+        raise ValueError("Already practiced today. Come back tomorrow!")
+    rows = {r["trick"]: r for r in conn.execute("SELECT * FROM pet_tricks WHERE pet_id=?", (pet["id"],))}
+    counts = {tid: int(rows[tid]["practices"]) if tid in rows else 0 for tid in petrules.TRICK_ORDER}
+    current = next((tid for tid in petrules.TRICK_ORDER if counts[tid] < petrules.TRICK_STARS), None)
+    if current is None:
+        raise ValueError("All tricks are already learned!")
+    if trick != current:
+        if counts[trick] >= petrules.TRICK_STARS:
+            raise ValueError(f"{petrules.TRICK_BY_ID[trick]['name']} is already learned")
+        raise ValueError(f"Practice {petrules.TRICK_BY_ID[current]['name']} first")
+    treats = conn.execute("SELECT treats FROM players WHERE id=?", (pet["player_id"],)).fetchone()["treats"] or 0
+    if treats < 1:
+        raise ValueError("No treats left. Each habit day earns one, and quests earn one or two.")
+    count = counts[trick] + 1
+    learned = 1 if count >= petrules.TRICK_STARS else 0
+    n = now_iso()
+    conn.execute("UPDATE players SET treats=treats-1 WHERE id=?", (pet["player_id"],))
+    if trick in rows:
+        conn.execute("UPDATE pet_tricks SET practices=?, learned=?, updated=? WHERE pet_id=? AND trick=?",
+                     (count, learned, n, pet["id"], trick))
+    else:
+        conn.execute(
+            """INSERT INTO pet_tricks (pet_id, trick, practices, learned, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (pet["id"], trick, count, learned, n, n),
+        )
+    conn.execute("UPDATE pets SET last_practice=?, updated=? WHERE id=?", (n, n, pet["id"]))
     return pet_dict(conn, pet["id"])
 
 
@@ -3875,6 +3966,10 @@ class Handler(SimpleHTTPRequestHandler):
             return feed_pet(conn, body, p)
         if path == "/api/pet/play":
             return play_pet(conn, body, p)
+        if path == "/api/pet/brush":
+            return brush_pet(conn, body, p)
+        if path == "/api/pet/practice":
+            return practice_pet(conn, body, p)
         if path == "/api/pet/shimmer":
             return shimmer_pet(conn, body, p)
         if path == "/api/pet/active":

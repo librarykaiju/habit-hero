@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fbf3e6">
+<meta name="color-scheme" content="only light">
+<title>Habit Hero: Pet page mockup (Brush + Teach a trick)</title>
+<link rel="stylesheet" href="../../static/app.css">
+<style>
+/* Pet care mockup only: Brush + Teach a trick on the Pet page. */
+html { font-size: 16px; }
+body.pet-care-mock main { padding-bottom: 2rem; }
+
+/* ---------- header / menu bits copied to match app.js markup ---------- */
+.pet-care-mock .mock-bar {
+  margin-top: 1.75rem; padding: .55rem .7rem; display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap;
+  border: 2px dashed rgb(35 33 54 / .4); background: rgb(255 252 246 / .7); color: var(--muted); font-size: .82rem;
+}
+.pet-care-mock .mock-bar span { max-width: 34rem; }
+
+/* ---------- pet panel: stage, mud spots, brush HUD, effects ---------- */
+.pet-care-mock .pet-stage { min-height: 15rem; user-select: none; -webkit-user-select: none; }
+.pet-care-mock .pet-stage.brushing { touch-action: none; }
+@media (hover: hover) and (pointer: fine) {
+  .pet-care-mock .pet-stage.brushing { cursor: none; }
+}
+.pet-care-mock .pet-wrap { position: relative; width: 11rem; height: 11rem; display: grid; place-items: center; z-index: 1; }
+.pet-care-mock .pet-wrap svg.creature { width: 11rem; height: 11rem; display: block; }
+.pet-care-mock .pet-wrap.still svg.creature { animation: none; }
+.pet-care-mock .pet-stage .bubble { z-index: 4; }
+.pet-care-mock .pet-stage .bubble[hidden] { display: none; }
+
+.mud-spot {
+  position: absolute; z-index: 3; width: 3rem; height: 3rem; margin: 0; padding: 0; border: 0; background: none; box-shadow: none;
+  display: grid; place-items: center; transform: translate(-50%, -50%); cursor: pointer; font: inherit; line-height: 0;
+}
+.mud-spot.idle { pointer-events: none; }
+.mud-spot:hover:not(:disabled), .mud-spot:active:not(:disabled) { transform: translate(-50%, -50%); box-shadow: none; }
+.mud-spot .mud-art { display: block; width: 33px; height: 24px; opacity: calc(1 - var(--p, 0) * .82); filter: drop-shadow(2px 2px 0 rgb(35 33 54 / .25)); }
+.mud-spot .mud-art svg { width: 100%; height: 100%; display: block; }
+.mud-spot.live::after {
+  content: ""; position: absolute; inset: 3px; border: 2px dashed rgb(35 33 54 / .55); pointer-events: none;
+  animation: pc-ring 1.1s steps(2) infinite;
+}
+.mud-spot.cleaned { display: none; }
+@keyframes pc-ring { 0%, 100% { opacity: .35; } 50% { opacity: .9; } }
+
+.brush-hud {
+  position: absolute; top: .5rem; left: .5rem; right: .5rem; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .15rem .45rem; background: var(--panel); border: 2px solid var(--ink); box-shadow: 2px 2px 0 rgb(35 33 54 / .35);
+  font-family: var(--display); font-size: .82rem; font-weight: 700; pointer-events: none;
+}
+.brush-pips { display: flex; gap: .25rem; }
+.brush-pips i { width: .8rem; height: .8rem; border: 2px solid var(--ink); background: var(--panel); display: block; }
+.brush-pips i.on { background: var(--c5); }
+.brush-cursor { position: absolute; left: 0; top: 0; z-index: 7; width: 36px; height: 36px; pointer-events: none; opacity: 0; will-change: transform; }
+.brush-cursor.on { opacity: 1; }
+.brush-cursor svg { width: 100%; height: 100%; display: block; filter: drop-shadow(1px 2px 0 rgb(35 33 54 / .3)); }
+@media (hover: none), (pointer: coarse) { .brush-cursor { display: none; } }
+
+.pc-bubble-fx, .pc-sparkle { position: absolute; z-index: 6; pointer-events: none; display: block; line-height: 0; }
+.pc-bubble-fx svg, .pc-sparkle svg { width: 100%; height: 100%; display: block; }
+.pc-bubble-fx { width: 28px; height: 28px; animation: pc-bubble 800ms steps(5) forwards; }
+@keyframes pc-bubble {
+  0% { opacity: 0; transform: translate(0, 0); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx, 0), -48px); }
+}
+.pc-sparkle { width: 25px; height: 25px; animation: pc-float 950ms steps(6) forwards; }
+@keyframes pc-float {
+  0% { opacity: 0; transform: translate(0, 0); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx, 0), var(--dy, -30px)); }
+}
+.pet-care-mock .hearts { z-index: 5; overflow: visible; }
+.pet-wrap .hearts span { animation-duration: 1300ms; }
+
+/* ---------- normal actions ---------- */
+.pet-care-mock .pet-actions { gap: .5rem; }
+.pet-care-mock button.brush-btn { background: var(--c6); }
+.pet-care-mock .pet-hint { display: block; margin-top: .6rem; }
+.pet-care-mock .mode-actions { margin-top: .55rem; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+
+/* ---------- practice dock under the stage ---------- */
+.train-dock { margin-top: .65rem; padding: .6rem .65rem; border: 2px solid var(--ink); background: var(--paper); box-shadow: 3px 3px 0 rgb(35 33 54 / .3); display: grid; gap: .55rem; }
+.train-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem .6rem; }
+.train-title { font-family: var(--display); font-weight: 700; font-size: .86rem; line-height: 1.25; }
+.train-sub { display: block; color: var(--muted); font-family: var(--body); font-size: .8rem; font-weight: 400; margin-top: .05rem; }
+.train-slots { display: flex; gap: .3rem; }
+.train-slot {
+  width: 2.15rem; height: 2.15rem; display: grid; place-items: center; border: 2px solid var(--ink); background: var(--panel);
+  font-family: var(--display); font-weight: 700; font-size: 1.05rem; line-height: 1; box-shadow: 2px 2px 0 rgb(35 33 54 / .3);
+}
+.train-slot.now { background: var(--c4); animation: pc-pulse 900ms steps(2) infinite; }
+.train-slot.done { background: var(--c5); color: var(--muted); }
+@keyframes pc-pulse { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+.train-pad { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.train-pad .pad-btn {
+  min-width: 3rem; min-height: 2.9rem; padding: .25rem .5rem; font-size: 1.25rem; line-height: 1; display: grid; place-items: center; flex: 1 1 0; max-width: 4.2rem;
+}
+.train-pad .pad-btn.next { background: var(--c4); animation: pc-pulse 900ms steps(2) infinite; }
+.train-pad .pad-btn.wrong { animation: pc-wobble 260ms steps(2) 1; background: var(--c3); }
+@keyframes pc-wobble { 0%, 100% { transform: translateX(0); } 33% { transform: translateX(-3px); } 66% { transform: translateX(3px); } }
+.train-stop { margin-left: auto; }
+.train-foot { margin: 0; }
+
+/* pet actions: whole-pixel moves, steps() timing */
+.pet-wrap.mv-up svg.creature { animation: pc-hop 360ms steps(2) 1; }
+.pet-wrap.mv-down svg.creature { animation: pc-dip 360ms steps(2) 1; }
+.pet-wrap.mv-left svg.creature { animation: pc-left 360ms steps(2) 1; }
+.pet-wrap.mv-right svg.creature { animation: pc-right 360ms steps(2) 1; }
+.pet-wrap.do-highfive svg.creature { animation: pc-hop 520ms steps(2) 2; }
+.pet-wrap.do-bow svg.creature { animation: pc-dip 600ms steps(2) 2; }
+.pet-wrap.do-spin svg.creature { animation: pc-spin 900ms steps(1) 2; }
+@keyframes pc-hop { 0%, 100% { transform: translateY(0); } 45%, 60% { transform: translateY(-10px); } }
+@keyframes pc-dip { 0%, 100% { transform: translateY(0); } 45%, 65% { transform: translateY(8px); } }
+@keyframes pc-left { 0%, 100% { transform: translateX(0); } 45%, 65% { transform: translateX(-10px); } }
+@keyframes pc-right { 0%, 100% { transform: translateX(0); } 45%, 65% { transform: translateX(10px); } }
+@keyframes pc-spin {
+  0%, 100% { transform: scaleX(1) translateY(0); }
+  20% { transform: scaleX(-1) translateY(-6px); }
+  40% { transform: scaleX(1) translateY(0); }
+  60% { transform: scaleX(-1) translateY(-6px); }
+  80% { transform: scaleX(1) translateY(0); }
+}
+
+/* ---------- tricks panel ---------- */
+.tricks-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.tricks-top p { margin: 0; font-size: .9rem; flex: 1 1 15rem; }
+.trick-list { display: grid; gap: .6rem; }
+.trick-card { border: 2px solid var(--ink); background: var(--panel); padding: .55rem .65rem; display: grid; gap: .45rem; box-shadow: 3px 3px 0 rgb(35 33 54 / .3); }
+.trick-card.learned { background: #eefcf3; }
+.trick-card.locked { border-style: dashed; background: transparent; box-shadow: none; opacity: .78; }
+.trick-card.learned, .trick-head { min-width: 0; }
+.trick-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.trick-head b { font-family: var(--display); font-size: .95rem; }
+.trick-card.learned .trick-head b { color: #1f6b43; }
+.trick-pattern { display: flex; align-items: center; gap: .28rem; flex-wrap: wrap; }
+.pat-chip {
+  width: 1.55rem; height: 1.55rem; display: inline-grid; place-items: center; border: 2px solid var(--ink); background: var(--paper);
+  font-family: var(--display); font-weight: 700; font-size: .86rem; line-height: 1; box-shadow: 1px 1px 0 rgb(35 33 54 / .25);
+}
+.trick-pattern .pat-note { color: var(--muted); font-size: .76rem; margin-left: .15rem; }
+.trick-foot { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.trick-foot .small-text { margin: 0; flex: 1 1 8rem; }
+.trick-foot button { min-height: 2.25rem; }
+.practice-pips { display: inline-flex; gap: .2rem; align-items: center; }
+.practice-pips .pip { width: 18px; height: 18px; display: grid; place-items: center; border: 2px solid rgb(35 33 54 / .35); background: var(--paper); line-height: 0; }
+.practice-pips .pip.on { border-color: var(--ink); background: var(--c4); }
+.practice-pips .pip svg { width: 15px; height: 15px; display: block; }
+.trick-card .muted.small-text { margin: 0; }
+
+/* ---------- toast ---------- */
+#pc-flash {
+  position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 70; max-width: calc(100% - 2rem);
+  padding: .5rem .9rem; border: var(--border); background: var(--panel); box-shadow: 4px 4px 0 rgb(35 33 54 / .35);
+  font-family: var(--display); font-size: .88rem; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity 120ms steps(2);
+}
+#pc-flash.show { opacity: 1; }
+#pc-flash.ok { background: var(--c5); }
+#pc-flash.info { background: var(--c4); }
+
+@media (max-width: 640px) {
+  .pet-care-mock .pet-wrap { width: 11rem; height: 11rem; }
+  .train-pad .pad-btn { min-height: 3.1rem; min-width: 3.1rem; font-size: 1.35rem; flex: 1 1 3.1rem; }
+  .train-stop { flex: 0 0 auto; margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mud-spot.live::after, .train-slot.now, .train-pad .pad-btn.next { animation: none; }
+  .pet-wrap svg.creature { animation: none !important; }
+  .pc-bubble-fx, .pc-sparkle { animation-duration: 1ms; }
+}
+</style>
+</head>
+<body class="pet-care-mock">
+<main id="app">
+  <p class="muted">Loading the mockup…</p>
+</main>
+<script>
+  window.HH = {
+    actions: {}, forms: {},
+    esc: function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]); }); }
+  };
+</script>
+<script src="../../static/items.js"></script>
+<script src="../../static/creatures.js"></script>
+<script src="../../static/logo.js"></script>
+<script>
+(function () {
+  "use strict";
+  const HH = window.HH;
+  const esc = HH.esc;
+  const SPR = HH.careSprite;
+  const MIX = HH.mix;
+
+  const PILLS = ["#f976e4", "#f9769b", "#f99176", "#f9c076", "#76f9af", "#76e9f9", "#76d4f9", "#7692f9"];
+  const TABS = [
+    { label: "Character sheet", color: PILLS[4] },
+    { label: "Bounty board", color: PILLS[3] },
+    { label: "Reward shop", color: PILLS[5] },
+    { label: "Inventory", color: PILLS[6] },
+    { label: "Pet", color: PILLS[0], active: true },
+    { label: "Room", color: PILLS[1] },
+    { label: "Game master", color: PILLS[2], badge: 1 },
+    { label: "Workshop", color: PILLS[7] },
+  ];
+  const LINES = {
+    pebblepup: { name: "Pebblepup", color: "#f976e4", stat: "STR" },
+    sproutle: { name: "Sproutle", color: "#76f9af", stat: "CON" },
+    dustbunny: { name: "Dust Bunny", color: "#f9c076", stat: "DEX" },
+    bookwyrm: { name: "Bookwyrm", color: "#76d4f9", stat: "INT" },
+    moonmoth: { name: "Moonmoth", color: "#7692f9", stat: "WIS" },
+    emberkit: { name: "Emberkit", color: "#f99176", stat: "CHA" },
+    slime: { name: "Slime Buddy", color: "#76f9af", stat: "" },
+    kaiju: { name: "Kaiju Hatchling", color: "#76e9f9", stat: "" },
+  };
+  const GUIDE_ORDER = ["pebblepup", "sproutle", "dustbunny", "bookwyrm", "moonmoth", "emberkit", "slime", "kaiju"];
+  const TRICKS = [
+    { id: "highfive", name: "High-five", pattern: ["up", "up", "right"], bubble: "High-five!" },
+    { id: "spin", name: "Spin", pattern: ["left", "right", "left"], bubble: "Whee!" },
+    { id: "bow", name: "Bow", pattern: ["down", "down", "up"], bubble: "Thank you!" },
+  ];
+  const DIRS = ["left", "up", "down", "right"];
+  const GLYPH = { left: "←", up: "↑", down: "↓", right: "→" };
+  const DIR_LABEL = { left: "Step left", up: "Hop up", down: "Dip down", right: "Step right" };
+  const SPOTS = [{ x: 26, y: 18 }, { x: 82, y: 55 }, { x: 31, y: 82 }, { x: 68, y: 87 }];
+  const BRUSH_BOND = 2;
+  const BRUSH_TAP = 0.36;
+  const BRUSH_RATE = 1.15;
+  const BRUSH_HIT = 27;
+
+  let state, menuOpen = false, showTimer = null, flashTimer = null, practiceTimer = null;
+  let brushDown = false, brushPointerId = null, brushX = 0, brushY = 0, brushLast = 0, brushRaf = null, brushFinishTimer = null, brushLocked = false;
+
+  function moodOf(full, happy) {
+    if (full <= 30 && happy <= 30) return "napping";
+    if (full < 50) return "hungry";
+    if (happy < 40) return "napping";
+    return "happy";
+  }
+  function moodBubble() {
+    const m = state.pet.mood;
+    return m === "hungry" ? "treat?" : m === "napping" ? "z Z" : "♥";
+  }
+  function freshState() {
+    return {
+      pet: { id: 1, name: "Sproutle", line: "sproutle", stage: "grown", color: "#76f9af", full: 70, happy: 65, bond: 84, mood: "happy" },
+      treats: 14, playedToday: false, brushedToday: false, practicedToday: false,
+      tricks: TRICKS.map((t) => Object.assign({}, t, { practices: 0 })),
+      brushMode: false, brushSpots: [0, 0, 0, 0], brushCleaned: 0,
+      practice: null,
+    };
+  }
+  function currentTrick() { return state.tricks.find((t) => t.practices < 3) || null; }
+  function trickById(id) { return state.tricks.find((t) => t.id === id) || null; }
+  function learnedCount() { return state.tricks.filter((t) => t.practices >= 3).length; }
+
+  // ------------------------------------------------------------------ shell
+
+  function logoHtml() { return HH.pixels(HH.LOGO.rows, HH.LOGO.palette, "Habit Hero"); }
+  function bar(pct, color, thin) {
+    return `<div class="bar${thin ? " thin" : ""}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="fill" style="width:${pct}%;background:${esc(color)}"></div></div>`;
+  }
+  function dots() { return `<span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>`; }
+  function panel(name, color, body, cls) {
+    return `<section class="panel ${cls || ""}"><div class="panel-title" style="background:${esc(color)}"><span class="name">${esc(name)}</span>${dots()}</div><div class="panel-body">${body}</div></section>`;
+  }
+
+  function renderShell() {
+    const tabs = TABS.map((t) => `<button role="tab" aria-selected="${t.active ? "true" : "false"}" style="--tab-color:${t.color}" data-pc="${t.active ? "noop" : "inert"}" data-note="Mockup: only the Pet tab is built.">${esc(t.label)}${t.badge ? `<span class="badge">${t.badge}</span>` : ""}</button>`).join("");
+    const links = `<span class="pill">Party view</span>
+      <button class="small" data-pc="inert" data-note="Refresh is unchanged in this mockup.">Refresh</button>
+      <button class="small" data-pc="inert" data-note="Settings is unchanged in this mockup.">Settings</button>
+      <button class="small ghost" data-pc="inert" data-note="Log out is unchanged in this mockup.">Log out</button>`;
+    document.getElementById("app").innerHTML = `
+      <header class="app-header">
+        <div class="brand"><span class="logo">${logoHtml()}</span> Habit Hero</div>
+        <div class="hero-chip">
+          <span class="pill hero" style="--hero:#f9c076">Robin · Lv <span class="num">4</span></span>
+          <div class="xp-chip"><div style="width:10rem">${bar(62, "#f9c076")}</div><div class="bar-label">625 / 1000 XP</div></div>
+          <span class="pill gold"><span class="num">115</span> gold</span>
+          <div class="header-links">${links}</div>
+        </div>
+      </header>
+      <button class="menu-toggle" type="button" data-pc="menu" aria-expanded="false" aria-controls="main-menu"><span class="burger" aria-hidden="true"><i></i><i></i><i></i></span><span>Pet</span></button>
+      <div id="main-menu" class="menu">
+        <nav class="tab-bar" role="tablist">${tabs}</nav>
+        <div class="menu-links">${links}</div>
+      </div>
+      <div id="tab-content" role="tabpanel"></div>
+      <div class="mock-bar"><span>Interactive mockup: rub the mud, tap or use the arrow keys to practice. Nothing is saved.</span></div>
+      <div id="pc-flash" role="status" aria-live="polite"></div>`;
+  }
+
+  function flash(msg, kind) {
+    const el = document.getElementById("pc-flash");
+    if (!el) return;
+    el.textContent = msg;
+    el.className = "show " + (kind || "ok");
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { el.className = ""; }, 2400);
+  }
+
+  // ------------------------------------------------------------------ pet panel
+
+  function meterRow(label, value, color, shown) {
+    return `<div class="meter-row"><span>${label}</span>${bar(value, color, true)}<span class="num">${shown == null ? value : shown}</span></div>`;
+  }
+
+  function mudSpotHtml(i) {
+    const p = state.brushSpots[i];
+    if (p >= 1) return "";
+    const live = state.brushMode;
+    const pos = SPOTS[i];
+    return `<button type="button" class="mud-spot ${live ? "live" : "idle"}" data-spot="${i}" tabindex="${live ? 0 : -1}"
+      aria-label="Muddy splat ${i + 1} of ${SPOTS.length}. ${live ? "Rub it or press Enter to clean." : "Press Brush to clean."}"
+      style="left:${pos.x}%;top:${pos.y}%;--p:${p.toFixed(2)}"><span class="mud-art">${SPR("mud", { decorative: true })}</span></button>`;
+  }
+
+  function brushHudHtml() {
+    const done = state.brushCleaned >= SPOTS.length;
+    return `<div class="brush-hud" id="brush-hud"><span id="brush-label">${done ? "Fresh and fluffy!" : "Rub the mud splats!"}</span>
+      <span class="brush-pips" id="brush-pips" aria-label="${state.brushCleaned} of ${SPOTS.length} splats cleaned">${SPOTS.map((_, i) => `<i class="${i < state.brushCleaned ? "on" : ""}"></i>`).join("")}</span></div>`;
+  }
+
+  function patchHtml(t) {
+    return `<div class="trick-pattern" aria-label="Moves: ${t.pattern.map((d) => DIR_LABEL[d].toLowerCase()).join(", ")}">${t.pattern.map((d) => `<span class="pat-chip" aria-hidden="true">${GLYPH[d]}</span>`).join("")}<span class="pat-note">3 moves</span></div>`;
+  }
+  function pipsHtml(n) {
+    return `<span class="practice-pips" aria-label="${n} of 3 practice stars">${[0, 1, 2].map((i) => `<i class="pip ${i < n ? "on" : ""}">${i < n ? SPR("sparkle", { decorative: true }) : ""}</i>`).join("")}</span>`;
+  }
+
+  function tricksPanelHtml() {
+    const current = currentTrick();
+    const cards = state.tricks.map((t) => {
+      const learned = t.practices >= 3;
+      if (learned) {
+        return `<div class="trick-card learned">
+          <div class="trick-head"><b>${esc(t.name)}</b><span class="pill tag">Learned</span></div>
+          ${patchHtml(t)}
+          <div class="trick-foot"><span class="muted small-text">Tap Show to watch ${esc(state.pet.name)} do it.</span>
+            <button type="button" class="small" data-pc="show-trick" data-trick="${t.id}" ${state.practice || state.brushMode ? "disabled" : ""}>Show</button></div>
+        </div>`;
+      }
+      if (current && t.id === current.id) {
+        const can = !state.practicedToday && state.treats > 0 && !state.practice && !state.brushMode;
+        let hint = "Uses 1 treat when you finish all 3 moves.";
+        let label = "Practice (1 treat)";
+        if (state.practicedToday) { hint = "Practiced today. Come back tomorrow for the next one."; label = "Practiced today"; }
+        else if (state.treats < 1) { hint = "Needs 1 treat. Each habit day earns one, and quests earn one or two."; }
+        return `<div class="trick-card current">
+          <div class="trick-head"><b>${esc(t.name)}</b>${pipsHtml(t.practices)}</div>
+          ${patchHtml(t)}
+          <div class="trick-foot"><span class="muted small-text">${esc(hint)}</span>
+            <button type="button" class="small primary" data-pc="practice" data-trick="${t.id}" ${can ? "" : "disabled"}>${esc(label)}</button></div>
+        </div>`;
+      }
+      return `<div class="trick-card locked">
+        <div class="trick-head"><b>${esc(t.name)}</b><span class="pill tag">Up next</span></div>
+        ${patchHtml(t)}
+        <p class="muted small-text">Learn ${esc(current ? current.name : "the trick before")} first.</p>
+      </div>`;
+    }).join("");
+    const allDone = learnedCount() === state.tricks.length;
+    return panel("Tricks", PILLS[3], `
+      <div class="tricks-top"><p>${allDone ? `All three tricks learned! Tap Show whenever you want to watch ${esc(state.pet.name)} do one.` : `Practice one trick a day: copy its 3 moves to earn a practice star. Three stars learns the trick.`}</p><span class="pill tag">${learnedCount()} of ${state.tricks.length} learned</span></div>
+      <div class="trick-list">${cards}</div>
+      <p class="muted small-text" style="margin-top:.6rem">Tricks are just for fun: no XP, gold or stats. Practice is per pet, so switching pets keeps each one's stars with that pet.</p>`, "tricks-panel");
+  }
+
+  function trainDockHtml() {
+    const p = state.practice;
+    const t = trickById(p.trickId);
+    const expected = t.pattern[p.step];
+    return `<div class="train-dock" id="train-dock">
+      <div class="train-head">
+        <div><span class="train-title">Copy the 3 moves in order</span><span class="train-sub" id="train-sub">${esc(t.name)} · practice ${p.step} of 3 moves · ${t.practices + 1} of 3 stars</span></div>
+        <div class="train-slots" id="train-slots" aria-label="Move pattern: ${t.pattern.map((d) => DIR_LABEL[d].toLowerCase()).join(", ")}">${t.pattern.map((d, i) => `<span class="train-slot ${i < p.step ? "done" : i === p.step ? "now" : ""}" data-slot="${i}" aria-hidden="true">${GLYPH[d]}</span>`).join("")}</div>
+      </div>
+      <div class="train-pad" role="group" aria-label="Trick moves">
+        ${DIRS.map((d) => `<button type="button" class="pad-btn ${d === expected ? "next" : ""}" data-pc="move" data-dir="${d}" aria-label="${DIR_LABEL[d]}">${GLYPH[d]}</button>`).join("")}
+        <button type="button" class="small ghost train-stop" data-pc="stop-practice">Stop</button>
+      </div>
+      <p class="muted small-text train-foot">Tap the arrows or use the arrow keys. 1 treat is spent when you finish; Stop costs nothing.</p>
+    </div>`;
+  }
+
+  function normalControlsHtml() {
+    const pet = state.pet, next = pet.stage === "baby" ? 60 : pet.stage === "grown" ? 200 : null;
+    const lineName = LINES[pet.line] ? LINES[pet.line].name : pet.name;
+    const hintBits = [];
+    hintBits.push(state.brushedToday ? "Brushed today — fluffy! " : "Brush off the 4 mud splats for +2 Bond today. ");
+    hintBits.push("Play opens the pet mini games; Pat is the quick one-tap play. ");
+    hintBits.push(next ? `Bond ${pet.bond} of ${next} to grow.` : "Fully grown into an elder.");
+    return `<div class="card-head" style="margin-top:.75rem">
+        <h3 style="margin:0">${esc(pet.name)}</h3><span class="pill tag">${esc(pet.stage)} ${esc(lineName)}</span>
+      </div>
+      <div class="meters" style="margin:.75rem 0">
+        ${meterRow("Full", pet.full, PILLS[4])}
+        ${meterRow("Happy", pet.happy, PILLS[1])}
+        ${meterRow("Bond", next ? Math.min(100, Math.round(pet.bond / next * 100)) : 100, PILLS[7], pet.bond)}
+      </div>
+      <div class="actions pet-actions">
+        <button type="button" class="primary" data-pc="feed" ${state.treats < 1 ? "disabled" : ""}>Give a treat (${state.treats} left)</button>
+        <button type="button" class="gold" data-pc="play">Play</button>
+        <button type="button" class="brush-btn" data-pc="start-brush" ${state.brushedToday ? 'disabled aria-label="Brushed today"' : ""}>${state.brushedToday ? "Brushed" : "Brush"}</button>
+        <button type="button" data-pc="pat" ${state.playedToday ? "disabled" : ""}>${state.playedToday ? "Pat (done today)" : "Pat"}</button>
+      </div>
+      <p class="muted small-text pet-hint">${esc(hintBits.join(""))}</p>
+      <details style="margin-top:.45rem"><summary>Rename</summary><form class="actions" data-pc="rename-form" style="margin-top:.5rem"><input name="petname" maxlength="24" value="${esc(pet.name)}" aria-label="Pet name"><button class="small primary" type="submit">Save</button></form></details>`;
+  }
+
+  function aboutPanelHtml() {
+    return panel("About pets", PILLS[5], `<div class="pet-about">
+      <p><strong>Hatching.</strong> Every hero starts with an egg. A week of habit days hatches it into the pet that matches the habits you did most. Each time a pet grows up, a new egg arrives for a kind you don't have yet; once you have all six, it becomes a Shimmer treat.</p>
+      <p><strong>Care.</strong> Treats fill Full, play fills Happy, and care builds Bond, which only goes up. Each habit day earns a treat, and quests earn one (two if hard). Rub off the mud splats each day to brush your pet (+2 Bond). Pets never get sick or run away.</p>
+      <p><strong>Tricks.</strong> Spend a treat to practice a trick once a day: copy the 3 moves to earn a practice star, and 3 stars learns the trick. Tap Show to watch a learned trick anytime. Tricks are just for fun.</p>
+    </div>`);
+  }
+
+  function fieldGuideHtml() {
+    const owned = new Set([state.pet.line]);
+    return panel("Pet field guide", PILLS[7], `<div class="pet-guide">${GUIDE_ORDER.map((line) => {
+      const info = LINES[line] || {};
+      const have = owned.has(line);
+      const sample = { line, stage: "grown", name: info.name || line, mood: "happy" };
+      const pic = have ? HH.creatureSvg(sample) : HH.creatureSvg(Object.assign({}, sample, { color: "#232136" }), { silhouette: true });
+      return `<div class="guide-entry ${have ? "found" : "unfound"}">${pic}<strong>${have ? esc(info.name || line) : "???"}</strong><span class="muted">${info.stat ? `${info.stat} habits` : "rare loot"}</span></div>`;
+    }).join("")}</div><p class="muted small-text" style="margin-top:.6rem">${owned.size} of ${GUIDE_ORDER.length} found.</p>`);
+  }
+
+  function petPanelHtml() {
+    const pet = state.pet, inMode = state.brushMode || !!state.practice;
+    const bubble = moodBubble();
+    const next = pet.stage === "baby" ? 60 : pet.stage === "grown" ? 200 : null;
+    const spots = state.brushedToday ? "" : SPOTS.map((_, i) => mudSpotHtml(i)).join("");
+    const stageCls = ["pet-stage", "mood-" + pet.mood, state.brushMode ? "brushing" : "", state.practice ? "practicing" : ""].filter(Boolean).join(" ");
+    let below;
+    if (state.brushMode) {
+      below = `<div class="mode-actions"><button type="button" class="small ghost" data-pc="stop-brush">Stop for now</button><span class="muted small-text">Nothing is lost: the mud stays until you finish.</span></div>`;
+    } else if (state.practice) {
+      below = trainDockHtml();
+    } else {
+      below = normalControlsHtml();
+    }
+    const body = `
+      <div class="${stageCls}" id="pet-stage" style="--pet-bg:${MIX(pet.color, "#fffcf6", 0.55)}">
+        ${state.brushMode ? brushHudHtml() : ""}
+        <span class="bubble" id="pet-bubble" ${inMode ? "hidden" : ""}>${esc(bubble)}</span>
+        <div class="pet-wrap ${inMode ? "still" : ""}" id="pet-wrap">
+          ${HH.creatureSvg(Object.assign({}, pet, { mood: pet.mood }), { mood: pet.mood })}
+          <div class="hearts" id="hearts"></div>
+          ${spots}
+        </div>
+        ${state.brushMode ? `<div class="brush-cursor" id="brush-cursor" aria-hidden="true">${SPR("brush", { decorative: true })}</div>` : ""}
+      </div>
+      ${below}`;
+    return panel(pet.name, pet.color, body, "pet-panel");
+  }
+
+  function renderTabContent() {
+    const root = document.getElementById("tab-content");
+    if (!root) return;
+    root.innerHTML = `<div class="stack">${aboutPanelHtml()}
+      <div class="pet-layout">
+        <div class="pet-main">${petPanelHtml()}</div>
+        <div class="pet-side"><div class="pet-guide-wrap">${fieldGuideHtml()}</div><div class="pet-tricks-wrap">${tricksPanelHtml()}</div></div>
+      </div></div>`;
+    // Reflect the selected move / star count in the practice sub-line, if practicing.
+    if (state.practice) updateTrainUi();
+  }
+
+  // ------------------------------------------------------------------ effects
+
+  function hearts() {
+    const box = document.getElementById("hearts");
+    if (!box) return;
+    for (let i = 0; i < 6; i++) {
+      const s = document.createElement("span");
+      s.textContent = "♥";
+      s.style.left = (20 + Math.random() * 60) + "%";
+      s.style.animationDelay = (i * 110) + "ms";
+      box.appendChild(s);
+      setTimeout(() => s.remove(), 1600 + i * 110);
+    }
+  }
+
+  function spawnSparkles(count) {
+    const wrap = document.getElementById("pet-wrap");
+    if (!wrap) return;
+    const n = count || 6;
+    for (let i = 0; i < n; i++) {
+      const s = document.createElement("span");
+      s.className = "pc-sparkle";
+      s.innerHTML = SPR("sparkle", { decorative: true });
+      s.style.left = (18 + Math.random() * 62) + "%";
+      s.style.top = (18 + Math.random() * 54) + "%";
+      s.style.setProperty("--dx", Math.round(Math.random() * 36 - 18) + "px");
+      s.style.setProperty("--dy", -Math.round(22 + Math.random() * 26) + "px");
+      s.style.animationDelay = (i * 70) + "ms";
+      wrap.appendChild(s);
+      setTimeout(() => s.remove(), 1150 + i * 70);
+    }
+  }
+
+  function spawnBubbles(clientX, clientY, n) {
+    const stage = document.getElementById("pet-stage");
+    if (!stage) return;
+    const r = stage.getBoundingClientRect();
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement("span");
+      b.className = "pc-bubble-fx";
+      b.innerHTML = SPR("bubble", { decorative: true });
+      const size = i % 2 ? 21 : 28;
+      b.style.width = b.style.height = size + "px";
+      b.style.left = (clientX - r.left - size / 2 + (Math.random() * 26 - 13)) + "px";
+      b.style.top = (clientY - r.top - size / 2 + (Math.random() * 16 - 8)) + "px";
+      b.style.setProperty("--dx", Math.round(Math.random() * 30 - 15) + "px");
+      b.style.animationDelay = (i * 55) + "ms";
+      stage.appendChild(b);
+      setTimeout(() => b.remove(), 1000 + i * 55);
+    }
+  }
+
+  function updateTrainUi() {
+    const p = state.practice;
+    if (!p) return;
+    const t = trickById(p.trickId);
+    const expected = p.step < t.pattern.length ? t.pattern[p.step] : null;
+    document.querySelectorAll("#train-slots .train-slot").forEach((el, i) => {
+      el.classList.toggle("done", i < p.step);
+      el.classList.toggle("now", i === p.step);
+    });
+    document.querySelectorAll(".train-pad .pad-btn").forEach((btn) => {
+      btn.classList.toggle("next", btn.dataset.dir === expected);
+    });
+    const sub = document.getElementById("train-sub");
+    if (sub) sub.textContent = `${t.name} · move ${Math.min(p.step + 1, 3)} of 3 · ${t.practices + 1} of 3 stars`;
+    const stopBtn = document.querySelector(".train-stop");
+    if (stopBtn) stopBtn.disabled = p.step >= t.pattern.length;
+  }
+
+  function animatePet(cls, ms) {
+    const wrap = document.getElementById("pet-wrap");
+    if (!wrap) return;
+    wrap.classList.remove("mv-up", "mv-down", "mv-left", "mv-right");
+    void wrap.offsetWidth;
+    wrap.classList.add(cls);
+    setTimeout(() => wrap.classList.remove(cls), ms || 400);
+  }
+
+  function playTrickEffect(id) {
+    const wrap = document.getElementById("pet-wrap");
+    const trick = trickById(id);
+    if (!wrap || !trick) return;
+    ["highfive", "spin", "bow"].forEach((k) => wrap.classList.remove("do-" + k));
+    void wrap.offsetWidth;
+    wrap.classList.add("do-" + id);
+    const bubble = document.getElementById("pet-bubble");
+    if (bubble) { bubble.hidden = false; bubble.textContent = trick.bubble; }
+    hearts();
+    spawnSparkles(5);
+    clearTimeout(showTimer);
+    showTimer = setTimeout(() => {
+      const w = document.getElementById("pet-wrap");
+      if (w && w.isConnected) ["highfive", "spin", "bow"].forEach((k) => w.classList.remove("do-" + k));
+      const b = document.getElementById("pet-bubble");
+      if (b && b.isConnected && !state.practice && !state.brushMode) b.textContent = moodBubble();
+    }, 1900);
+  }
+
+  // ------------------------------------------------------------------ brush interaction
+
+  function spotProgress(i, amount, clientX, clientY) {
+    if (state.brushSpots[i] >= 1) return false;
+    state.brushSpots[i] = Math.min(1, state.brushSpots[i] + amount);
+    const el = document.querySelector('.mud-spot[data-spot="' + i + '"]');
+    if (el) el.style.setProperty("--p", state.brushSpots[i].toFixed(2));
+    if (state.brushSpots[i] >= 1) { cleanSpot(i); return true; }
+    return false;
+  }
+
+  function cleanSpot(i) {
+    state.brushSpots[i] = 1;
+    state.brushCleaned = SPOTS.filter((_, k) => state.brushSpots[k] >= 1).length;
+    const el = document.querySelector('.mud-spot[data-spot="' + i + '"]');
+    if (el) {
+      const r = el.getBoundingClientRect();
+      spawnBubbles(r.left + r.width / 2, r.top + r.height / 2, 4);
+      el.classList.add("cleaned");
+    }
+    updateBrushHud();
+    if (state.brushCleaned >= SPOTS.length && !brushLocked) {
+      brushLocked = true;
+      const stopBtn = document.querySelector('[data-pc="stop-brush"]');
+      if (stopBtn) stopBtn.disabled = true;
+      stopBrushLoop();
+      clearTimeout(brushFinishTimer);
+      brushFinishTimer = setTimeout(finishBrush, 420);
+    }
+  }
+
+  function updateBrushHud() {
+    const n = SPOTS.filter((_, k) => state.brushSpots[k] >= 1).length;
+    state.brushCleaned = n;
+    const pips = document.getElementById("brush-pips");
+    if (pips) {
+      pips.setAttribute("aria-label", n + " of " + SPOTS.length + " splats cleaned");
+      Array.from(pips.children).forEach((el, i) => el.classList.toggle("on", i < n));
+    }
+    const label = document.getElementById("brush-label");
+    if (label) label.textContent = n >= SPOTS.length ? "Fresh and fluffy!" : "Rub the mud splats!";
+  }
+
+  function scrubAt(clientX, clientY, amount) {
+    const wrap = document.getElementById("pet-wrap");
+    if (!wrap) return;
+    const r = wrap.getBoundingClientRect();
+    let hit = -1, best = Infinity;
+    SPOTS.forEach((s, i) => {
+      if (state.brushSpots[i] >= 1) return;
+      const cx = r.left + r.width * s.x / 100, cy = r.top + r.height * s.y / 100;
+      const d = Math.hypot(clientX - cx, clientY - cy);
+      if (d <= BRUSH_HIT && d < best) { best = d; hit = i; }
+    });
+    if (hit >= 0) spotProgress(hit, amount, clientX, clientY);
+  }
+
+  function moveBrushCursor(clientX, clientY) {
+    const stage = document.getElementById("pet-stage");
+    const cur = document.getElementById("brush-cursor");
+    if (!stage || !cur) return;
+    const r = stage.getBoundingClientRect();
+    const x = clientX - r.left, y = clientY - r.top;
+    cur.classList.add("on");
+    cur.style.transform = `translate(${Math.round(x - 5)}px, ${Math.round(y - 28)}px)`;
+  }
+
+  function brushFrame(now) {
+    if (!brushDown || !state.brushMode) { brushRaf = null; return; }
+    const dt = Math.min(0.05, Math.max(0, (now - brushLast) / 1000));
+    brushLast = now;
+    if (dt > 0) scrubAt(brushX, brushY, dt * BRUSH_RATE);
+    if (state.brushMode && brushDown && !brushLocked) brushRaf = requestAnimationFrame(brushFrame);
+  }
+
+  function stopBrushLoop() {
+    brushDown = false;
+    if (brushRaf) cancelAnimationFrame(brushRaf);
+    brushRaf = null;
+    try { if (brushPointerId != null && document.getElementById("pet-stage")) document.getElementById("pet-stage").releasePointerCapture(brushPointerId); } catch (e) {}
+    brushPointerId = null;
+  }
+
+  function startBrush() {
+    if (state.brushedToday || state.brushMode || state.practice) return;
+    clearTimeout(brushFinishTimer);
+    stopBrushLoop();
+    brushLocked = false;
+    state.brushMode = true;
+    renderTabContent();
+  }
+
+  function stopBrush() {
+    if (!state.brushMode || brushLocked) return;
+    stopBrushLoop();
+    clearTimeout(brushFinishTimer);
+    brushLocked = false;
+    state.brushMode = false;
+    renderTabContent();
+  }
+
+  function finishBrush() {
+    if (!state.brushMode) return;
+    brushLocked = false;
+    stopBrushLoop();
+    state.pet.bond += BRUSH_BOND;
+    state.brushedToday = true;
+    state.brushMode = false;
+    state.brushSpots = [0, 0, 0, 0];
+    state.brushCleaned = 0;
+    renderTabContent();
+    hearts();
+    spawnSparkles(7);
+    flash("Fresh and fluffy! +" + BRUSH_BOND + " Bond");
+  }
+
+  // ------------------------------------------------------------------ trick practice
+
+  function startPractice(trickId) {
+    const t = trickById(trickId), cur = currentTrick();
+    if (!t || !cur || t.id !== cur.id || state.practicedToday || state.treats < 1 || state.brushMode || state.practice) return;
+    state.practice = { trickId, step: 0, busy: false };
+    renderTabContent();
+  }
+
+  function stopPractice() {
+    if (!state.practice || state.practice.busy) return;
+    clearTimeout(practiceTimer);
+    state.practice = null;
+    renderTabContent();
+  }
+
+  function pressMove(dir) {
+    const p = state.practice;
+    if (!p || p.busy) return;
+    const t = trickById(p.trickId);
+    const expected = t.pattern[p.step];
+    if (dir !== expected) {
+      const btn = document.querySelector('.train-pad .pad-btn[data-dir="' + dir + '"]');
+      if (btn) { btn.classList.remove("wrong"); void btn.offsetWidth; btn.classList.add("wrong"); setTimeout(() => btn.classList.remove("wrong"), 280); }
+      const nextBtn = document.querySelector(".train-pad .pad-btn.next");
+      if (nextBtn) { nextBtn.classList.remove("next"); void nextBtn.offsetWidth; nextBtn.classList.add("next"); }
+      return;
+    }
+    animatePet("mv-" + dir, 380);
+    p.step += 1;
+    updateTrainUi();
+    if (p.step >= t.pattern.length) {
+      p.busy = true;
+      clearTimeout(practiceTimer);
+      practiceTimer = setTimeout(finishPractice, 380);
+    }
+  }
+
+  function finishPractice() {
+    const p = state.practice;
+    if (!p) return;
+    const t = trickById(p.trickId);
+    state.practice = null;
+    if (state.treats < 1) { renderTabContent(); return; }
+    state.treats -= 1;
+    t.practices = Math.min(3, t.practices + 1);
+    state.practicedToday = true;
+    const learned = t.practices >= 3;
+    renderTabContent();
+    if (learned) {
+      playTrickEffect(t.id);
+      flash("New trick learned: " + t.name + "!");
+    } else {
+      hearts();
+      spawnSparkles(3);
+      flash("Practice star " + t.practices + " of 3 earned!");
+    }
+  }
+
+  // ------------------------------------------------------------------ other existing pet actions (demo only)
+
+  function feed() {
+    if (state.treats < 1 || state.practice || state.brushMode) return;
+    state.treats -= 1;
+    state.pet.full = Math.min(100, state.pet.full + 20);
+    state.pet.bond += 3;
+    state.pet.mood = moodOf(state.pet.full, state.pet.happy);
+    renderTabContent();
+    hearts();
+    flash("Yum! Full +20, Bond +3");
+  }
+  function pat() {
+    if (state.playedToday || state.practice || state.brushMode) return;
+    state.playedToday = true;
+    state.pet.happy = Math.min(100, state.pet.happy + 25);
+    state.pet.bond += 5;
+    state.pet.mood = moodOf(state.pet.full, state.pet.happy);
+    renderTabContent();
+    hearts();
+    flash("So much fun! Happy +25, Bond +5");
+  }
+
+  // ------------------------------------------------------------------ events
+
+  document.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-pc]");
+    if (e.target.closest('[data-pc="rename-form"] button')) return;
+    if (!tab) return;
+    const act = tab.dataset.pc;
+    if (act === "menu") {
+      menuOpen = !menuOpen;
+      const menu = document.getElementById("main-menu");
+      if (menu) menu.classList.toggle("open", menuOpen);
+      tab.setAttribute("aria-expanded", String(menuOpen));
+      return;
+    }
+    if (act === "noop") return;
+    if (act === "inert") { flash(tab.dataset.note || "Mockup only.", "info"); return; }
+    if (act === "start-brush") { startBrush(); return; }
+    if (act === "stop-brush") { stopBrush(); return; }
+    if (act === "practice") { startPractice(tab.dataset.trick); return; }
+    if (act === "move") { pressMove(tab.dataset.dir); return; }
+    if (act === "stop-practice") { stopPractice(); return; }
+    if (act === "show-trick") { if (!state.practice && !state.brushMode) playTrickEffect(tab.dataset.trick); return; }
+    if (act === "feed") { feed(); return; }
+    if (act === "play") { flash("Play opens the pet mini games (Snack trail) — unchanged in this mockup.", "info"); return; }
+    if (act === "pat") { pat(); return; }
+    if (act === "mud-key") { return; }
+  });
+
+  document.addEventListener("submit", (e) => {
+    if (e.target.matches('[data-pc="rename-form"]')) {
+      e.preventDefault();
+      flash("Rename is unchanged in this mockup.", "info");
+    }
+  });
+
+  // Mud spots are real buttons: Enter / Space (a keyboard click has detail 0) rubs them.
+  document.addEventListener("click", (e) => {
+    const spot = e.target.closest(".mud-spot.live");
+    if (!spot || !state.brushMode) return;
+    if (e.detail === 0) {
+      const i = +spot.dataset.spot;
+      const r = spot.getBoundingClientRect();
+      spotProgress(i, BRUSH_TAP, r.left + r.width / 2, r.top + r.height / 2);
+    }
+  });
+
+  const tabContent = () => document.getElementById("tab-content");
+  document.addEventListener("pointerdown", (e) => {
+    if (!state.brushMode || brushLocked) return;
+    const stage = e.target.closest("#pet-stage");
+    if (!stage) return;
+    e.preventDefault();
+    brushDown = true;
+    brushPointerId = e.pointerId;
+    brushX = e.clientX; brushY = e.clientY; brushLast = performance.now();
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+    moveBrushCursor(brushX, brushY);
+    scrubAt(brushX, brushY, BRUSH_TAP);
+    if (state.brushMode && brushDown && !brushRaf) brushRaf = requestAnimationFrame(brushFrame);
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!state.brushMode) return;
+    const stage = document.getElementById("pet-stage");
+    const inside = stage && stage.contains(e.target);
+    if (inside || (brushDown && e.pointerId === brushPointerId)) {
+      if (inside) moveBrushCursor(e.clientX, e.clientY);
+      if (brushDown && e.pointerId === brushPointerId) { brushX = e.clientX; brushY = e.clientY; }
+    }
+  });
+  function endBrushPointer(e) {
+    if (!brushDown) return;
+    if (e && e.pointerId != null && brushPointerId != null && e.pointerId !== brushPointerId) return;
+    stopBrushLoop();
+  }
+  document.addEventListener("pointerup", endBrushPointer);
+  document.addEventListener("pointercancel", endBrushPointer);
+  document.addEventListener("pointerleave", (e) => {
+    if (e.target && e.target.id === "pet-stage" && !brushDown) {
+      const cur = document.getElementById("brush-cursor");
+      if (cur) cur.classList.remove("on");
+    }
+  }, true);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (state.practice) { e.preventDefault(); stopPractice(); }
+      else if (state.brushMode) { e.preventDefault(); stopBrush(); }
+      return;
+    }
+    if (!state.practice) return;
+    const map = { ArrowLeft: "left", ArrowUp: "up", ArrowDown: "down", ArrowRight: "right" };
+    if (map[e.key]) { e.preventDefault(); pressMove(map[e.key]); }
+  });
+
+  state = freshState();
+  renderShell();
+  renderTabContent();
+})();
+</script>
+</body>
+</html>

@@ -378,6 +378,7 @@
 
   async function logout(expired) {
     if (!expired) { try { await api("POST", "/logout", {}); } catch (e) { /* ignore */ } }
+    if (HH.petCareLeave) HH.petCareLeave();
     state.token = null;
     state.payload = null;
     state.me = null;
@@ -1730,6 +1731,7 @@
     logout: () => logout(false),
     menu: () => { state.menuOpen = !state.menuOpen; render(); },
     tab: (el) => {
+      if (HH.petCareLeave) HH.petCareLeave();
       state.tab = el.dataset.tab;
       state.menuOpen = false;
       state.playGame = null;
@@ -2319,8 +2321,9 @@
   }
   async function freshen(manual) {
     if (freshening || state.view !== "app" || !state.token || !state.payload) return;
-    // Don't wipe a half-filled form, a drawing or a pet game in progress.
-    if (!manual && (busyTyping() || state.tab === "workshop" || document.querySelector(".game-board-wrap"))) return;
+    // Don't wipe a half-filled form, a drawing, a pet game or a pet care session in progress.
+    if (!manual && (busyTyping() || state.tab === "workshop" || document.querySelector(".game-board-wrap") ||
+        document.querySelector(".pet-stage.brushing, .train-dock"))) return;
     freshening = true;
     try {
       if (await newVersionOut()) { location.reload(); return; }
