@@ -573,7 +573,7 @@
     out += `<rect x="${-FRAME}" y="0" width="${FRAME}" height="${ROOM_H}" fill="${INK}"/>`;
     out += `<rect x="${ROOM_W}" y="0" width="${FRAME}" height="${ROOM_H}" fill="${INK}"/>`;
 
-    return `<div class="room-scene"><svg class="room-svg" viewBox="${VIEW_X} ${VIEW_Y} ${VIEW_W} ${VIEW_H}" width="${VIEW_W * 3}" height="${VIEW_H * 3}" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(me.name)}'s room" xmlns="http://www.w3.org/2000/svg">${out}</svg></div>`;
+    return `<div class="room-scene"><svg class="room-svg${selId != null ? " placing" : ""}" viewBox="${VIEW_X} ${VIEW_Y} ${VIEW_W} ${VIEW_H}" width="${VIEW_W * 3}" height="${VIEW_H * 3}" shape-rendering="crispEdges" role="img" aria-label="${HH.esc(me.name)}'s room" xmlns="http://www.w3.org/2000/svg">${out}</svg></div>`;
   }
 
   // Render the room at a whole-number pixel scale that fits its panel.
@@ -627,7 +627,7 @@
       const m = meta(selItem);
       const where = m.wall ? "on the wall" : "on the floor";
       selBar = `<div class="room-sel-bar">
-        <span>Placing <b>${c.esc(selItem.name)}</b> (${m.fw}×${m.fh}) — tap a tile ${where}.</span>
+        <span>Placing <b>${c.esc(selItem.name)}</b> (${m.fw}×${m.fh}). Tap or drag your finger to a spot ${where}.</span>
         <span class="actions">
           ${isPlaced(selItem) ? `<button class="small ghost" data-act="room-remove" data-id="${selItem.id}">Put away</button>` : ""}
           <button class="small" data-act="room-cancel">Cancel</button>
@@ -817,6 +817,33 @@
     document.addEventListener("pointermove", (ev) => {
       if (selId != null) drawGhost(ev);
     });
+
+    // Phones and tablets: while a piece is picked up, the room stops scrolling
+    // the page (CSS touch-action on .room-svg.placing), the piece follows the
+    // finger, and lifting the finger puts it down there.
+    let touchDrag = false;
+    let skipClick = false;
+    document.addEventListener("pointerdown", (ev) => {
+      if (selId == null || ev.pointerType === "mouse") return;
+      const t = ev.target;
+      if (!t || !t.closest || !t.closest(".room-svg")) return;
+      touchDrag = true;
+      drawGhost(ev);
+    });
+    document.addEventListener("pointerup", (ev) => {
+      if (!touchDrag) return;
+      touchDrag = false;
+      if (selId == null) return;
+      skipClick = true;
+      setTimeout(() => { skipClick = false; }, 400);
+      placeSelected(ev);
+    });
+    document.addEventListener("pointercancel", () => { touchDrag = false; });
+    document.addEventListener("click", (ev) => {
+      if (!skipClick) return;
+      const t = ev.target;
+      if (t && t.closest && t.closest(".room-svg")) { ev.preventDefault(); ev.stopPropagation(); }
+    }, true);
 
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape" && selId != null) {

@@ -578,6 +578,9 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "custom_furniture", "fw", "INTEGER")
     _ensure_column(conn, "custom_furniture", "fh", "INTEGER")
     _ensure_column(conn, "custom_furniture", "overhang", "INTEGER")
+    # Who drew a design: every player can use the Workshop and manage their own designs.
+    for table in ("custom_items", "custom_looks", "custom_furniture"):
+        _ensure_column(conn, table, "created_by", "INTEGER")
     for table in ("custom_items", "custom_looks"):
         _ensure_column(conn, table, "official", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, table, "artist", "TEXT")
@@ -804,6 +807,18 @@ def assert_gm_scope(conn: sqlite3.Connection, player: sqlite3.Row, party_id: int
         raise PermissionError("GM role required")
     if not is_gm_for(conn, player["id"], party_id):
         raise PermissionError("GM is not assigned to this party")
+
+
+def assert_design_rights(conn: sqlite3.Connection, player: sqlite3.Row, row=None, party_id: int | None = None):
+    """Workshop rights: game masters manage every design in their parties; other
+    players can draw new designs and change or delete only the ones they made."""
+    if player["is_gm"]:
+        if row is not None and "party_id" in row.keys():
+            party_id = row["party_id"]
+        assert_gm_scope(conn, player, party_id)
+        return
+    if row is not None and row["created_by"] != player["id"]:
+        raise PermissionError("You can only change designs you made")
 
 
 def player_visible(conn: sqlite3.Connection, viewer: sqlite3.Row, target_id: int) -> bool:
@@ -1703,7 +1718,9 @@ def save_custom_item(conn, data: dict, by_player, official: bool = False,
     pixels = _clean_pixels(data.get("pixels"))
     party_id = data.get("party_id")
     party_id = int(party_id) if party_id not in (None, "") else None
-    assert_gm_scope(conn, by_player, party_id)
+    if not by_player["is_gm"]:
+        party_id = by_player["party_id"]
+    assert_design_rights(conn, by_player, party_id=party_id)
     item_id = data.get("id")
     n = now_iso()
     if item_id:
@@ -1713,7 +1730,7 @@ def save_custom_item(conn, data: dict, by_player, official: bool = False,
             raise ValueError("Item not found")
         if old["official"] and not official:
             raise ValueError("Official designs can't be edited. Copy it as a new design instead.")
-        assert_gm_scope(conn, by_player, old["party_id"])
+        assert_design_rights(conn, by_player, old)
         conn.execute("""UPDATE custom_items SET name=?, slot=?, rarity=?, color=?, accent=?, pixels=?, party_id=?, updated=?
                         WHERE id=?""", (name, slot, rarity, color, accent, pixels, party_id, n, item_id))
         # Heroes who already own it see the new version.
@@ -1722,14 +1739,14 @@ def save_custom_item(conn, data: dict, by_player, official: bool = False,
     else:
         item_id = conn.execute(
             """INSERT INTO custom_items (name, slot, rarity, color, accent, pixels, party_id,
-                                        official, artist, license, credit_url, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                        official, artist, license, credit_url, created, updated, created_by)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (name, slot, rarity, color, accent, pixels, party_id,
              1 if official else 0,
              (artist or data.get("artist") or ("Habit Hero" if official else None)) if official else None,
              (license or data.get("license") or ("CC-BY-4.0" if official else None)) if official else None,
              (credit_url or data.get("credit_url")) if official else None,
-             n, n),
+             n, n, None if official else by_player["id"]),
         ).lastrowid
     # Trophies drawn from this item follow its name and slot.
     for h in conn.execute("SELECT * FROM habits WHERE trophy_item=?", (f"custom:{item_id}",)).fetchall():
@@ -1745,7 +1762,7 @@ def delete_custom_item(conn, data: dict, by_player) -> dict:
         raise ValueError("Item not found")
     if row["official"]:
         raise ValueError("Official designs can't be deleted")
-    assert_gm_scope(conn, by_player, row["party_id"])
+    assert_design_rights(conn, by_player, row)
     key = f"custom:{item_id}"
     owned = conn.execute("SELECT COUNT(*) AS c FROM inventory WHERE item_key IN (?, ?)", (key, f"trophy:{key}")).fetchone()["c"]
     used = conn.execute("SELECT COUNT(*) AS c FROM habits WHERE trophy_item=?", (key,)).fetchone()["c"]
@@ -1795,7 +1812,7 @@ def _clean_layer(raw, paints: set) -> list:
 def save_custom_look(conn, data: dict, by_player, official: bool = False,
                       artist: str | None = None, license: str | None = None,
                       credit_url: str | None = None) -> dict:
-    assert_gm_scope(conn, by_player, None)
+    assert_design_rights(conn, by_player)
     kind = data.get("kind")
     if kind not in LOOK_KINDS:
         raise ValueError("Pick hair style, beard or race")
@@ -1827,28 +1844,29 @@ def save_custom_look(conn, data: dict, by_player, official: bool = False,
             raise ValueError("Official designs can't be edited. Copy it as a new design instead.")
         if old["kind"] != kind:
             raise ValueError("Can't change what kind it is")
+        assert_design_rights(conn, by_player, old)
         conn.execute("UPDATE custom_looks SET name=?, data=?, updated=? WHERE id=?", (name, json.dumps(clean), n, look_id))
     else:
         look_id = conn.execute(
-            """INSERT INTO custom_looks (kind, name, data, official, artist, license, credit_url, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO custom_looks (kind, name, data, official, artist, license, credit_url, created, updated, created_by)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (kind, name, json.dumps(clean), 1 if official else 0,
              (artist or data.get("artist") or ("Habit Hero" if official else None)) if official else None,
              (license or data.get("license") or ("CC-BY-4.0" if official else None)) if official else None,
              (credit_url or data.get("credit_url")) if official else None,
-             n, n),
+             n, n, None if official else by_player["id"]),
         ).lastrowid
     return custom_look_dict(conn.execute("SELECT * FROM custom_looks WHERE id=?", (look_id,)).fetchone())
 
 
 def delete_custom_look(conn, data: dict, by_player) -> dict:
-    assert_gm_scope(conn, by_player, None)
     look_id = int(data["id"])
     row = conn.execute("SELECT * FROM custom_looks WHERE id=?", (look_id,)).fetchone()
     if not row:
         raise ValueError("Not found")
     if row["official"]:
         raise ValueError("Official designs can't be deleted")
+    assert_design_rights(conn, by_player, row)
     key = f"custom:{look_id}"
     for p in conn.execute("SELECT name, avatar FROM players"):
         look = player_look(p)
