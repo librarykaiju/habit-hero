@@ -21,7 +21,7 @@ build step.
 - **Six stats** (STR, CON, DEX, INT, WIS, CHA) that grow from what each player actually does.
 - **Loot.** Quests, habit days, workouts and goals can drop gear, from common to legendary. Level-ups open a chest.
 - **Habit trophies** for every week a habit's aim is met. They upgrade from leather to iron, gold, crystal and ember.
-- **Pets.** Every hero starts with an egg that hatches after a week of habit days, into a creature that matches the stat they used most. Treats come from habit days. Pets never get sick or run away.
+- **Pets.** Every hero starts with an egg that hatches after a week of habit days, into a creature that matches the stat they used most. Treats come from habit days. Brush off mud splats for Bond, practice tricks, and play mini games. Pets never get sick or run away.
 - **Rewards and an armory** where gold buys real-life treats (approved by the game master) or gear.
 - **Game master tools**: approval queue, logging for several kids and days at once, bonuses, undo, and settings for backlog days and kid approval.
 - **Party view** for a wall tablet or TV, refreshing every 30 seconds.

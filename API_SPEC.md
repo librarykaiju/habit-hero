@@ -42,9 +42,9 @@ minutes. A game master resetting the PIN lifts the lock.
 
 `GET /api/payload` returns everything the web app needs:
 `me, players, parties, quests, habits, goals, rewards, armory, ledger,
-pending, settings, inventory, pets, trophies, catalog, pet_lines, boss, games`.
+pending, settings, inventory, pets, trophies, catalog, pet_lines, pet_rules, boss, games`.
 Each hero's `week` includes `habit_amounts` and `pending_habit_amounts` keyed
-by habit id for amount habits.
+by habit id for amount habits. `pet_rules` is `{brush_bond: 2, trick_stars: 3}`.
 Game masters see every party they run. Other players see their own party.
 
 ## Players and parties (game master)
@@ -116,10 +116,19 @@ Gear is cosmetic. It never changes XP, gold or stats.
 
 - `POST /api/pet/feed` `{pet_id}`: uses one treat
 - `POST /api/pet/play` `{pet_id}`: once a day
+- `POST /api/pet/brush` `{pet_id}`: rub off the mud splats for +2 Bond once per local day. Refused for eggs, stable (not active) pets and pets already brushed today; costs no treat and changes no other meter. Records `pets.last_brush`. Returns the updated pet.
+- `POST /api/pet/practice` `{pet_id, trick}`: spend 1 treat on one finished trick practice, once per pet per local day. Tricks are learned in order: `highfive` (High-five), `spin` (Spin), then `bow` (Bow), 3 practice stars each. Every check runs before the treat is spent, so a refused practice costs nothing: eggs, stable pets, unknown tricks, a trick that is not the current one, an already-learned trick, already practiced today, all three tricks learned, or no treats are 400 and change nothing. On success it deducts 1 treat, adds 1 practice (the 3rd star sets `learned`), records `pets.last_practice` and returns the updated pet. Tricks give no XP, gold, stats or Bond.
 - `POST /api/pet/active` `{pet_id}`
 - `POST /api/pet/rename` `{pet_id, name}`
 - `POST /api/pet/drawing` `{player_id, image, name?, line?}` (game master, when drawing pets are on): `image` is a PNG, JPEG or WebP data URL
 - `POST /api/game/play` `{game, score}`: record a finished pet mini game round (no approval needed).
+
+Each pet in the payload includes `brushed_today`, `practiced_today` and `tricks`:
+`[{id, name, pattern, bubble, practices, learned}]` in trick order for that pet.
+Trick progress is stored per pet in `pet_tricks` (`pet_id, trick, practices, learned`);
+`pets.last_brush` and `pets.last_practice` hold the daily timestamps. The arrow
+pattern is a client-side copy-along routine (the server records only the
+completed practice, like a mini-game score).
 
 ## Pet mini games
 

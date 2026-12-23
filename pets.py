@@ -8,7 +8,12 @@ Pure functions; heroes.py owns the database rows.
   quest or bounty earns 1, or 2 if it's hard. Feeding a treat adds 20 Full
   and 3 Bond.
 - One play a day adds 25 Happy and 5 Bond.
+- Brushing once a day (rubbing off the mud splats) adds 2 Bond. It does not
+  change Full or Happy, and costs nothing.
 - Bond only rises. Stages: egg, then baby, grown at 60 Bond, elder at 200.
+- Tricks are cosmetic and learned in order (High-five, Spin, Bow). One practice
+  a day per pet spends 1 treat and adds 1 practice star; 3 stars learns the
+  trick. Tricks give no XP, gold, stats or Bond.
 - The first egg hatches after 7 habit days, into the line of the stat
   those days leaned toward. Ties go to the stat ticked most recently, then
   to the usual STR, CON, DEX, INT, WIS, CHA order.
@@ -28,9 +33,22 @@ TREAT_FULL = 20
 TREAT_BOND = 3
 PLAY_HAPPY = 25
 PLAY_BOND = 5
+BRUSH_BOND = 2
+TRICK_STARS = 3
 GROWN_AT = 60
 ELDER_AT = 200
 HATCH_DAYS = 7
+
+# Tricks are learned in this order, one practice star at a time. The move
+# pattern is a short copy-along routine in the browser; the server records
+# only the completed practice.
+TRICKS = [
+    {"id": "highfive", "name": "High-five", "pattern": ("up", "up", "right"), "bubble": "High-five!"},
+    {"id": "spin", "name": "Spin", "pattern": ("left", "right", "left"), "bubble": "Whee!"},
+    {"id": "bow", "name": "Bow", "pattern": ("down", "down", "up"), "bubble": "Thank you!"},
+]
+TRICK_BY_ID = {trick["id"]: trick for trick in TRICKS}
+TRICK_ORDER = tuple(trick["id"] for trick in TRICKS)
 
 LINES = {
     # line key: (stat, display name, color)
@@ -122,15 +140,19 @@ def shimmer_color(rng, current: str | None) -> str:
     return rng.choice([c for c in SHIMMER_COLORS if c != (current or "").lower()])
 
 
-def played_today(last_play: str | None, today: date) -> bool:
-    """last_play is a UTC timestamp; "today" is the server's local day, so
+def did_today(timestamp: str | None, today: date) -> bool:
+    """timestamp is a UTC timestamp; "today" is the server's local day, so
     compare in local time (in the evening, UTC is already tomorrow)."""
-    if not last_play:
+    if not timestamp:
         return False
     try:
-        when = datetime.fromisoformat(last_play)
+        when = datetime.fromisoformat(timestamp)
     except ValueError:
-        return last_play[:10] == today.isoformat()
+        return timestamp[:10] == today.isoformat()
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
     return when.astimezone().date() == today
+
+
+def played_today(last_play: str | None, today: date) -> bool:
+    return did_today(last_play, today)

@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fbf3e6">
+<meta name="color-scheme" content="only light">
+<title>Habit Hero: Brush + Teach a trick (pet care mockup)</title>
+<style>
+@font-face { font-family: "Space Mono"; src: url("../../static/fonts/SpaceMono-Bold.ttf") format("truetype"); font-weight: 700; }
+@font-face { font-family: "Space Mono"; src: url("../../static/fonts/SpaceMono-Regular.ttf") format("truetype"); font-weight: 400; }
+:root {
+  --paper: #fbf3e6; --panel: #fffcf6; --ink: #232136; --muted: #5d5878; --grid: rgba(35, 33, 54, .07);
+  --heading: #962c4a; --subheading: #226c77;
+  --c1: #f976e4; --c2: #f9769b; --c3: #f99176; --c4: #f9c076; --c5: #76f9af; --c6: #76e9f9; --c7: #76d4f9; --c8: #7692f9;
+  --display: "Space Mono", "Courier New", ui-monospace, monospace;
+  --body: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --border: 3px solid var(--ink); --shadow: 8px 8px 0 0 var(--ink); --sh: var(--ink);
+}
+* { box-sizing: border-box; }
+html { font-size: 16px; }
+body {
+  margin: 0; padding: 1.6rem 1.4rem 3rem; color: var(--ink); font-family: var(--body); font-size: 1rem; line-height: 1.45;
+  background: linear-gradient(var(--grid) 0 1px, transparent 1px) 0 0 / 28px 28px,
+              linear-gradient(90deg, var(--grid) 0 1px, transparent 1px) 0 0 / 28px 28px, var(--paper);
+}
+.wrap { max-width: 78rem; margin: 0 auto; }
+h1 { font-family: var(--display); font-size: 1.5rem; margin: 0 0 .3rem; }
+.sub { color: var(--muted); margin: 0 0 .7rem; max-width: 62rem; }
+h2 { font-family: var(--display); font-size: 1.1rem; color: var(--heading); margin: 1.7rem 0 .55rem; }
+h3 { font-family: var(--display); font-size: .98rem; color: var(--subheading); margin: 0 0 .5rem; }
+p { margin: 0 0 .6rem; }
+a { color: var(--ink); }
+.quick { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: 0 0 1.1rem; }
+.btn-link { display: inline-block; font-family: var(--display); font-weight: 700; font-size: .86rem; text-decoration: none; color: var(--ink); background: var(--c5); border: var(--border); box-shadow: 4px 4px 0 0 var(--sh); padding: .38rem .7rem; }
+.btn-link:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--sh); }
+.btn-link:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--sh); }
+.quick span { color: var(--muted); font-size: .84rem; }
+.win { background: var(--panel); border: var(--border); box-shadow: var(--shadow); min-width: 0; }
+.win-bar { border-bottom: var(--border); padding: .3rem .7rem; display: flex; justify-content: space-between; align-items: center; font-family: var(--display); font-weight: 700; font-size: .95rem; }
+.dots { display: flex; gap: .25rem; } .dots i { width: .65rem; height: .65rem; border: 2px solid var(--ink); background: var(--panel); display: block; }
+.win-body { padding: .85rem 1rem 1rem; }
+.screens { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 1.3rem; align-items: start; }
+@media (max-width: 1000px) { .screens { grid-template-columns: 1fr; } }
+.screen { position: relative; overflow: hidden; border: var(--border); box-shadow: 6px 6px 0 0 var(--sh); background: var(--paper); }
+.screen iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; display: block; background: var(--paper); }
+.screen-note { color: var(--muted); font-size: .82rem; margin: .5rem 0 0; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.3rem; align-items: start; }
+@media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+ul.clean, ol.clean { margin: 0; padding-left: 1.2rem; display: grid; gap: .38rem; font-size: .9rem; }
+ul.clean b, ol.clean b { font-family: var(--display); font-size: .82rem; }
+ol.clean li::marker { font-family: var(--display); font-weight: 700; }
+.qa { border: 2px dashed rgb(35 33 54 / .35); padding: .65rem .8rem; font-size: .88rem; display: grid; gap: .3rem; margin-top: .75rem; }
+.qa b { font-family: var(--display); font-size: .8rem; }
+.tag { display: inline-block; border: 2px solid var(--ink); background: var(--c4); padding: 0 .35rem; font-family: var(--display); font-size: .68rem; font-weight: 700; white-space: nowrap; }
+.tag.mint { background: var(--c5); } .tag.sky { background: var(--c6); } .tag.pink { background: var(--c2); }
+table.glance { width: 100%; border-collapse: collapse; font-size: .86rem; }
+table.glance th, table.glance td { border: 2px solid var(--ink); padding: .4rem .5rem; text-align: left; vertical-align: top; }
+table.glance th { background: var(--c4); font-family: var(--display); font-size: .76rem; }
+table.glance td:first-child { font-family: var(--display); font-weight: 700; font-size: .8rem; white-space: nowrap; }
+.table-scroll { overflow-x: auto; }
+code { font-family: var(--display); font-size: .82em; background: rgb(35 33 54 / .06); padding: 0 .2rem; }
+.art-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.2rem; align-items: start; }
+@media (max-width: 1100px) { .art-grid { grid-template-columns: 1fr; } }
+.art-row { display: flex; gap: .85rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: .5rem; }
+.art-cell { margin: 0; text-align: center; }
+.art-cell figcaption { font-family: var(--display); font-size: .64rem; color: var(--muted); margin-top: .22rem; line-height: 1.25; }
+.art-box { display: grid; place-items: center; border: 2px solid var(--ink); background: var(--panel); overflow: hidden; line-height: 0; }
+.art-box svg { display: block; width: 100%; height: 100%; }
+.art-box.z8.mud { width: 92px; height: 68px; }
+.art-box.z8.bubble { width: 60px; height: 60px; }
+.art-box.z8.sparkle { width: 44px; height: 44px; }
+.art-box.z8.brush { width: 100px; height: 100px; }
+.art-box.z8.pet { width: 100px; height: 112px; }
+.art-box.real-mud { width: 37px; height: 28px; }
+.art-box.real-bubble4 { width: 32px; height: 32px; }
+.art-box.real-bubble3 { width: 25px; height: 25px; }
+.art-box.real-sparkle { width: 29px; height: 29px; }
+.art-box.real-brush { width: 40px; height: 40px; }
+.art-box.real-pet { width: 182px; height: 182px; border-color: var(--ink); background: linear-gradient(var(--grid) 0 1px, transparent 1px) 0 0 / 14px 14px, linear-gradient(90deg, var(--grid) 0 1px, transparent 1px) 0 0 / 14px 14px, #d8fbec; }
+.art-box.real-pet svg.creature { width: 176px; height: 176px; }
+.art-divider { width: 3px; align-self: stretch; background: var(--ink); margin: 0 .15rem; }
+.scene { position: relative; width: 352px; max-width: 100%; height: 240px; border: 3px solid var(--ink); display: grid; place-items: center; background: linear-gradient(var(--grid) 0 1px, transparent 1px) 0 0 / 14px 14px, linear-gradient(90deg, var(--grid) 0 1px, transparent 1px) 0 0 / 14px 14px, #d8fbec; overflow: hidden; }
+.scene .pet-wrap { position: relative; width: 11rem; height: 11rem; display: grid; place-items: center; z-index: 1; }
+.scene .pet-wrap svg.creature { position: relative; z-index: 1; width: 11rem; height: 11rem; display: block; }
+.scene .s-mud { position: absolute; z-index: 2; width: 33px; height: 24px; transform: translate(-50%, -50%); line-height: 0; filter: drop-shadow(2px 2px 0 rgb(35 33 54 / .25)); }
+.scene .s-mud svg { width: 100%; height: 100%; display: block; }
+.scene .s-bubble { position: absolute; z-index: 2; left: -16px; top: 64px; width: 28px; height: 28px; line-height: 0; }
+.scene .s-bubble svg { width: 100%; height: 100%; display: block; }
+.scene .s-sparkle { position: absolute; z-index: 2; left: 136px; top: 22px; width: 25px; height: 25px; line-height: 0; }
+.scene .s-sparkle svg { width: 100%; height: 100%; display: block; }
+.scene .s-cursor { position: absolute; z-index: 3; left: 116px; top: 118px; width: 36px; height: 36px; line-height: 0; filter: drop-shadow(1px 2px 0 rgb(35 33 54 / .3)); }
+.scene .s-cursor svg { width: 100%; height: 100%; display: block; }
+.scene .s-hud { position: absolute; top: 7px; left: 7px; right: 7px; display: flex; align-items: center; justify-content: space-between; gap: .3rem; background: var(--panel); border: 2px solid var(--ink); box-shadow: 2px 2px 0 rgb(35 33 54 / .35); padding: .05rem .3rem; font-family: var(--display); font-size: .64rem; font-weight: 700; z-index: 2; }
+.scene .s-pips { display: flex; gap: 3px; } .scene .s-pips i { width: 9px; height: 9px; border: 2px solid var(--ink); display: block; background: var(--panel); } .scene .s-pips i.on { background: var(--c5); }
+.scene-cap { color: var(--muted); font-size: .76rem; text-align: center; margin-top: .35rem; max-width: 352px; }
+footer { margin-top: 1.5rem; color: var(--muted); font-size: .85rem; }
+@media (max-width: 640px) {
+  body { padding: 1rem .75rem 2.5rem; }
+  .win { box-shadow: 5px 5px 0 var(--sh); }
+  .win-body { padding: .75rem .75rem .9rem; }
+  table.glance td:first-child { white-space: normal; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Habit Hero: Brush + Teach a trick</h1>
+  <p class="sub">Approved mockup reference, built for real in the app on branch <code>pet-care-mockup</code>. Two pet actions on the Pet page: <strong>Brush</strong> (rub four mud splats off your pet for +2 Bond once a day) and <strong>Teach a trick</strong> (copy a 3-move pattern to earn a practice star; 3 stars learns a trick). Both are hands-on rather than one-tap buttons: you rub, tap or hold the mud splats, and you copy arrow moves or use the arrow keys. No timers, no fail states, no new meters. The mockup loads its sprites and Pet page styles from the app, so it stays in step with the real build.</p>
+  <div class="quick">
+    <a class="btn-link" href="pet-care-demo.html" target="_blank" rel="noopener">Open the Pet page mockup full size</a>
+    <span>or play in the frames below. Nothing is saved in the mockup.</span>
+  </div>
+
+  <h2>Try it: the Pet page</h2>
+  <div class="screens">
+    <div>
+      <div class="win"><div class="win-bar" style="background:#76f9af"><span>On a computer</span><span class="dots"><i></i><i></i><i></i></span></div>
+        <div class="win-body">
+          <div class="screen" id="screen-desktop"><iframe src="pet-care-demo.html" title="Pet page mockup with Brush and Teach a trick on a computer" width="1180" height="1360"></iframe></div>
+          <p class="screen-note">Click <b>Brush</b>, then rub across the four mud splats (or tap/hold each one, or Tab to a splat and press Enter/Space). Click <b>Practice (1 treat)</b>, then copy the three moves with the arrow buttons or the arrow keys. <b>Show</b> replays a learned trick. Like the app, practice is once per pet per day.</p>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="win"><div class="win-bar" style="background:#76d4f9"><span>On a phone (390 px)</span><span class="dots"><i></i><i></i><i></i></span></div>
+        <div class="win-body">
+          <div class="screen" id="screen-phone"><iframe src="pet-care-demo.html" title="Pet page mockup with Brush and Teach a trick on a phone" width="390" height="844"></iframe></div>
+          <p class="screen-note">390 px layout, folded behind the Pet menu button like the app. Scroll inside the frame; open <code>pet-care-demo.html</code> directly to try it with a finger.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>How the actions work</h2>
+  <div class="two">
+    <div class="win">
+      <div class="win-bar" style="background:#76e9f9"><span>Brush: rub the mud off</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="win-body">
+        <ol class="clean">
+          <li><b>Muddy start.</b> When today's brush is unused, four small dark mud splats (with a drip or two) sit on the active pet, clear of its eyes. <b>Brush</b> is a sky-blue button (not a plain one).</li>
+          <li><b>Rub, tap, hold or press Enter.</b> Press Brush, then rub the mouse or finger over each splat. No dragging precision needed: each splat is a 48 px target inside the 176 px pet stage (3 taps, or about half a second of rubbing/holding, clears it). On computers a pixel brush follows the pointer; on touch it stays out of the way and <code>touch-action: none</code> applies only to the pet stage while brushing, so a finger on the pet never scrolls the page. Each uncleaned splat has a soft dashed ring and fades as it comes clean, popping pixel bubbles as it goes.</li>
+          <li><b>All four clean.</b> Bubbles float up, sparkles and hearts pop, the pet wiggles happily, and <b>+2 Bond</b> is paid once. The mud is gone until tomorrow and the button becomes a disabled <b>Brushed</b> (the hint below says “Brushed today”).</li>
+          <li><b>Stop for now.</b> Stopping (or pressing Escape) keeps any partial scrubbing in the page and costs nothing; nothing is lost. Leaving the page resets the scrub, but the pet simply stays muddy until it is finished. Eggs and pets resting in the stable cannot be brushed.</li>
+        </ol>
+        <div class="qa"><span><b>Server side.</b> <code>POST /api/pet/brush {pet_id}</code> checks the pet is hatched and active and not brushed today, then adds +2 Bond once per local day and records <code>pets.last_brush</code>. Full and Happy do not change. Like a game score, the server trusts that the splats were rubbed but enforces the daily cap; no reward is paid twice.</span></div>
+      </div>
+    </div>
+    <div class="win">
+      <div class="win-bar" style="background:#f9c076"><span>Teach a trick: copy the moves</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="win-body">
+        <ol class="clean">
+          <li><b>Three tricks, learned in order.</b> <b>High-five</b> <code>↑ ↑ →</code>, then <b>Spin</b> <code>← → ←</code>, then <b>Bow</b> <code>↓ ↓ ↑</code>. Each takes 3 practice stars. The current trick shows its pips and a <b>Practice (1 treat)</b> button; later ones sit shaded as Up next.</li>
+          <li><b>Copy the 3 moves.</b> Press Practice. The stage opens a practice dock with a 3-slot pattern strip and four big arrow buttons (<code>← ↑ ↓ →</code>). The next slot and matching button pulse gold. Tap/click a button, press an arrow key, or press the focused button. A correct move makes the pet hop, dip or slide one whole pixel-step and turns the slot mint. A wrong move just makes that button wobble: no reset, no timer, no lost progress.</li>
+          <li><b>Finish the routine.</b> On the third move, <b>1 treat is spent</b> (only on finishing; Stop or Escape costs nothing), one practice star fills, and practice closes for today. One practice per pet per local day. On the third star the trick is learned and the pet performs it with hearts and sparkles.</li>
+          <li><b>Show it off anytime.</b> A learned trick gets a <b>Show</b> button: free, unlimited, plays the pet's trick with a bubble (<i>High-five!</i>, <i>Whee!</i>, <i>Thank you!</i>) plus hearts and sparkles. The next trick unlocks tomorrow. All three learned shows &ldquo;All three tricks learned!&rdquo;</li>
+          <li><b>Per pet, cosmetic only.</b> Stars belong to the pet being trained, so another pet in the stable has its own progress. Tricks give no XP, gold, stats or Bond; they are a keepsake trick the pet can perform.</li>
+        </ol>
+        <div class="qa"><span><b>Server side.</b> <code>POST /api/pet/practice {pet_id, trick}</code> checks the pet is active and hatched, the trick is the current one, not learned, not practiced today and at least 1 treat is held; then it deducts 1 treat, adds 1 practice (3 = learned) and sets <code>pets.last_practice</code>. The arrow pattern is a client-side copy game and is not checked move-by-move, same as a mini-game score. Data: a <code>pet_tricks</code> table (pet, trick, practices, learned) plus last-brush / last-practice timestamps; <code>pet_dict</code> gains <code>brushed_today</code>, <code>practiced_today</code> and <code>tricks</code>, and the payload has <code>pet_rules {brush_bond: 2, trick_stars: 3}</code>.</span></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>Associated actions at a glance</h2>
+  <div class="win">
+    <div class="win-bar" style="background:#76d4f9"><span>Inputs, caps and edge cases</span><span class="dots"><i></i><i></i><i></i></span></div>
+    <div class="win-body table-scroll">
+      <table class="glance">
+        <thead><tr><th>Action</th><th>Hands-on input</th><th>Cost</th><th>Reward &amp; cap</th><th>Stop / edge behavior</th></tr></thead>
+        <tbody>
+          <tr><td>Brush</td><td>Rub mouse/finger, tap, hold, or Enter/Space on each of 4 mud splats; Stop or Escape leaves</td><td>None</td><td>+2 Bond, once per local day</td><td>Stop keeps partial scrub in the page, no loss; leaving page just resets the scrub and the pet stays muddy; eggs and stable pets are not brushable; no Full/Happy change</td></tr>
+          <tr><td>Practice a trick</td><td>Tap/click four arrow buttons, press arrow keys, or Enter/Space on a focused arrow; Stop or Escape leaves</td><td>1 treat, charged only when all 3 moves finish</td><td>1 practice star; once per pet per local day; 3 stars learns the trick</td><td>Wrong arrow wobbles, does not reset or advance; Stop/Escape free; 0 treats disables Practice with a hint; eggs and stable pets cannot practice</td></tr>
+          <tr><td>Show a learned trick</td><td>Tap Show on a learned trick card</td><td>Free</td><td>Animation, bubble, hearts, sparkles; unlimited</td><td>Disabled while brushing or practicing; no XP, gold, Bond or stats</td></tr>
+          <tr><td>Existing pet buttons</td><td>Unchanged: Give a treat, Play, Pat; Rename stays under its fold</td><td>Unchanged</td><td>Unchanged</td><td>Play still opens the mini-game picker; Pat stays the one-tap daily play</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h2>The new art (docs/ART-POLISH.md)</h2>
+  <div class="win">
+    <div class="win-bar" style="background:#f9c076"><span>Mud splats, bubbles, sparkles and the brush cursor</span><span class="dots"><i></i><i></i><i></i></span></div>
+    <div class="win-body">
+      <div class="art-grid">
+        <div>
+          <h3>Zoomed 8× (pixel check)</h3>
+          <div class="art-row">
+            <figure class="art-cell"><div class="art-box z8 mud" data-art="mud"></div><figcaption>mud splat<br>11×8, shown 8×</figcaption></figure>
+            <figure class="art-cell"><div class="art-box z8 bubble" data-art="bubble"></div><figcaption>bubble<br>7×7, shown 8×</figcaption></figure>
+            <figure class="art-cell"><div class="art-box z8 sparkle" data-art="sparkle"></div><figcaption>sparkle<br>5×5, shown 8×</figcaption></figure>
+            <figure class="art-cell"><div class="art-box z8 brush" data-art="brush"></div><figcaption>brush cursor<br>12×12, shown 8×</figcaption></figure>
+            <div class="art-divider" aria-hidden="true"></div>
+            <figure class="art-cell"><div class="art-box z8 pet" id="art-pet-z8"></div><figcaption>existing Sproutle<br>16×18, shown 6×</figcaption></figure>
+          </div>
+          <h3 style="margin-top:.9rem">At real size, beside the pet on the stage</h3>
+          <div class="art-row">
+            <figure class="art-cell"><div class="scene" aria-label="Pet stage at real size with mud splats, a bubble, a sparkle and the brush cursor">
+              <div class="s-hud"><span>Rub the mud splats!</span><span class="s-pips"><i class="on"></i><i class="on"></i><i></i><i></i></span></div>
+              <div class="pet-wrap" id="art-pet-real">
+                <span class="s-mud" style="left:26%;top:18%"><span data-art-inline="mud"></span></span>
+                <span class="s-mud" style="left:82%;top:55%"><span data-art-inline="mud"></span></span>
+                <span class="s-mud" style="left:31%;top:82%"><span data-art-inline="mud"></span></span>
+                <span class="s-mud" style="left:68%;top:87%"><span data-art-inline="mud"></span></span>
+                <span class="s-bubble"><span data-art-inline="bubble"></span></span>
+                <span class="s-sparkle"><span data-art-inline="sparkle"></span></span>
+                <span class="s-cursor"><span data-art-inline="brush"></span></span>
+              </div>
+            </div><figcaption class="scene-cap">Phone-width stage at app size: pet 11 rem (176 px), mud 3× (33×24 px), bubble 4×, sparkle 5× (25 px), brush cursor 3× (36 px).</figcaption></figure>
+            <div class="art-divider" aria-hidden="true"></div>
+            <div style="display:grid;gap:.5rem;align-content:end">
+              <div class="art-row" style="margin:0">
+                <figure class="art-cell"><div class="art-box real-pet" id="art-pet-real2"></div><figcaption>existing Sproutle, 176 px stage size</figcaption></figure>
+              </div>
+              <div class="art-row" style="margin:0">
+                <figure class="art-cell"><div class="art-box real-mud" data-art="mud"></div><figcaption>mud 3×</figcaption></figure>
+                <figure class="art-cell"><div class="art-box real-bubble4" data-art="bubble"></div><figcaption>bubble 4×</figcaption></figure>
+                <figure class="art-cell"><div class="art-box real-sparkle" data-art="sparkle"></div><figcaption>sparkle 5×</figcaption></figure>
+                <figure class="art-cell"><div class="art-box real-brush" data-art="brush"></div><figcaption>brush 3×</figcaption></figure>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="max-width:24rem">
+          <h3>Polish notes</h3>
+          <ul class="clean" id="polish-notes">
+            <li><b>Round 1 (new mud).</b> The approved mockup's 13×8 light-brown splat at 4× (52×32 px) read too much like a cookie and covered a lot of the pet. Redrawn smaller and flatter as an 11×8 dark-brown splat at 3× (33×24 px): a 6-row puddle body, ragged top bumps, two outlined drips hanging below (one 2 px wide, one 1 px) and a 3-pixel highlight clump. The first pass used #8f5a2f for the highlight, which disappeared at 3× beside Sproutle; switched to the lighter wood brown #a8743e and looked again at 8× and real size.</li>
+            <li><b>Round 2 (placement + scene).</b> Moved the four splats to leaf top-left, right edge and lower body (26/18%, 82/55%, 31/82%, 68/87% of the 176 px pet wrap) so both eyes and cheeks stay clear and less of the pet is covered; the 48 px targets stay easy to hit. Checked at 8×, 3× real size and on the app-size 352×240 phone-width scene beside Sproutle, at desktop and phone widths. Practice pips use solid muted boxes with the sparkle sprite; the brush cursor was rebuilt after its first draft looked like a pink lollipop; the scene is phone-stage width with the pet in a real 176 px wrap.</li>
+            <li><b>Passed.</b> True grids: mud 11×8, bubble 7×7, sparkle 5×5, brush 12×12. Whole-number scales only: mud 3× (33×24 px), bubble 4× or 3× (28 or 21 px), sparkle 5× (25 px), brush cursor 3× (36 px); zoom row at 8× (existing Sproutle at 6×) with box borders included. One-pixel ink outline around every fill; light from the top left; no banding, pillow shading or dither; fill clumps 3+ pixels (single-pixel glints on the brush and sparkle are deliberate); existing palette only: mud #a8743e / #6b4226 / #5a3a22 (existing wood / dark-hair / shoe browns), bubble #d7eefc / #76d4f9, sparkle #f9c076 / #fffcf6, brush wood, gold and rose. Pet hops, dips and slides use whole-pixel offsets with <code>steps()</code>; hearts reuse the app's own hearts.</li>
+            <li><b>Left as-is.</b> All four splats reuse the one sprite (calm and consistent, no extra clutter). Trick arrows are Space Mono glyphs (<code>← ↑ ↓ →</code>), not new pixel sprites, matching the app's text buttons. The final art lives in the app at <code>static/creatures.js</code> (<code>HH.careSprite</code>); both mockups load it from there.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>Approved mockup reference for the Brush + Teach a trick feature, now built for real on branch <code>pet-care-mockup</code>: <code>heroes.py</code> (routes, schema, payload), <code>pets.py</code> (rules), <code>static/creatures.js</code> and <code>app.css</code> (Pet tab UI), and <code>tests/test_petcare.py</code>. The live app is the source of truth for the final behavior.</footer>
+</div>
+
+<script>
+  window.HH = { actions: {}, forms: {}, esc: function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]); }); } };
+</script>
+<script src="../../static/items.js"></script>
+<script src="../../static/creatures.js"></script>
+<script>
+  const fitFrames = () => {
+    const fitOne = (id, w, h) => {
+      const box = document.getElementById(id); if (!box) return;
+      const iframe = box.querySelector("iframe");
+      const s = Math.min(1, (box.clientWidth || w) / w);
+      iframe.style.transform = "scale(" + s + ")";
+      box.style.height = Math.round(h * s) + "px";
+    };
+    fitOne("screen-desktop", 1180, 1360);
+    fitOne("screen-phone", 390, 844);
+  };
+  const pet = { line: "sproutle", stage: "grown", color: "#76f9af", name: "Sproutle", mood: "happy" };
+  document.querySelectorAll("[data-art]").forEach((el) => { el.innerHTML = window.HH.careSprite(el.dataset.art, { decorative: false, label: el.dataset.art }); });
+  document.querySelectorAll("[data-art-inline]").forEach((el) => { el.innerHTML = window.HH.careSprite(el.dataset.artInline, { decorative: true }); });
+  const petZ8 = document.getElementById("art-pet-z8"); if (petZ8) petZ8.innerHTML = window.HH.creatureSvg(pet, { mood: "happy" });
+  const petReal = document.getElementById("art-pet-real"); if (petReal) petReal.insertAdjacentHTML("afterbegin", window.HH.creatureSvg(pet, { mood: "happy" }));
+  const petReal2 = document.getElementById("art-pet-real2"); if (petReal2) petReal2.innerHTML = window.HH.creatureSvg(pet, { mood: "happy" });
+  fitFrames(); addEventListener("resize", fitFrames);
+</script>
+</body>
+</html>
