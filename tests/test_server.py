@@ -96,10 +96,10 @@ class TestServer(unittest.TestCase):
         self.assertEqual(status, 200, body)
         pack = body["starter_pack"]
         self.assertEqual(pack["added"], {
-            "habits": 10, "quests": 9, "bounties": 12, "rewards": 12, "armory": 10,
+            "habits": 21, "quests": 14, "bounties": 17, "rewards": 12, "armory": 10,
             "gear": 20, "hair": 11, "beards": 8, "races": 2, "furniture": 0,
         })
-        self.assertEqual(pack["added_total"], 94)
+        self.assertEqual(pack["added_total"], 115)
         self.assertEqual(pack["skipped_total"], 0)
         gm_token = body["token"]
         status, payload = self.request("GET", "/api/payload", token=gm_token)
@@ -112,18 +112,18 @@ class TestServer(unittest.TestCase):
         kid_id = kid["id"]
 
         # Templates are unassigned and only game masters see them.
-        self.assertEqual(len(payload["habits"]), 10)
+        self.assertEqual(len(payload["habits"]), 21)
         self.assertTrue(all(h["template"] == 1 and h["assigned_to"] == "[]" for h in payload["habits"]))
         active_minutes = next(h for h in payload["habits"] if h["title"] == "Active minutes")
         self.assertEqual((active_minutes["count_mode"], active_minutes["unit"], active_minutes["target"]), ("amount", "minutes", 150))
         self.assertEqual([h["title"] for h in payload["habits"] if "Brush teeth" in h["title"]], ["Brush teeth morning and night"])
         weekly = [q for q in payload["quests"] if q["template"]]
         bounties = [q for q in payload["quests"] if q["bounty"]]
-        self.assertEqual((len(weekly), len(bounties)), (9, 12))
+        self.assertEqual((len(weekly), len(bounties)), (14, 17))
         self.assertTrue(all(q["assigned_to"] == "[]" and q["bounty"] == 0 for q in weekly))
         self.assertTrue(all(q["assigned_to"] == "[]" for q in bounties))
         self.assertEqual(sorted(q["title"] for q in bounties if q["hidden"]), [
-            "Put up or take down holiday decorations", "Rake the leaves", "Shovel the walk",
+            "Put up or take down holiday decorations", "Rake the leaves", "Shovel the walk", "Weed a garden bed",
         ])
         self.assertEqual(len(payload["rewards"]), 12)
         self.assertEqual(len(payload["armory"]), 10)
@@ -156,7 +156,7 @@ class TestServer(unittest.TestCase):
         status, kid_payload = self.request("GET", "/api/payload", token=kid_token)
         self.assertEqual(kid_payload["habits"], [])
         self.assertFalse(any(q["template"] for q in kid_payload["quests"]))
-        self.assertEqual(sum(1 for q in kid_payload["quests"] if q["bounty"] and not q["hidden"]), 9)
+        self.assertEqual(sum(1 for q in kid_payload["quests"] if q["bounty"] and not q["hidden"]), 13)
         h0 = next(h for h in payload["habits"] if h["title"] == "Brush teeth morning and night")
         q0 = weekly[0]
         status, err = self.request("POST", "/api/habit/tick", {"habit_id": h0["id"], "player_id": kid_id}, token=kid_token)
@@ -185,9 +185,9 @@ class TestServer(unittest.TestCase):
         with heroes._db_lock, heroes._conn() as conn:
             gm = conn.execute("SELECT * FROM players WHERE is_gm=1").fetchone()
             dash = dashboard_compat.dashboard_rpg_payload(conn, gm)
-        # The assigned q0/h0 now show up; the other 8 weekly templates and 9 habit templates stay hidden.
+        # The assigned q0/h0 now show up; the other weekly and habit templates stay hidden.
         self.assertEqual([h["title"] for h in dash["habits"]], [h0["title"]])
-        self.assertEqual(len(dash["quests"]), 13)  # 12 bounties + 1 assigned weekly quest
+        self.assertEqual(len(dash["quests"]), 18)  # 17 bounties + 1 assigned weekly quest
         self.assertIn(q0["title"], {q["title"] for q in dash["quests"]})
         self.assertNotIn("Tidy your room", {q["title"] for q in dash["quests"]})
 
@@ -199,11 +199,11 @@ class TestServer(unittest.TestCase):
         # A game master can add it from Game master settings.
         status, pack = self.request("POST", "/api/starter-pack", {}, token=token)
         self.assertEqual(status, 200, pack)
-        self.assertEqual(pack["added_total"], 94)
+        self.assertEqual(pack["added_total"], 115)
         status, again = self.request("POST", "/api/starter-pack", {}, token=token)
-        self.assertEqual((again["added_total"], again["skipped_total"]), (0, 94))
+        self.assertEqual((again["added_total"], again["skipped_total"]), (0, 115))
         status, payload = self.request("GET", "/api/payload", token=token)
-        self.assertEqual(len(payload["habits"]), 10)
+        self.assertEqual(len(payload["habits"]), 21)
         self.assertEqual(len(payload["rewards"]), 12)
         self.assertEqual(len(payload["armory"]), 10)
         self.assertEqual(len(payload["custom_items"]), 20)
@@ -226,7 +226,7 @@ class TestServer(unittest.TestCase):
         status, custom = self.request("POST", "/api/reward", {"title": "sleepover", "price": 999}, token=token)
         self.assertEqual(status, 200)
         status, pack = self.request("POST", "/api/starter-pack", {}, token=token)
-        self.assertEqual((pack["added_total"], pack["skipped_total"]), (0, 94))
+        self.assertEqual((pack["added_total"], pack["skipped_total"]), (0, 115))
         status, payload = self.request("GET", "/api/payload", token=token)
         self.assertEqual([r["price"] for r in payload["rewards"] if r["title"] == "sleepover"], [999])
 

@@ -14,8 +14,8 @@ build step.
 ## Features
 
 - **Quests** with four difficulties, a stat, a weekly repeat count, and who they are for.
-- **Habits** ticked by day, with a weekly aim. Missed days never cost anything.
-- **Goals** a player proposes and the game master signs off.
+- **Habits** ticked by day, with a weekly aim. Missed days never cost anything. Players can pick new ones from a list, with a short wait after each so they add them slowly.
+- **Goals** a player proposes, or picks from a list of ideas, and the game master signs off.
 - **Fitness** minutes with a weekly target.
 - **Pixel avatars.** Pick a race (human, elf, halfling or cat-folk), a male or female body, hair, beard, outfit and colors. Equipped gear shows on the hero. Looks are cosmetic only.
 - **Six stats** (STR, CON, DEX, INT, WIS, CHA) that grow from what each player actually does.

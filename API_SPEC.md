@@ -25,8 +25,8 @@ celebrating that happened during that request, and the web app shows it as a
 
 `POST /api/players` with no players yet creates the first game master.
 Body: `{name, pin? | password?, party_name, starter_pack?}`. Later calls need a game master.
-Pass `starter_pack: true` to load the starter pack (10 habits, 9 weekly quest
-templates, 12 bounties, 12 rewards, 10 armory items and pre-drawn Workshop
+Pass `starter_pack: true` to load the starter pack (21 habits, 14 weekly quest
+templates, 17 bounties, 12 rewards, 10 armory items and pre-drawn Workshop
 gear, hair, beards and races) in the same request; the reply includes a
 `starter_pack` summary.
 
@@ -75,15 +75,19 @@ kids' backlog entries wait for approval when that setting is on.
 
 ## Habits
 
-- `POST /api/habit` `{id?, title, stat, week_aim, count_mode?, unit?, target?, trophy_title?, party_id?, assigned_to: [ids], template?}` (game master). `count_mode` is `tick` (once a day, the default) or `amount` (counts a number such as minutes or pages; sends `unit` and a weekly `target`). `template: true` with nobody assigned hides it until the GM assigns it.
+- `POST /api/habit` `{id?, title, stat, week_aim, count_mode?, unit?, target?, trophy_title?, party_id?, assigned_to: [ids], template?, diff?}` (game master). `diff` is `easy`, `medium` or `hard`; it only sets the wait after a player picks the habit, never the XP. `count_mode` is `tick` (once a day, the default) or `amount` (counts a number such as minutes or pages; sends `unit` and a weekly `target`). `template: true` with nobody assigned keeps it off every sheet and on the "Pick a new habit" list.
 - `POST /api/habit/tick` `{habit_id, player_id, date?}`: ticks a once-a-day habit. Every tick pays 5 XP and 1 gold. Ticking an already ticked day is refused; undo the entry instead.
 - `POST /api/habit/log` `{habit_id, player_id, amount, date?}`: logs an amount toward an `amount` habit. Pays 1 XP per 3 units, up to 60 XP a day (180 units), and the week's total counts toward the weekly target. Reaching the target pays +50 XP and +10 gold and counts as a trophy week. Returns `{ledger_id, pending, xp, gold, credited, bonus}`.
 - Once a week, habit entries (ticks or amount logs) on 5 different days pay a +5 gold bonus.
 - `POST /api/habit/delete` `{habit_id}` (game master)
+- `POST /api/habit/pick` `{habit_id}`: ask to add a habit template to your own sheet. Kids wait for a game master; anyone else gets it at once. Refused while a request is open or during the wait after the last added habit.
+- `POST /api/habit/pick/cancel` `{}`: take back your open request.
+- `POST /api/habit/pick/ok` and `POST /api/habit/pick/notyet` `{pick_id}` (game master). The wait starts on the day of the yes; a "not yet" starts none.
+- Payload: `habit_ideas` (templates you don't have yet), `habit_pick` `{waiting, next_on, waits}` and, for game masters, `habit_requests`. The template stays on the list after a pick, and heroes who pick the same one share a habit.
 
 ## Goals
 
-- `POST /api/goal` `{id?, title, size, stat, player_id}`
+- `POST /api/goal` `{id?, title, size, stat, player_id}`. The payload's `goal_ideas` lists ready-made ones (`{title, stat, size}`).
 - `POST /api/goal/progress` `{goal_id, amount}`
 - `POST /api/goal/ok` and `POST /api/goal/notyet` `{goal_id}` (game master)
 - `POST /api/goal/delete` `{goal_id}`
@@ -156,7 +160,7 @@ as coming soon.
 - `POST /api/approve` and `POST /api/reject` `{ledger_id}`: resolve a pending entry
 - `POST /api/bonus` `{player_id, xp?, gold?, reason}`
 - `POST /api/undo` `{done_id}`: game masters can undo anything in their parties; players can undo their own entries from today
-- `POST /api/settings` `{backlog_days?, kid_approval?, pet_drawings?, boss_on?, boss_hp_per_hero?, game_gold?, game_plays_per_day?}`
+- `POST /api/settings` `{backlog_days?, kid_approval?, habit_wait_easy?, habit_wait_medium?, habit_wait_hard?, pet_drawings?, boss_on?, boss_hp_per_hero?, game_gold?, game_plays_per_day?}`
 - `POST /api/boss/skip` `{party_id?}` (game master): skip this week's party boss for the party (defaults to the game master's party). Refused once the boss was defeated. Returns `{skipped, week_start}`.
 - `POST /api/starter-pack` `{}` (game master): add the starter pack to an existing game. Anything with the same name as something already there is skipped. Returns `{added, skipped, added_total, skipped_total}` with counts by category.
 

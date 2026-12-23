@@ -73,6 +73,11 @@ HABIT_WEEK_BONUS_DAYS = 5
 HABIT_WEEK_BONUS_GOLD = 5
 HABIT_COUNT_MODES = ("tick", "amount")
 ACTIVE_MINUTES_TITLE = "Active minutes"
+# How hard a habit is to keep up. It never changes XP: it only sets how many days
+# a player waits after adding the habit before picking another one.
+HABIT_DIFFS = ("easy", "medium", "hard")
+HABIT_WAIT_DEFAULTS = {"easy": 4, "medium": 7, "hard": 14}
+HABIT_WAIT_MAX = 90
 
 # Fitness / amount-habit rules
 FIT_MINUTES_PER_XP = 3
@@ -90,6 +95,7 @@ DEFAULT_BACKLOG_DAYS = 14
 DEFAULT_SETTINGS = {
     "backlog_days": str(DEFAULT_BACKLOG_DAYS),
     "kid_approval": "1",
+    **{f"habit_wait_{k}": str(v) for k, v in HABIT_WAIT_DEFAULTS.items()},
     "pet_drawings": "0",
     "boss_on": "1",
     "boss_hp_per_hero": str(boss.DEFAULT_HP_PER_HERO),
@@ -268,6 +274,20 @@ def _schema_sql() -> str:
             count_mode TEXT NOT NULL DEFAULT 'tick',
             unit TEXT,
             target INTEGER,
+            diff TEXT NOT NULL DEFAULT 'easy',
+            created TEXT NOT NULL,
+            updated TEXT NOT NULL
+        );
+
+        -- Habits players asked to add from the "Pick a new habit" list.
+        CREATE TABLE IF NOT EXISTS habit_picks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            habit_id INTEGER REFERENCES habits(id) ON DELETE SET NULL,
+            title TEXT NOT NULL,
+            diff TEXT NOT NULL DEFAULT 'easy',
+            status TEXT NOT NULL DEFAULT 'pending',
+            added_on TEXT,
             created TEXT NOT NULL,
             updated TEXT NOT NULL
         );
@@ -598,6 +618,10 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "habits", "count_mode", "TEXT NOT NULL DEFAULT 'tick'")
     _ensure_column(conn, "habits", "unit", "TEXT")
     _ensure_column(conn, "habits", "target", "INTEGER")
+    if _ensure_column(conn, "habits", "diff", "TEXT NOT NULL DEFAULT 'easy'"):
+        # Starter habits added before difficulty existed get their level now.
+        for starter in starter_pack.STARTER_HABITS:
+            conn.execute("UPDATE habits SET diff=? WHERE lower(title)=lower(?)", (starter[-1], starter[0]))
     _ensure_column(conn, "armory", "item_key", "TEXT")
     _ensure_column(conn, "players", "treats", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "players", "shimmers", "INTEGER NOT NULL DEFAULT 0")
@@ -1346,6 +1370,10 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
         "quests": quests,
         "habits": habits,
         "goals": goals,
+        "goal_ideas": [{"title": t, "stat": s, "size": z} for t, s, z in starter_pack.STARTER_GOALS],
+        "habit_ideas": habit_ideas(conn, player),
+        "habit_pick": habit_pick_status(conn, player["id"]),
+        "habit_requests": habit_requests(conn, player, visible),
         "rewards": rewards,
         "quotes": [row_to_dict(r) for r in conn.execute("SELECT * FROM quotes ORDER BY id") if in_visible(r["party_id"])],
         "messages": message_rows,
@@ -2850,6 +2878,9 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     else:
         unit = None
         target = None
+    diff = data.get("diff")
+    if diff is not None and diff not in HABIT_DIFFS:
+        raise ValueError(f"Invalid difficulty: {diff}")
     party_id = data.get("party_id")
     if party_id is not None:
         party_id = int(party_id)
@@ -2877,9 +2908,9 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         conn.execute(
             """UPDATE habits SET title=?, stat=?, week_aim=?, party_id=?,
                assigned_to=?, trophy_enabled=?, trophy_title=?, trophy_item=?, template=?,
-               count_mode=?, unit=?, target=?, updated=? WHERE id=?""",
+               count_mode=?, unit=?, target=?, diff=?, updated=? WHERE id=?""",
             (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item,
-             template, count_mode, unit, target, n, habit_id),
+             template, count_mode, unit, target, diff or existing["diff"], n, habit_id),
         )
         # Renamed or switched-off trophies update the items heroes already hold.
         habit_row = conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
@@ -2888,10 +2919,10 @@ def save_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
     else:
         cur = conn.execute(
             """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title,
-                                   trophy_item, template, count_mode, unit, target, created, updated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                   trophy_item, template, count_mode, unit, target, diff, created, updated)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (title, stat, week_aim, party_id, json.dumps(assigned), trophy_enabled, trophy_title, trophy_item,
-             template, count_mode, unit, target, n, n),
+             template, count_mode, unit, target, diff or "easy", n, n),
         )
         habit_id = cur.lastrowid
     return row_to_dict(conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone())
@@ -2989,8 +3020,140 @@ def delete_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -
     if not habit:
         raise ValueError("Habit not found")
     assert_gm_scope(conn, by_player, habit["party_id"])
+    # A request for a habit that is gone can't be answered, so it goes too.
+    conn.execute("DELETE FROM habit_picks WHERE habit_id=? AND status='pending'", (habit_id,))
     conn.execute("DELETE FROM habits WHERE id=?", (habit_id,))
     return {"deleted": habit_id}
+
+
+# ---------------------------------------------------------------------------
+# Picking new habits
+# ---------------------------------------------------------------------------
+# Players choose from the unassigned habit templates. There is no limit on how
+# many habits a hero has, only on how quickly new ones arrive: one request at a
+# time, then a wait that depends on the difficulty of the habit just added.
+
+
+def habit_wait_days(conn: sqlite3.Connection, diff: str) -> int:
+    return max(0, get_int_setting(conn, f"habit_wait_{diff}", HABIT_WAIT_DEFAULTS[diff]))
+
+
+def _has_habit(conn: sqlite3.Connection, player: sqlite3.Row, title: str) -> bool:
+    """True if the hero already has a habit with this name (nobody ticked = everyone)."""
+    for h in conn.execute("SELECT assigned_to, party_id FROM habits WHERE template=0 AND lower(title)=lower(?)", (title,)):
+        ids = _habit_assigned_ids(h["assigned_to"])
+        if player["id"] in ids or (not ids and h["party_id"] in (None, player["party_id"])):
+            return True
+    return False
+
+
+def habit_ideas(conn: sqlite3.Connection, player: sqlite3.Row) -> list[dict]:
+    """The templates this hero could add: open to their party and not theirs yet."""
+    return [
+        {k: h[k] for k in ("id", "title", "stat", "week_aim", "count_mode", "unit", "target", "diff")}
+        for h in conn.execute("SELECT * FROM habits WHERE template=1 ORDER BY title")
+        if h["party_id"] in (None, player["party_id"]) and not _has_habit(conn, player, h["title"])
+    ]
+
+
+def habit_pick_status(conn: sqlite3.Connection, player_id: int, today: date | None = None) -> dict:
+    """The hero's open request, and the first day they can add another habit."""
+    today = today or date.today()
+    waiting = conn.execute(
+        "SELECT id, habit_id, title, diff FROM habit_picks WHERE player_id=? AND status='pending' ORDER BY id LIMIT 1",
+        (player_id,)).fetchone()
+    waits = {d: habit_wait_days(conn, d) for d in HABIT_DIFFS}
+    free = [parse_date(r["added_on"]) + timedelta(days=waits[r["diff"]]) for r in conn.execute(
+        "SELECT diff, added_on FROM habit_picks WHERE player_id=? AND status='approved'", (player_id,))]
+    next_on = max(free, default=today)
+    return {
+        "waiting": row_to_dict(waiting) if waiting else None,
+        "next_on": next_on.isoformat() if next_on > today else None,
+        "waits": waits,
+    }
+
+
+def habit_requests(conn: sqlite3.Connection, player: sqlite3.Row, visible: set[int]) -> list[dict]:
+    """Game masters: the habits their players are asking to add."""
+    if not player["is_gm"]:
+        return []
+    return [row_to_dict(r) for r in conn.execute(
+        """SELECT k.*, p.party_id FROM habit_picks k JOIN players p ON p.id=k.player_id
+           WHERE k.status='pending' ORDER BY k.id""") if r["party_id"] in visible]
+
+
+def pick_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row, today: date | None = None) -> dict:
+    """A player asks to add a habit from the list. Kids wait for a game master."""
+    today = today or date.today()
+    habit = conn.execute("SELECT * FROM habits WHERE id=? AND template=1", (int(data["habit_id"]),)).fetchone()
+    if not habit or habit["party_id"] not in (None, by_player["party_id"]):
+        raise ValueError("That habit isn't on the list any more")
+    if _has_habit(conn, by_player, habit["title"]):
+        raise ValueError("You already have that habit")
+    status = habit_pick_status(conn, by_player["id"], today)
+    if status["waiting"]:
+        raise ValueError(f"You already asked for \"{status['waiting']['title']}\". Wait for an answer first")
+    if status["next_on"]:
+        raise ValueError(f"You can add another habit on {status['next_on']}")
+    n = now_iso()
+    pick_id = conn.execute(
+        "INSERT INTO habit_picks (player_id, habit_id, title, diff, created, updated) VALUES (?, ?, ?, ?, ?, ?)",
+        (by_player["id"], habit["id"], habit["title"], habit["diff"], n, n)).lastrowid
+    if by_player["is_kid"]:
+        push.queue_habit_pick(conn, pick_id, approver_ids(conn, by_player["id"]))
+        return {"pick_id": pick_id, "pending": True}
+    return _add_picked_habit(conn, pick_id, today)
+
+
+def _add_picked_habit(conn: sqlite3.Connection, pick_id: int, today: date) -> dict:
+    """Put a picked habit on the hero's sheet. The template stays on the list for
+    everyone else, so heroes who pick the same one share a single habit."""
+    pick = conn.execute("SELECT * FROM habit_picks WHERE id=?", (pick_id,)).fetchone()
+    source = conn.execute("SELECT * FROM habits WHERE id=?", (pick["habit_id"],)).fetchone()
+    player = conn.execute("SELECT * FROM players WHERE id=?", (pick["player_id"],)).fetchone()
+    if not source:
+        raise ValueError("That habit isn't on the list any more")
+    n = now_iso()
+    if not _has_habit(conn, player, source["title"]):
+        shared = conn.execute(
+            """SELECT * FROM habits WHERE template=0 AND assigned_to<>'[]' AND lower(title)=lower(?)
+               AND count_mode=? AND party_id IS ? ORDER BY id LIMIT 1""",
+            (source["title"], source["count_mode"], source["party_id"])).fetchone()
+        if shared:
+            ids = _habit_assigned_ids(shared["assigned_to"]) + [player["id"]]
+            conn.execute("UPDATE habits SET assigned_to=?, updated=? WHERE id=?", (json.dumps(ids), n, shared["id"]))
+        else:
+            conn.execute(
+                """INSERT INTO habits (title, stat, week_aim, party_id, assigned_to, trophy_enabled, trophy_title,
+                                       trophy_item, template, count_mode, unit, target, diff, created, updated)
+                   SELECT title, stat, week_aim, party_id, ?, trophy_enabled, trophy_title,
+                          trophy_item, 0, count_mode, unit, target, diff, ?, ? FROM habits WHERE id=?""",
+                (json.dumps([player["id"]]), n, n, source["id"]))
+    conn.execute("UPDATE habit_picks SET status='approved', added_on=?, updated=? WHERE id=?", (today.isoformat(), n, pick_id))
+    return {"pick_id": pick_id, "pending": False}
+
+
+def resolve_habit_pick(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row, approved: bool,
+                       today: date | None = None) -> dict:
+    """Game master: say yes, or not yet. A "not yet" starts no wait."""
+    row = conn.execute(
+        """SELECT k.id, p.party_id FROM habit_picks k JOIN players p ON p.id=k.player_id
+           WHERE k.id=? AND k.status='pending'""", (int(data["pick_id"]),)).fetchone()
+    if not row:
+        raise ValueError("That request was already answered")
+    assert_gm_scope(conn, by_player, row["party_id"])
+    if approved:
+        return _add_picked_habit(conn, row["id"], today or date.today())
+    conn.execute("UPDATE habit_picks SET status='declined', updated=? WHERE id=?", (now_iso(), row["id"]))
+    return {"pick_id": row["id"], "declined": True}
+
+
+def cancel_habit_pick(conn: sqlite3.Connection, by_player: sqlite3.Row) -> dict:
+    """A player changes their mind before a game master answers."""
+    n = conn.execute("DELETE FROM habit_picks WHERE player_id=? AND status='pending'", (by_player["id"],)).rowcount
+    if not n:
+        raise ValueError("Nothing is waiting for an answer")
+    return {"cancelled": n}
 
 
 # ---------------------------------------------------------------------------
@@ -3468,6 +3631,11 @@ def save_settings(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) 
             continue
         if key == "backlog_days":
             value = str(max(0, min(60, int(value))))
+        elif key.startswith("habit_wait_"):
+            try:
+                value = str(max(0, min(HABIT_WAIT_MAX, int(value))))
+            except (TypeError, ValueError):
+                raise ValueError("Days to wait must be a whole number")
         elif key == "boss_hp_per_hero":
             try:
                 value = str(max(boss.HP_PER_HERO_MIN, min(boss.HP_PER_HERO_MAX, int(value))))
@@ -4151,6 +4319,14 @@ class Handler(SimpleHTTPRequestHandler):
             return log_habit_amount(conn, body, p)
         if path == "/api/habit/delete":
             return delete_habit(conn, body, p)
+        if path == "/api/habit/pick":
+            return pick_habit(conn, body, p)
+        if path == "/api/habit/pick/cancel":
+            return cancel_habit_pick(conn, p)
+        if path == "/api/habit/pick/ok":
+            return resolve_habit_pick(conn, body, p, approved=True)
+        if path == "/api/habit/pick/notyet":
+            return resolve_habit_pick(conn, body, p, approved=False)
 
         # Goals
         if path == "/api/goal":
