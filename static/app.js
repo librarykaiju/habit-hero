@@ -1110,6 +1110,25 @@
     if (prev) prev.innerHTML = forgePreviews(f);
   }
 
+  // Ready-made weapon shapes to start a drawing from (templates.js).
+  function templatePicker(f) {
+    const list = HH.WEAPON_TEMPLATES || [];
+    if (!list.length || !HH.itemSvg) return "";
+    return `<details class="template-picker" ${f.slot === "weapon" || !f.px.size ? "open" : ""}><summary>Start from a weapon template</summary>
+      <div class="template-grid">${list.map((t) => `<button type="button" class="template-btn" data-act="forge-template" data-key="${esc(t.key)}"><span class="icon">${HH.itemSvg({ slot: t.slot, pixels: t.pixels, color: f.color, accent: f.accent })}</span><span>${esc(t.name)}</span></button>`).join("")}</div>
+      <p class="muted small-text">Pick a shape, then redraw it any way you like. It replaces the drawing on the canvas, and Undo brings the old one back.</p>
+    </details>`;
+  }
+  function applyTemplate(key) {
+    const t = (HH.WEAPON_TEMPLATES || []).find((x) => x.key === key), f = state.forge;
+    if (!t || !f) return;
+    remember("forge");
+    f.px = new Map(t.pixels.map(([x, y, p]) => [`${x},${y}`, p]));
+    f.slot = t.slot;
+    f.mirror = false; // weapons sit in one hand, so mirroring would draw a second one
+    render();
+  }
+
   // ------------------------------------------------------------------ furniture forge (canvases sized per slot)
   // Canvas sizes follow docs/ROOM-ART-RULES.md: 1 tile = 16 px, canvas = footprint + overhang.
   const FURN_TYPES = {
@@ -1235,6 +1254,7 @@
     const list = mine.length ? `<div class="item-grid">${mine.map((i) => tile(i, false)).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
     const officialList = official.length ? `<div class="item-grid">${official.map((i) => tile(i, true)).join("")}</div>` : `<p class="empty">No official designs loaded yet.</p>`;
     return panel("Workshop", PILLS[7], "~/gm/workshop.txt", `${workshopTabs()}
+      ${templatePicker(f)}
       ${studio("forge", "item", {
         paints: FORGE_PAINTS.map(([p, label]) => [p, label, pal[p]]),
         canvas: `<g opacity=".35">${forgeGhost()}</g><g id="forge-px">${forgeLayer(f)}</g>`,
@@ -1937,6 +1957,7 @@
       const look = (state.payload.custom_looks || []).find((c) => c.id === +el.dataset.id);
       if (look) exportDesign("look", look);
     },
+    "forge-template": (el) => applyTemplate(el.dataset.key),
     "forge-clear": () => { remember("forge"); state.forge.px = new Map(); refreshForge(); },
     "item-delete": (el) => confirm("Delete this item from the library?") && act(() => api("POST", "/items/delete", { id: +el.dataset.id }), "Item deleted."),
     "submit-item": (el) => {
