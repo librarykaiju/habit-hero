@@ -294,6 +294,10 @@
     const pet = mine.find((p) => p.active) || mine[0];
     const treats = me.treats || 0;
     const lines = st.payload.pet_lines || {};
+    const shimmers = me.shimmers || 0;
+    const gamesOn = !!(st.payload.games && st.payload.games.enabled);
+    const shimmerBtn = pet && pet.stage !== "egg" && shimmers > 0
+      ? `<button class="small" data-act="pet-shimmer" data-id="${pet.id}">Give a Shimmer treat (${shimmers})</button>` : "";
     let main;
     if (!pet) {
       main = c.panel("Pet", c.PILLS[0], "~/pets/stable.txt", `<p class="empty">No pet yet.</p>`);
@@ -322,15 +326,13 @@
         </div>
         <div class="actions">
           <button class="primary" data-act="pet-feed" data-id="${pet.id}" ${treats < 1 ? "disabled" : ""}>Give a treat (${treats} left)</button>
-          <button class="gold" data-act="pet-play" data-id="${pet.id}" ${pet.played_today ? "disabled" : ""}>${pet.played_today ? "Played today" : "Play"}</button>
+          ${gamesOn ? `<button class="gold" data-act="pet-play" data-id="${pet.id}">Play</button>` : ""}
+          <button data-act="pet-pat" data-id="${pet.id}" ${pet.played_today ? "disabled" : ""}>${pet.played_today ? "Pat (done today)" : "Pat"}</button>
+          ${shimmerBtn}
         </div>
-        <p class="muted small-text" style="margin-top:.6rem">When meters are low, pets just nap. ${next ? `Bond ${pet.bond} of ${next} to grow.` : "Fully grown into an elder."}</p>
+        <p class="muted small-text" style="margin-top:.6rem">${gamesOn ? "Play opens the pet mini games. Pat is the quick one-tap play. " : ""}When meters are low, pets just nap. ${next ? `Bond ${pet.bond} of ${next} to grow.` : "Fully grown into an elder."}</p>
         <details><summary>Rename</summary><form class="actions" data-form="pet-rename" data-id="${pet.id}" style="margin-top:.5rem"><input name="name" maxlength="24" value="${c.esc(pet.name)}" aria-label="Pet name"><button class="small primary" type="submit">Save</button></form></details>`);
     }
-    const shimmers = me.shimmers || 0;
-    const shimmerBtn = pet && pet.stage !== "egg" && shimmers > 0
-      ? `<button class="small" data-act="pet-shimmer" data-id="${pet.id}">Give a Shimmer treat (${shimmers})</button>` : "";
-    if (shimmerBtn) main = main.replace(/(<button class="gold" data-act="pet-play"[^>]*>[^<]*<\/button>)/, `$1${shimmerBtn}`);
 
     const about = c.panel("About pets", c.PILLS[5], "~/pets/readme.txt", `
       <div class="pet-about">
@@ -412,7 +414,8 @@
   function boot() {
     if (!HH.actions) return setTimeout(boot, 0);
     HH.actions["pet-feed"] = (el) => HH.act(() => HH.api("POST", "/pet/feed", { pet_id: +el.dataset.id }), "Yum!");
-    HH.actions["pet-play"] = async (el) => {
+    // One-tap play ("Pat"): the old instant Play. pet-play now opens the game picker (games.js).
+    HH.actions["pet-pat"] = async (el) => {
       const res = await HH.act(() => HH.api("POST", "/pet/play", { pet_id: +el.dataset.id }), "So much fun!");
       if (res) hearts();
     };

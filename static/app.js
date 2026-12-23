@@ -46,6 +46,7 @@
     me: null,
     edit: {}, // which GM row is being edited, by kind
     menuOpen: false, // the folded menu on phones
+    playGame: null, // open pet mini game (full-width panel on the Pet tab)
   };
   const root = document.getElementById("app") || document.getElementById("party");
   const HH = (window.HH = window.HH || {});
@@ -284,6 +285,8 @@
     wrap.querySelector("[data-close]").focus();
   }
   HH.showMoment = showMoment;
+  HH.queueEvents = queueEvents;
+  HH.reloadPayload = loadPayload;
 
   // ------------------------------------------------------------------ building blocks
 
@@ -388,6 +391,21 @@
     if (!state.payload) return;
     const me = state.me;
     if (needsCreator(me)) { root.innerHTML = renderCreator(); return; }
+    // A pet mini game opens full width in a panel with Start, Pause and Done (games.js).
+    if (state.tab === "pet" && state.playGame && HH.renderPetGame) {
+      const glp = levelProgress(me.xp);
+      root.innerHTML = `
+        <header class="app-header game-head">
+          <div class="brand"><span class="logo">${logoSvg()}</span> Habit Hero</div>
+          <div class="hero-chip">
+            <span class="pill hero">${esc(me.name)} · Lv <span class="num">${glp.level}</span></span>
+            <span class="pill gold"><span class="num">${me.gold || 0}</span> gold</span>
+          </div>
+        </header>
+        <div class="game-view">${HH.renderPetGame(ctx(), state.playGame)}</div>`;
+      if (HH.initGame) HH.initGame(state.playGame);
+      return;
+    }
     const tabs = TABS.filter((t) => !t.gm || me.is_gm);
     if (state.tab !== "settings" && !tabs.find((t) => t.id === state.tab)) state.tab = "character";
     const lp = levelProgress(me.xp);
@@ -1559,6 +1577,8 @@
     const bossOn = !["0", "false", "off", ""].includes(String(setting("boss_on", "1")));
     const bossHp = parseInt(setting("boss_hp_per_hero", "40"), 10) || 40;
     const boss = state.payload.boss;
+    const gameGold = !["0", "false", "off", ""].includes(String(setting("game_gold", "1")));
+    const gamePlays = setting("game_plays_per_day", "5");
     const bossStatus = !bossOn ? ""
       : boss ? (boss.defeated_on
         ? `<p class="muted small-text" style="margin-top:.5rem">This week's boss (${esc(boss.name)}) was defeated. A new boss arrives Monday.</p>`
@@ -1573,6 +1593,10 @@
         <div class="form-row"><label>Boss</label><label><input type="checkbox" name="boss_on" ${bossOn ? "checked" : ""}> a weekly boss for the whole party to fight together</label></div>
         <div class="form-row"><label>HP per hero</label><input type="number" name="boss_hp_per_hero" min="1" max="999" value="${bossHp}"><span class="muted small-text">boss HP = this × heroes in the party</span></div>
         <p class="muted small-text">Every action that earns XP deals damage (XP ÷ 5). Beating the boss pays every helper +10 gold and a treat. If it is still standing on Sunday it slips away and nothing is lost.</p>
+        <div class="section-head" style="margin-top:.4rem"><h4>Pet mini games</h4></div>
+        <div class="form-row"><label>Rounds a day</label><input type="number" name="game_plays_per_day" min="0" max="50" value="${esc(gamePlays)}"><span class="muted small-text">per hero; 0 turns mini games off</span></div>
+        <div class="form-row"><label>Gold</label><label><input type="checkbox" name="game_gold" ${gameGold ? "checked" : ""}> +2 gold for reaching a game's goal (once per game per day)</label></div>
+        <p class="muted small-text">A round counts as the pet's daily play once. Snack trail: 10 treats earns +2 gold. Rounds show in the history as “game” and can be undone there.</p>
         <div class="actions"><button class="primary" type="submit">Save settings</button></div>
       </form>
       ${bossStatus}
@@ -1708,6 +1732,7 @@
     tab: (el) => {
       state.tab = el.dataset.tab;
       state.menuOpen = false;
+      state.playGame = null;
       localStorage.setItem(TAB_KEY, state.tab);
       render();
       window.scrollTo({ top: 0 });
@@ -1853,6 +1878,8 @@
     settings: (f, d) => act(() => api("POST", "/settings", {
       backlog_days: parseInt(d.backlog_days, 10) || 0, kid_approval: !!d.kid_approval, pet_drawings: !!d.pet_drawings,
       boss_on: !!d.boss_on, boss_hp_per_hero: parseInt(d.boss_hp_per_hero, 10) || 40,
+      game_gold: !!d.game_gold,
+      game_plays_per_day: Number.isFinite(parseInt(d.game_plays_per_day, 10)) ? parseInt(d.game_plays_per_day, 10) : 5,
     }), "Settings saved."),
     party: (f, d) => act(() => api("POST", "/parties", { name: d.name }), "Party added."),
   };
@@ -2292,7 +2319,8 @@
   }
   async function freshen(manual) {
     if (freshening || state.view !== "app" || !state.token || !state.payload) return;
-    if (!manual && (busyTyping() || state.tab === "workshop")) return; // don't wipe a half-filled form or a drawing
+    // Don't wipe a half-filled form, a drawing or a pet game in progress.
+    if (!manual && (busyTyping() || state.tab === "workshop" || document.querySelector(".game-board-wrap"))) return;
     freshening = true;
     try {
       if (await newVersionOut()) { location.reload(); return; }
