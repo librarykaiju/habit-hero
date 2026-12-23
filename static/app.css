@@ -48,6 +48,9 @@
   --sh: var(--ink);            /* shadow color: solid outside windows */
 }
 
+/* Always the light cream look: stops TVs and browsers with forced dark mode from inverting it. */
+:root { color-scheme: only light; }
+
 * { box-sizing: border-box; }
 
 html, body {
