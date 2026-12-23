@@ -1086,8 +1086,9 @@
   function forgeItem(f) { return { slot: f.slot, pixels: forgePixels(f), color: f.color, accent: f.accent, shape: "custom", equipped: 1 }; }
 
   // The ghost hero is always a plain human, because forged gear is drawn on one.
+  // It has no beard, so the whole chest shows; the previews keep the beard.
   function forgeGhost() {
-    const look = { ...(state.me.look || {}), race: "human" };
+    const look = { ...(state.me.look || {}), race: "human", beardStyle: "none" };
     return HH.avatarSvg ? HH.avatarSvg(look, { color: heroColor(state.me) }) : "";
   }
   function forgeLayer(f) {

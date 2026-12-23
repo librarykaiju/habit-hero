@@ -31,7 +31,7 @@
   HH.AVATAR = { RACES, BODIES, HAIR_STYLES, BEARDS, OUTFITS, DEFAULT_LOOK };
 
   // Layers that keep their flat color (face details, muzzle, small trims).
-  const FLAT = new Set(["face", "muzzlex", "trimx", "stubblex", "forged", "modeled"]);
+  const FLAT = new Set(["face", "muzzlex", "trimx", "stubblex", "forged", "modeled", "beardmodel", "hairmodel"]);
 
   // Races, hair styles and beards drawn in the character modeler, keyed "custom:<id>".
   // Each has front and back layers of [x, y, paint] cells drawn on a bald human.
@@ -292,14 +292,14 @@
       g.rect(hx0 + 5, t + 17, hx1 - 5, t + 17, beard, "beard");
       g.rect(14, t + 10, 19, t + 10, beard, "beard");
     }
-    if (cBeard) paintModeled(g, cBeard.front, lookPalette("beard", look, cBeard), dy);
+    if (cBeard) paintModeled(g, cBeard.front, lookPalette("beard", look, cBeard), dy, "beardmodel");
     if (!cat) g.rect(16, t + 12, 17, t + 12, mix(skin, INK, 0.5), "face");
 
     // ---- hair
     const style = look.hairStyle;
     const helm = gear.head && gear.head.shape === "helm";
     if (cHair || style === "bald") {
-      if (cHair && !helm) paintModeled(g, cHair.front, lookPalette("hair", look, cHair), dy);
+      if (cHair && !helm) paintModeled(g, cHair.front, lookPalette("hair", look, cHair), dy, "hairmodel");
     } else if (!helm && style === "mohawk") {
       // Shaved sides with a hint of stubble, and a tall crest down the middle.
       const stubble = mix(skin, hair, 0.35);
@@ -363,8 +363,16 @@
     }
     // Modeled race features (horns, snouts, big ears) sit over hair, under gear.
     if (cRace) paintModeled(g, cRace.front, lookPalette("race", look, cRace), dy);
-    // Forged gear goes on top of everything except the back piece.
-    ["feet", "body", "gloves", "offhand", "weapon", "head"].forEach((slot) => { if (forged[slot]) paintForged(g, slot, forged[slot], t0); });
+    // Forged gear goes on top of everything except the back piece. Beards, and hair
+    // that hangs below the chin, are then put back over a forged shirt, so shirts
+    // can be drawn without thinking about who wears them.
+    ["feet", "body", "gloves", "offhand", "weapon", "head"].forEach((slot) => {
+      if (!forged[slot]) return;
+      const over = slot !== "body" ? [] : g.cells.map((c, i) => [c, i]).filter(([c, i]) => c
+        && (c.l === "beard" || c.l === "beardmodel" || (c.l === "hairmodel" && i >= T0 * W)));
+      paintForged(g, slot, forged[slot], t0);
+      over.forEach(([c, i]) => { g.cells[i] = c; });
+    });
     g.meta = { t, T0, handY, armX, legTop, feetY };
     return g;
   }
