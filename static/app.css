@@ -711,6 +711,15 @@ tr.put-away td:last-child { opacity: 1; }
 .workshop .forge-previews { grid-template-columns: 1fr; }
 @media (max-width: 700px) { .workshop .forge, .forge { grid-template-columns: 1fr; } .workshop .forge-previews { grid-template-columns: repeat(3, 1fr); } .forge-previews { grid-template-columns: repeat(3, 1fr); } }
 
+.template-picker { border: 2px solid var(--ink); background: var(--panel); padding: .5rem .7rem; margin-bottom: 1rem; }
+.template-picker summary { cursor: pointer; font-family: var(--display); font-size: .85rem; }
+.template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: .4rem; margin: .6rem 0 .4rem; }
+.template-btn { display: flex; flex-direction: column; align-items: center; gap: .2rem; padding: .35rem .2rem; font-size: .75rem; background: var(--panel); }
+.template-btn .icon { display: block; width: 3rem; height: 3rem; }
+.template-btn svg { display: block; width: 100%; height: 100%; }
+
+.model-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem; font-size: .85rem; }
+
 /* ---------- workshop studio (laid out like the Pixels editor) ---------- */
 .studio { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) minmax(16rem, 20rem); gap: 1rem; align-items: start; }
 .studio-tools { display: flex; flex-direction: column; gap: .6rem; position: sticky; top: .5rem; }
