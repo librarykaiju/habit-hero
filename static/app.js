@@ -2572,10 +2572,10 @@
   }
   async function freshen(manual) {
     if (freshening || state.view !== "app" || !state.token || !state.payload) return;
-    // Don't wipe a half-filled form, a drawing, a pet game, a pet care session or a half-typed message.
+    // Don't wipe a half-filled form, a drawing, a pet game, a pet care session, an open field guide or a half-typed message.
     const msgDraft = document.querySelector('[data-form="message"] textarea');
     if (!manual && (busyTyping() || state.tab === "workshop" || document.querySelector(".game-board-wrap") ||
-        document.querySelector(".pet-stage.brushing, .train-dock") || (msgDraft && msgDraft.value.trim()))) return;
+        document.querySelector(".pet-stage.brushing, .train-dock, .fg-overlay") || (msgDraft && msgDraft.value.trim()))) return;
     freshening = true;
     try {
       if (await newVersionOut()) { location.reload(); return; }
