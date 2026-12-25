@@ -136,21 +136,27 @@ completed practice, like a mini-game score).
 
 ## Pet mini games
 
-Snack trail is built first (a 16×12 garden on wide screens, 10 wide by 9 to 14 tall on
-upright ones, scaled to fit). Road crossing and Paddle play are listed as coming soon.
+Snack trail (`snack_trail`: a garden shaped to the screen, about 130 cells inside one row of
+hedge), Castle crossing (`road_crossing`: 11 rows, 9 to 15 wide, three tries a round) and
+Paddle play (`paddle_play`: matches to 3 points against a cat, score = matches won) are built.
 Games play full screen inside `HH.gameFrame` (`static/gameframe.js`): the top bar, the
-thumb pad for touch, W A S D and arrow keys, and the menu before, between and during
+handheld console look with its cross pad for touch, W A S D and arrow keys, and the menu before, between and during
 rounds. Its header comment lists what a new game gives it and gets back.
 
 - `GET /api/payload` includes `games`: `{enabled, plays_per_day, plays_left,
   played_today, gold_on, gold_reward, list: [{id, name, blurb, goal, goal_text,
-  unit, max_score, built, best, gold_today}]}` for the signed-in player only.
+  unit, max_score, built, best, gold_today, plays_left, tired}]}` for the signed-in
+  player only. Rounds are counted per game: each game's `plays_left` is its own, and the
+  top-level `plays_left` and `played_today` add the games up. `gold_today` (also at the
+  top level) is true once any game has paid today. `tired` is the line to show when a
+  game's rounds are used up, such as "Sproutle is tired of Snack trail today. Try Castle
+  crossing!", or `""`.
 - `POST /api/game/play` `{game, score}` validates the game (unknown or unbuilt games
   and scores that are not whole numbers in `0..max_score` are 400), enforces
-  `game_plays_per_day` (default 5; 0 turns games off) and returns
-  `{game, name, score, goal, goal_met, gold, ledger_id, plays_left, best, played_daily}`.
-  Over the cap: "Your pet is tired, play again tomorrow."
-- Reaching the goal score pays +2 gold once per game per day when `game_gold` is on
+  `game_plays_per_day` for that game (default 5; 0 turns games off) and returns
+  `{game, name, score, goal, goal_met, gold, ledger_id, plays_left, tired, best, played_daily}`.
+  Over the cap, the error is the same `tired` line.
+- Reaching the goal score pays +2 gold once a day across all games when `game_gold` is on
   (default `1`). Every round adds a ledger row of kind `game` with a note such as
   "Snack trail: 12 treats" (gold on it only when paid); game masters can undo it.
   A round also counts as the pet's daily play once per day (Happy and Bond from

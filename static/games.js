@@ -1,8 +1,18 @@
-// Habit Hero pet mini games: the game picker and Snack trail (first game).
+// Habit Hero pet mini games: the game picker, the rounds every game shares, and Snack trail.
+// A game is an entry in HH.petGames, keyed by its id in games.py (castle.js and paddle.js add more):
+//   icon()  barIcon()  label  how: { touch, keys }  goalNote  endSound
+//   words: { ready, waiting, counting, some, none }
+//   setup(G)      once, when the game opens
+//   reset(G)      start a new round    layout(G)  the screen changed size    draw(G)
+//   tick(G, ms)   move the round on    dir(G, d)  a press on the pad or a direction key
+//   hud(G)        optional: fill G.frame.extra
+// G has frame, score, goal, state and petImgs { happy, napping }; a game calls G.hud() when
+// the score changes and G.finish() when the round is over.
+//
 // Snack trail plays full screen inside HH.gameFrame (gameframe.js: top bar, thumb pad,
 // keys and menu). One canvas, drawn with letter-grid pixel art at a whole number of
-// screen pixels: the garden is 16x12 cells on wide screens and 10 wide by 9 to 14 tall
-// on upright or squarish ones (hedge ring outside the playable grid). The pet head is the
+// screen pixels: the garden takes the shape of the screen, about 130 cells with one row
+// of hedge around them. The pet head is the
 // player's real 16x18 sprite from HH.creatureSvg; each treat adds a 10x10 heart buddy.
 // Logic runs on a fixed step inside requestAnimationFrame; pause when the tab is hidden.
 (function () {
@@ -146,17 +156,17 @@
     });
   }
 
-  function loadPetImage(pet) {
+  function loadPetImage(pet, mood) {
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
       if (pet.drawing) img.src = pet.drawing;
-      else img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(HH.creatureSvg(pet, { mood: "happy" }));
+      else img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(HH.creatureSvg(pet, { mood }));
     });
   }
   // Bake the pet into a small canvas at its real size: drawing an SVG image every frame is slow on iPhones.
-  function bakePet(img, px, dpr) {
+  const bakePet = HH.bakePet = function (img, px, dpr) {
     if (!img) return null;
     try {
       const c = document.createElement("canvas");
@@ -166,13 +176,25 @@
       x.drawImage(img, 0, 0, c.width, c.height);
       return c;
     } catch (e) { return img; }
-  }
+  };
 
   function titleBar(name, color) {
     const esc = HH.esc;
     return `<div class="panel-title" style="background:${esc(color)}"><span class="name">${esc(name)}</span>` +
       `<span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span></div>`;
   }
+
+  // ---------------------------------------------------------------- shared by every game
+
+  HH.petGames = HH.petGames || {};
+  HH.gameHeart = () => HH.pixels(HEART_ROWS, heartPalette(HEART_COLORS[1]), "");
+  const TIRED = "Your pet is tired, play again tomorrow.";
+  const count = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  const playsLeft = (pg, g) => (g.plays_left === undefined ? pg.plays_left : g.plays_left) || 0;
+  const goldLeft = (pg) => pg.gold_on !== false && !pg.gold_today; // one goal a day pays, whichever game it is
+
+  const audio = () => HH.gameAudio || null; // static/audio.js (music + sound effects)
+  let game = null;
 
   // ---------------------------------------------------------------- picker
 
@@ -190,29 +212,31 @@
     if (!pg.enabled) { HH.flash("Pet mini games are turned off in settings.", true); return; }
     const pet = (payload.pets || []).find((p) => p.player_id === me.id && p.active);
     if (!pet) return;
-    const tired = (pg.plays_left || 0) <= 0;
-    const boneIcon = HH.pixels(TREATS.bone.rows, TREATS.bone.palette, "treat");
+    const reward = goldLeft(pg) ? ` · +${pg.gold_reward || 2} gold` : "";
     const cards = (pg.list || []).map((g) => {
-      const built = !!g.built;
-      const icon = g.id === "snack_trail" ? boneIcon : `<span class="picker-q">?</span>`;
-      const best = g.best ? `Best: ${g.best} ${g.best === 1 ? g.unit : g.unit + "s"}` : "No plays yet";
-      const meta = built ? `Goal: ${g.goal_text || g.goal} · +${pg.gold_reward || 2} gold · ${best}` : "More pet games coming soon";
-      const action = built
-        ? `<button type="button" class="small primary" data-pick-game="${HH.esc(g.id)}"${tired ? " disabled" : ""}>Play</button>`
+      const kind = g.built && HH.petGames[g.id];
+      const left = playsLeft(pg, g);
+      const icon = kind ? kind.icon() : `<span class="picker-q">?</span>`;
+      const best = g.best ? `Best: ${count(g.best, g.unit)}` : "No plays yet";
+      const meta = kind ? `Goal: ${g.goal_text || g.goal}${reward} · ${best}` : "More pet games coming soon";
+      const plays = !kind ? "" : left > 0
+        ? `<span class="picker-meta">${left} of ${pg.plays_per_day} plays left today</span>`
+        : `<span class="picker-tired">${HH.esc(g.tired || TIRED)}</span>`;
+      const action = kind
+        ? `<button type="button" class="small primary" data-pick-game="${HH.esc(g.id)}"${left > 0 ? "" : " disabled"}>Play</button>`
         : `<span class="pill tag">coming soon</span>`;
-      return `<div class="picker-card${built ? " on" : ""}">
-        <div class="picker-icon${built ? "" : " soon"}">${icon}</div>
-        <div class="picker-info"><b>${HH.esc(g.name)}</b><span class="muted small-text">${HH.esc(g.blurb || "")}</span><span class="picker-meta">${HH.esc(meta)}</span></div>
+      return `<div class="picker-card${kind ? " on" : ""}">
+        <div class="picker-icon${kind ? "" : " soon"}">${icon}</div>
+        <div class="picker-info"><b>${HH.esc(g.name)}</b><span class="muted small-text">${HH.esc(g.blurb || "")}</span><span class="picker-meta">${HH.esc(meta)}</span>${plays}</div>
         ${action}</div>`;
     }).join("");
-    const plays = `${pg.plays_left} of ${pg.plays_per_day}`;
+    const goldLine = pg.gold_on && pg.gold_today ? "Today's pet game gold is already in the bag. " : "";
     const wrap = document.createElement("div");
     wrap.className = "modal-backdrop picker-backdrop";
     wrap.innerHTML = `<div class="modal panel game-picker-modal" role="dialog" aria-modal="true" aria-labelledby="picker-title">
       ${titleBar(`Play with ${pet.name}`, pet.color || "#76f9af")}
       <div class="panel-body">
-        <p class="picker-plays" id="picker-title"><b>${HH.esc(plays)}</b> plays left today. ${pet.played_today ? "Today's play is done." : "A round also counts as today's play."}</p>
-        ${tired ? `<p class="picker-tired">Your pet is tired, play again tomorrow.</p>` : ""}
+        <p class="picker-plays" id="picker-title">${goldLine}${pet.played_today ? "Today's play is done." : "A round also counts as today's play."}</p>
         <div class="picker-list">${cards}</div>
         <div class="actions game-picker-actions"><button type="button" class="ghost small" data-picker-close>Close</button></div>
       </div></div>`;
@@ -239,25 +263,19 @@
     const st = c.state, payload = st.payload || {}, me = st.me || {};
     const pg = payload.games || {};
     const meta = (pg.list || []).find((g) => g.id === gameId);
-    if (!meta || meta.id !== "snack_trail") {
+    const kind = meta && meta.built && HH.petGames[meta.id];
+    if (!kind) {
       return c.panel("Pet games", c.PILLS[3], "", `<p class="empty">That game isn't ready yet.</p>`);
     }
     const pet = (payload.pets || []).find((p) => p.player_id === me.id && p.active);
     return HH.gameFrame.html({
-      name: "Snack trail", label: "Snack trail garden",
-      icon: HH.pixels(TREATS.bone.rows, TREATS.bone.palette, "treats"),
+      name: meta.name, label: kind.label, how: kind.how,
+      icon: kind.barIcon ? kind.barIcon() : kind.icon(),
       pet: pet ? HH.creatureSvg(pet, { mood: "happy" }) : "",
-      how: {
-        touch: "Press the pad to turn. Keep your thumb down and slide to turn again. Watch out for the hedge, the flowerpots and your own line!",
-        keys: "Turn with W A S D or the arrow keys. Space pauses. Watch out for the hedge, the flowerpots and your own line!",
-      },
     });
   };
 
   // ---------------------------------------------------------------- Snack trail engine
-
-  const audio = () => HH.gameAudio || null; // static/audio.js (music + sound effects)
-  let game = null;
 
   function randCell(cols, rows, avoid) {
     const taken = new Set(avoid.map((c) => `${c.x},${c.y}`));
@@ -274,36 +292,40 @@
   }
 
   function resetRound(G) {
-    const { width, height } = G.frame.size();
-    // Pick the garden for this screen: as wide as fits, then as many rows as fit.
-    G.cols = width < height * 1.15 ? 10 : 16;
-    G.rows = 12;
-    if (G.cols === 10) {
-      const px = scaleFor(G, 1);
-      G.rows = Math.max(9, Math.min(14, Math.floor(height / (px * TILE)) - 2));
-    }
-    const start = { x: G.cols === 10 ? 2 : 5, y: Math.floor(G.rows / 2) };
+    pickGarden(G);
+    const start = { x: G.cols < 12 ? 2 : 4, y: Math.floor(G.rows / 2) };
     G.snake = [start];
     G.prev = [start];
     G.eaten = null;
     G.dir = "right";
     G.queue = [];
-    G.score = 0;
     G.stepMs = BASE_STEP;
     G.acc = 0;
-    G.lastTs = 0;
-    G.recordError = "";
-    G.recordResult = null;
     const avoid = [start];
     for (let i = 1; i <= 4; i++) avoid.push({ x: start.x + i, y: start.y });
     G.pots = [];
-    for (let i = 0; i < (G.cols === 10 ? 2 : 3); i++) {
+    for (let i = 0; i < (G.cols < 12 ? 2 : 3); i++) {
       const cell = randCell(G.cols, G.rows, avoid.concat(G.pots));
       if (!cell) break;
       G.pots.push({ x: cell.x, y: cell.y, kind: i % 2 === 0 ? "pink" : "gold" });
     }
     spawnTreat(G);
     layout(G);
+  }
+
+  // The garden that fills this screen best: near 130 cells, with little left over at the edges.
+  function pickGarden(G) {
+    const { width, height, dpr } = G.frame.size();
+    let least = Infinity;
+    G.cols = 9;
+    G.rows = 7;
+    for (let d = Math.ceil(dpr); d <= 12 * dpr; d++) {
+      const cell = TILE * d / dpr, cols = Math.floor(width / cell) - 2, rows = Math.floor(height / cell) - 2;
+      if (cols < 9 || rows < 7) break;
+      const spare = 1 - (cols + 2) * (rows + 2) * cell * cell / (width * height);
+      const cost = Math.abs(Math.log(cols * rows / 130)) + 3 * spare;
+      if (cost < least) { least = cost; G.cols = cols; G.rows = rows; }
+    }
   }
 
   // CSS px per art pixel, kept to whole screen pixels so the art stays crisp.
@@ -325,21 +347,11 @@
     G.bg.width = c.width;
     G.bg.height = c.height;
     paintGarden(G.bg.getContext("2d"), G.cols, G.rows, G.pots, dpr, G.px);
-    G.pet = bakePet(G.petImg, G.px, dpr);
-    // The hedge carries on, in shade, to the edges of the screen.
-    const t = document.createElement("canvas");
-    t.width = t.height = Math.round(cell * dpr);
-    const x = t.getContext("2d");
-    x.scale(dpr, dpr);
-    drawRuns(x, HEDGE_ART, HEDGE_PALETTE, 0, 0, G.px);
-    x.fillStyle = "rgba(35, 33, 54, .28)";
-    x.fillRect(0, 0, cell, cell);
-    G.frame.stage.style.background = `url(${t.toDataURL()}) center / ${cell}px`;
+    G.pet = bakePet(G.petImgs.happy, G.px, dpr);
     draw(G);
   }
 
   function draw(G) {
-    if (!G || G.removed) return;
     const ctx = G.ctx, px = G.px, cell = TILE * px, dpr = G.dpr;
     const part = G.state === "ended" ? 1 : Math.min(1, G.acc / G.stepMs);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -368,11 +380,11 @@
     if (G.queue.length) G.dir = G.queue.shift();
     const head = G.snake[0], d = DIR_VEC[G.dir];
     const nx = head.x + d[0], ny = head.y + d[1];
-    if (nx < 0 || ny < 0 || nx >= G.cols || ny >= G.rows) return endRound(G);
-    if (G.pots.some((p) => p.x === nx && p.y === ny)) return endRound(G);
+    if (nx < 0 || ny < 0 || nx >= G.cols || ny >= G.rows) return G.finish();
+    if (G.pots.some((p) => p.x === nx && p.y === ny)) return G.finish();
     const eating = !!(G.treat && G.treat.x === nx && G.treat.y === ny);
     const limit = eating ? G.snake.length : G.snake.length - 1;
-    for (let i = 0; i < limit; i++) if (G.snake[i].x === nx && G.snake[i].y === ny) return endRound(G);
+    for (let i = 0; i < limit; i++) if (G.snake[i].x === nx && G.snake[i].y === ny) return G.finish();
     G.prev = G.snake;
     G.snake = [{ x: nx, y: ny }].concat(G.snake);
     G.eaten = null;
@@ -382,6 +394,56 @@
     if (audio()) audio().play(G.score === G.goal ? "goal" : "eat");
     G.stepMs = Math.max(MIN_STEP, BASE_STEP - STEP_GAIN * Math.floor(G.score / 5));
     spawnTreat(G);
+    G.hud();
+  }
+
+  // A waiting turn makes the pet finish its square sooner, so presses feel instant.
+  function tick(G, ms) {
+    G.acc += ms * (G.queue.length ? HURRY : 1);
+    while (G.acc >= G.stepMs && G.state === "running") {
+      G.acc -= G.stepMs;
+      step(G);
+    }
+  }
+
+  function turn(G, dir) {
+    if (!DIR_VEC[dir]) return;
+    const last = G.queue.length ? G.queue[G.queue.length - 1] : G.dir;
+    if (dir === last || dir === OPPOSITE[last]) return;
+    if (G.queue.length >= 2) return;
+    G.queue.push(dir);
+  }
+
+  HH.petGames.snack_trail = {
+    icon: () => HH.pixels(TREATS.bone.rows, TREATS.bone.palette, "treats"),
+    label: "Snack trail garden",
+    how: {
+      touch: "Press the pad to turn. Keep your thumb down and slide to turn again. Watch out for the hedge, the flowerpots and your own line!",
+      keys: "Turn with W A S D or the arrow keys. Space pauses. Watch out for the hedge, the flowerpots and your own line!",
+    },
+    words: { counting: "Counting your treats...", some: "Every treat counts.", none: "Every trail starts with one step." },
+    goalNote: true, // room in the top bar for the gold next to the goal
+    endSound: "bump",
+    reset: resetRound, layout, draw, tick, dir: turn,
+  };
+
+  // ---------------------------------------------------------------- rounds, the same for every game
+
+  function updateHud(G) {
+    const reward = G.kind.goalNote && goldLeft(G.gi) ? ` · +${G.gi.gold_reward || 2} gold` : "";
+    G.frame.hud({
+      score: G.score, best: G.best, pct: G.score / Math.max(1, G.goal) * 100,
+      goal: G.score >= G.goal ? (G.kind.goalNote ? "Goal reached!" : "Goal!") : `Goal ${G.goal}${reward}`,
+    });
+    if (G.kind.hud) G.kind.hud(G);
+  }
+
+  function startRound(G) {
+    G.score = 0;
+    G.lastTs = 0;
+    G.recordError = "";
+    G.recordResult = null;
+    G.kind.reset(G);
     updateHud(G);
   }
 
@@ -390,54 +452,36 @@
     if (!G.frame.canvas.isConnected) { teardown(); return; } // another page was opened over the game
     G.raf = requestAnimationFrame((t) => frame(G, t));
     if (G.state !== "running") { G.lastTs = 0; return; }
-    const dt = Math.min(100, G.lastTs ? ts - G.lastTs : 0);
+    const ms = Math.min(100, G.lastTs ? ts - G.lastTs : 0);
     G.lastTs = ts;
-    // A waiting turn makes the pet finish its square sooner, so presses feel instant.
-    G.acc += dt * (G.queue.length ? HURRY : 1);
-    while (G.acc >= G.stepMs && G.state === "running") {
-      G.acc -= G.stepMs;
-      step(G);
-    }
-    if (G.state === "running") draw(G);
+    G.kind.tick(G, ms);
+    if (G.state === "running") G.kind.draw(G);
   }
 
-  function turn(G, dir) {
-    if (!G || G.state !== "running" || !DIR_VEC[dir]) return;
-    const last = G.queue.length ? G.queue[G.queue.length - 1] : G.dir;
-    if (dir === last || dir === OPPOSITE[last]) return;
-    if (G.queue.length >= 2) return;
-    G.queue.push(dir);
-  }
-
-  function updateHud(G) {
-    const reward = G.gi.gold_on === false ? "" : ` · +${G.gi.gold_reward || 2} gold`;
-    G.frame.hud({
-      score: G.score, best: G.best, pct: G.score / Math.max(1, G.goal) * 100,
-      goal: G.score >= G.goal ? "Goal reached!" : `Goal ${G.goal}${reward}`,
-    });
-  }
-
-  const treats = (n) => `${n} ${n === 1 ? "treat" : "treats"}`;
-  const playsLine = (G) => (G.playsLeft > 0 ? `${G.playsLeft} of ${G.perDay} plays left today.` : "Your pet is tired, play again tomorrow.");
+  const playsLine = (G) => (G.playsLeft > 0 ? `${G.playsLeft} of ${G.perDay} plays left today.` : G.tired || TIRED);
 
   function showMenu(G, wait) {
-    const off = G.playsLeft <= 0;
+    const off = G.playsLeft <= 0, big = count(G.score, G.unit), words = G.kind.words;
+    // Tired of this game, with rounds left in another one: the way out leads there.
+    G.toPicker = off && !G.recording && (G.gi.list || []).some((g) => g.built && g.id !== G.id && playsLeft(G.gi, g) > 0);
+    const exit = G.toPicker ? "Pick another game" : "";
     if (G.state === "paused") {
-      G.frame.menu({ title: "Paused", big: treats(G.score), text: "Your pet is waiting.", go: "Keep going" });
+      G.frame.menu({ title: "Paused", big, text: "Your pet is waiting.", go: "Keep going" });
     } else if (G.state === "ready") {
-      G.frame.menu({ title: off ? "Nap time!" : "Snack trail", big: off ? "All played out" : "Ready?", text: off ? playsLine(G) : `Goal: ${G.goalText}. ${playsLine(G)}`, go: "Play", off });
+      const gold = goldLeft(G.gi) ? ` for +${G.gi.gold_reward || 2} gold` : "";
+      G.frame.menu({ title: off ? "Nap time!" : G.name, big: off ? "All played out" : "Ready?", text: off ? playsLine(G) : `Goal: ${G.goalText}${gold}. ${playsLine(G)}`, go: "Play", off, exit });
     } else {
       const r = G.recordResult;
       let line;
-      if (G.recording) line = "Counting your treats...";
+      if (G.recording) line = words.counting;
       else if (G.recordError) line = G.recordError;
       else {
         if (r && r.gold > 0) line = `Goal reached! +${r.gold} gold.`;
-        else if (r && r.goal_met) line = G.gi.gold_on ? "Goal reached! Today's gold for Snack trail is already in the bag." : "Goal reached!";
-        else line = G.score > 0 ? "Every treat counts." : "Every trail starts with one step.";
+        else if (r && r.goal_met) line = G.gi.gold_on ? "Goal reached! Today's pet game gold is already in the bag." : "Goal reached!";
+        else line = G.score > 0 ? words.some : words.none;
         line = `${G.newBest ? "New best! " : ""}${line} ${playsLine(G)}`;
       }
-      G.frame.menu({ title: "Nap time!", big: treats(G.score), text: line, go: "Play again", off: off || G.recording, wait });
+      G.frame.menu({ title: "Nap time!", big, text: line, go: "Play again", off: off || G.recording, wait, exit });
     }
   }
 
@@ -447,9 +491,8 @@
       if (audio()) audio().resume();
     } else {
       if (G.playsLeft <= 0) return;
-      resetRound(G);
+      startRound(G);
       if (audio()) { audio().start(); audio().play("start"); }
-      updateHud(G);
     }
     G.state = "running";
     G.lastTs = 0;
@@ -464,20 +507,29 @@
   }
 
   function endRound(G) {
-    if (audio()) { audio().play("bump"); audio().pause(); }
+    if (audio()) { if (G.kind.endSound) audio().play(G.kind.endSound); audio().pause(); }
     G.state = "ended";
-    G.queue = [];
     G.recording = true;
     G.recordError = "";
     G.newBest = G.score > G.best;
-    draw(G);
+    G.kind.draw(G);
     showMenu(G, true);
     recordPlay(G);
   }
 
+  // Plays left, today's gold and the other games, from the newest payload.
+  function readGames(G) {
+    const pg = (HH._roomState().state.payload || {}).games;
+    const meta = pg && (pg.list || []).find((g) => g.id === G.id);
+    if (!meta) return;
+    G.gi = pg;
+    G.playsLeft = playsLeft(pg, meta);
+    G.tired = meta.tired || "";
+  }
+
   async function recordPlay(G) {
     try {
-      const res = await HH.api("POST", "/game/play", { game: "snack_trail", score: G.score });
+      const res = await HH.api("POST", "/game/play", { game: G.id, score: G.score });
       G.recordResult = res;
       await HH.reloadPayload();
       if (G.removed) {
@@ -486,15 +538,16 @@
         if (st.payload && st.tab === "pet" && !st.playGame) HH.rerender();
         return;
       }
+      readGames(G);
       G.playsLeft = res.plays_left;
+      G.tired = res.tired || "";
       G.best = res.best;
       HH.queueEvents(res);
     } catch (err) {
       G.recordError = (err && err.message) || "Could not save that round.";
       try {
         await HH.reloadPayload();
-        const gm = HH._roomState().state.payload && HH._roomState().state.payload.games;
-        if (gm) G.playsLeft = gm.plays_left;
+        readGames(G);
       } catch (e) { /* keep the friendly message */ }
     } finally {
       if (!G.removed) {
@@ -524,39 +577,46 @@
   }
 
   HH.initGame = function (gameId) {
-    if (gameId !== "snack_trail") return;
+    const kind = HH.petGames[gameId];
+    if (!kind) return;
+    // The page can be drawn again while the same game is open; its Back entry stays then.
     teardown(true);
     if (!document.querySelector(".game-full")) return;
     const st = HH._roomState().state;
     const payload = st.payload || {}, me = st.me || {};
     const pg = payload.games || {};
-    const meta = (pg.list || []).find((g) => g.id === "snack_trail") || {};
+    const meta = (pg.list || []).find((g) => g.id === gameId) || {};
     const pet = (payload.pets || []).find((p) => p.player_id === me.id && p.active);
     const G = {
-      gi: pg, goal: meta.goal || 10, goalText: meta.goal_text || "10 treats",
-      playsLeft: pg.plays_left || 0, perDay: pg.plays_per_day || 0, best: meta.best || 0,
-      state: "ready", petImg: null, pet: null, bg: null, dpr: 1, px: 2, cols: 0, rows: 0,
-      snake: [], prev: [], dir: "right", queue: [], pots: [], treat: null, eaten: null,
-      score: 0, stepMs: BASE_STEP, acc: 0, lastTs: 0, raf: 0,
+      id: gameId, kind, name: meta.name || "", unit: meta.unit || "point",
+      gi: pg, goal: meta.goal || 1, goalText: meta.goal_text || String(meta.goal || 1),
+      playsLeft: 0, tired: "", perDay: pg.plays_per_day || 0, best: meta.best || 0,
+      state: "ready", petImgs: {}, score: 0, lastTs: 0, raf: 0, toPicker: false,
       recording: false, recordError: "", recordResult: null, newBest: false, removed: false,
     };
+    G.hud = () => updateHud(G);
+    G.finish = () => endRound(G);
+    readGames(G);
     G.frame = HH.gameFrame.mount(document, {
-      onDir: (dir) => turn(G, dir), onGo: () => go(G), onPause: () => pause(G), onExit: exitGame,
-      // Between rounds the garden may change shape with the screen; mid-round it only rescales.
-      onLayout: () => { if (G.state === "ready") resetRound(G); else layout(G); },
+      onDir: (dir) => kind.dir(G, dir), onGo: () => go(G), onPause: () => pause(G),
+      onExit: (back) => { const pick = G.toPicker && !back; exitGame(); if (pick) openPicker(); },
+      // Between rounds the board may change shape with the screen; mid-round it only rescales.
+      onLayout: () => { if (G.state === "ready") kind.reset(G); else kind.layout(G); },
       isRunning: () => G.state === "running",
     });
     G.ctx = G.frame.canvas.getContext("2d");
     game = G;
-    resetRound(G);
-    updateHud(G);
+    if (kind.setup) kind.setup(G);
+    startRound(G);
     showMenu(G);
     G.raf = requestAnimationFrame((t) => frame(G, t));
-    if (pet) loadPetImage(pet).then((img) => { if (game === G) { G.petImg = img; layout(G); } });
+    if (pet) ["happy", "napping"].forEach((mood) => loadPetImage(pet, mood).then((img) => {
+      if (game === G) { G.petImgs[mood] = img; kind.layout(G); }
+    }));
   };
 
-  // Read-only view of the mounted Snack trail state (handy for tests and debugging).
-  HH.snackState = () => game;
+  // The open game's state (handy for tests and debugging).
+  HH.petGameState = () => game;
 
   // ---------------------------------------------------------------- boot
 
