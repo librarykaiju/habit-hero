@@ -12,15 +12,15 @@
 
   const FURN_TYPES = {
     bed: { label: "Bed", fw: 3, fh: 3, overhang: 16 },
-    desk: { label: "Desk", fw: 3, fh: 1, overhang: 24 },
-    bookshelf: { label: "Bookshelf or wardrobe", fw: 2, fh: 1, overhang: 32 },
-    plant: { label: "Plant or lamp", fw: 1, fh: 1, overhang: 16 },
-    tree: { label: "Small tree", fw: 1, fh: 1, overhang: 32 },
+    desk: { label: "Desk or other wide piece", fw: 3, fh: 1, overhang: 24 },
+    bookshelf: { label: "Bookshelf, chair or chest", fw: 2, fh: 1, overhang: 32 },
+    plant: { label: "Plant, lamp or small table", fw: 1, fh: 1, overhang: 16 },
+    tree: { label: "Small tree or tall clock", fw: 1, fh: 1, overhang: 32 },
     rug: { label: "Big rug", fw: 4, fh: 2, overhang: 0 },
     rug_small: { label: "Small rug", fw: 2, fh: 1, overhang: 0 },
     window: { label: "Window", fw: 2, fh: 2, overhang: 0 },
     picture: { label: "Picture, clock or poster", fw: 1, fh: 1, overhang: 0 },
-    banner: { label: "Banner or shelf", fw: 2, fh: 1, overhang: 0 },
+    banner: { label: "Banner, map or shelf", fw: 2, fh: 1, overhang: 0 },
   };
   const WALL_SLOTS = new Set(["window", "picture", "banner"]);
   const RUG_SLOTS = new Set(["rug", "rug_small"]);
@@ -190,6 +190,9 @@
     return best;
   }
 
+  // Starter pieces that share the desk's size but aren't desks. A real desk comes first.
+  const WIDE_SPOTS = { "Stone Fireplace": "by the fire", "Upright Piano": "at the piano", "Fish Tank": "by the fish tank" };
+
   function heroPlan(payload, me, placed, now) {
     const part = dayPart((now || new Date()).getHours());
     const find = (slots) => placed.find((o) => slots.includes(o.slot));
@@ -198,9 +201,10 @@
     if (part === "bedtime" && bed) return { part, inBed: true, bed };
     const blocked = blockedCells(placed);
     let target = { x: 6, y: 3 }, where = "in the middle of the room";
-    const win = find(["window"]), desk = find(["desk"]), rug = find(["rug"]) || find(["rug_small"]);
+    const win = find(["window"]),
+      desk = placed.find((o) => o.slot === "desk" && !WIDE_SPOTS[o.name]) || find(["desk"]), rug = find(["rug"]) || find(["rug_small"]);
     if (part === "morning" && win) { target = { x: win.x, y: 0 }; where = "by the window"; }
-    else if (part === "day" && desk) { target = { x: desk.x + 1, y: desk.y + 1 }; where = "at the desk"; }
+    else if (part === "day" && desk) { target = { x: desk.x + 1, y: desk.y + 1 }; where = WIDE_SPOTS[desk.name] || "at the desk"; }
     else if (part === "evening" && rug) {
       const m = meta(rug);
       target = { x: rug.x + Math.max(0, Math.floor(m.fw / 2) - 1), y: rug.y + m.fh - 1 }; where = "on the rug";

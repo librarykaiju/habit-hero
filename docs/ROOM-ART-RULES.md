@@ -55,6 +55,7 @@ perspective.
 | Wardrobe or bookshelf | 2 × 1 | 32 × 48 (32 overhang) |
 | Plant, lamp | 1 × 1 | 16 × 32 (16 overhang) |
 | Small tree | 1 × 1 | 16 × 48 (32 overhang) |
+| Suit of armor, or anything a hero could wear | 2 × 1 | 32 × 48. Match the hero's own body: 18 pixel head, 20 pixel body, 34 pixels tall |
 | Big rug | 4 × 2 | 64 × 32 (no overhang) |
 | Small rug | 2 × 1 | 32 × 16 (no overhang) |
 | Window | 2 × 2 on the wall | 32 × 32 |
