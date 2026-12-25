@@ -23,6 +23,9 @@ and adapt them, and the artist gets credit. You need a free GitHub account.
    If it finds a problem (a name that's already taken, a box not ticked), edit
    the issue to fix it and the check runs again.
 
+A **remix** of an official design carries a credit to the original ("Remix of
+Wizard Hat by Habit Hero"), and the submission includes it.
+
 If a submission is not accepted, or while it is waiting, your private copy
 stays in your own game and is unaffected. You can keep using it there.
 

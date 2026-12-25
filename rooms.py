@@ -736,7 +736,7 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
         if not old:
             raise ValueError("Furniture not found")
         if old["official"] and not official:
-            raise ValueError("Official designs can't be edited. Copy it as a new design instead.")
+            raise ValueError("Official designs can't be edited. Remix it instead.")
         heroes.assert_design_rights(conn, by_player, old)
         if not by_player["is_gm"]:
             price = old["price"]
@@ -761,6 +761,7 @@ def save_custom_furniture(conn, data: dict, by_player, official: bool = False,
              (credit_url or data.get("credit_url")) if official else None,
              n, n, None if official else by_player["id"]),
         ).lastrowid
+        heroes.note_remix(conn, "custom_furniture", item_id, data, official)
     return furniture_dict(conn.execute("SELECT * FROM custom_furniture WHERE id=?", (item_id,)).fetchone())
 
 

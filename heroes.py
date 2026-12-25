@@ -642,6 +642,7 @@ def _migrate(conn: sqlite3.Connection):
     # Who drew a design: every player can use the Workshop and manage their own designs.
     for table in ("custom_items", "custom_looks", "custom_furniture"):
         _ensure_column(conn, table, "created_by", "INTEGER")
+        _ensure_column(conn, table, "remix_of", "TEXT")  # the official design it started from, for credit
     for table in ("custom_items", "custom_looks"):
         _ensure_column(conn, table, "official", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, table, "artist", "TEXT")
@@ -1951,6 +1952,23 @@ FORGE_PAINTS = set("mldabekw")
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
+def note_remix(conn, table: str, design_id: int, data: dict, official: bool = False):
+    """Remember the official design a new one was remixed from, because its license
+    asks for credit. A remix of a remix credits the same official design."""
+    if official:
+        credit = data.get("remix_of")
+    else:
+        try:
+            src = conn.execute(f"SELECT * FROM {table} WHERE id=?", (int(data.get("remix_id")),)).fetchone()
+        except (TypeError, ValueError):
+            return
+        if not src:
+            return
+        credit = f"{src['name']} by {src['artist'] or 'Unknown artist'}" if src["official"] else src["remix_of"]
+    if credit:
+        conn.execute(f"UPDATE {table} SET remix_of=? WHERE id=?", (str(credit)[:120], design_id))
+
+
 def custom_art(key: str) -> dict | None:
     try:
         item_id = int(key.split(":")[1])
@@ -2019,7 +2037,7 @@ def save_custom_item(conn, data: dict, by_player, official: bool = False,
         if not old:
             raise ValueError("Item not found")
         if old["official"] and not official:
-            raise ValueError("Official designs can't be edited. Copy it as a new design instead.")
+            raise ValueError("Official designs can't be edited. Remix it instead.")
         assert_design_rights(conn, by_player, old)
         conn.execute("""UPDATE custom_items SET name=?, slot=?, rarity=?, color=?, accent=?, pixels=?, party_id=?, updated=?
                         WHERE id=?""", (name, slot, rarity, color, accent, pixels, party_id, n, item_id))
@@ -2038,6 +2056,7 @@ def save_custom_item(conn, data: dict, by_player, official: bool = False,
              (credit_url or data.get("credit_url")) if official else None,
              n, n, None if official else by_player["id"]),
         ).lastrowid
+        note_remix(conn, "custom_items", item_id, data, official)
     # Trophies drawn from this item follow its name and slot.
     for h in conn.execute("SELECT * FROM habits WHERE trophy_item=?", (f"custom:{item_id}",)).fetchall():
         for r in conn.execute("SELECT DISTINCT player_id FROM trophy_weeks WHERE habit_id=?", (h["id"],)).fetchall():
@@ -2132,7 +2151,7 @@ def save_custom_look(conn, data: dict, by_player, official: bool = False,
         if not old:
             raise ValueError("Not found")
         if old["official"] and not official:
-            raise ValueError("Official designs can't be edited. Copy it as a new design instead.")
+            raise ValueError("Official designs can't be edited. Remix it instead.")
         if old["kind"] != kind:
             raise ValueError("Can't change what kind it is")
         assert_design_rights(conn, by_player, old)
@@ -2147,6 +2166,7 @@ def save_custom_look(conn, data: dict, by_player, official: bool = False,
              (credit_url or data.get("credit_url")) if official else None,
              n, n, None if official else by_player["id"]),
         ).lastrowid
+        note_remix(conn, "custom_looks", look_id, data, official)
     return custom_look_dict(conn.execute("SELECT * FROM custom_looks WHERE id=?", (look_id,)).fetchone())
 
 

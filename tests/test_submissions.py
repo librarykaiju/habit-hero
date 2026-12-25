@@ -53,6 +53,14 @@ class TestSubmissions(unittest.TestCase):
         self.assertNotIn("sneaky", entry)
         self.assertEqual(entry["license"], "CC-BY-4.0")
 
+    def test_remix_credit_is_kept_and_checked(self):
+        entry = submissions.check(dict(LUTE, artist="Ada", remix_of="Wizard Hat by Habit Hero"))
+        self.assertEqual(entry["remix_of"], "Wizard Hat by Habit Hero")
+        self.assertIn("a remix of Wizard Hat by Habit Hero", submissions.describe(entry))
+        for bad in ("x" * 121, "two\nlines", 5):
+            with self.subTest(bad), self.assertRaises(submissions.Rejected):
+                submissions.check(dict(LUTE, artist="Ada", remix_of=bad))
+
     def test_rejections(self):
         cases = {
             "taken name": dict(LUTE, name="Wizard Hat", artist="Ada"),

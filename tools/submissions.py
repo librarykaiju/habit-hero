@@ -33,9 +33,9 @@ ART_DIR = ROOT / "official_art"
 PACK_SIZE = 25
 LICENSE = "CC-BY-4.0"
 KEEP = {  # fields copied into the pack, per kind (anything else is dropped)
-    "gear": ("kind", "name", "artist", "credit_url", "license", "slot", "rarity", "color", "accent", "pixels"),
-    "furniture": ("kind", "name", "artist", "credit_url", "license", "slot", "rarity", "price", "color", "accent", "pixels"),
-    "look": ("kind", "look_kind", "name", "artist", "credit_url", "license", "data"),
+    "gear": ("kind", "name", "artist", "credit_url", "license", "slot", "rarity", "color", "accent", "pixels", "remix_of"),
+    "furniture": ("kind", "name", "artist", "credit_url", "license", "slot", "rarity", "price", "color", "accent", "pixels", "remix_of"),
+    "look": ("kind", "look_kind", "name", "artist", "credit_url", "license", "data", "remix_of"),
 }
 URL = re.compile(r"^https?://[^\s<>\"']{3,200}$")
 
@@ -113,6 +113,9 @@ def clean(design: dict) -> dict:
     url = design.get("credit_url")
     if url and not (isinstance(url, str) and URL.match(url)):
         raise Rejected("The artist link should be a plain http(s) address.")
+    remix = design.get("remix_of")
+    if remix and not (isinstance(remix, str) and len(remix) <= 120 and "\n" not in remix):
+        raise Rejected("`remix_of` should be one short line naming the design and its artist.")
     out = {k: design[k] for k in KEEP[kind] if design.get(k) not in (None, "")}
     out["license"] = LICENSE
     return out
@@ -156,7 +159,8 @@ def add(entry: dict) -> Path:
 def describe(entry: dict) -> str:
     what = entry["look_kind"] if entry["kind"] == "look" else f"{entry['kind']} ({entry.get('slot', '?')})"
     credit = entry["artist"] + (f" ({entry['credit_url']})" if entry.get("credit_url") else "")
-    return f"**{entry.get('name')}**, {what}, by {credit}"
+    remix = f", a remix of {entry['remix_of']}" if entry.get("remix_of") else ""
+    return f"**{entry.get('name')}**, {what}, by {credit}{remix}"
 
 
 def main(argv) -> int:
