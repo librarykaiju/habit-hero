@@ -2461,7 +2461,7 @@
         <div class="section-head" style="margin-top:.4rem"><h4>Pet mini games</h4></div>
         <div class="form-row"><label>Rounds a day</label><input type="number" name="game_plays_per_day" min="0" max="50" value="${esc(gamePlays)}"><span class="muted small-text">per hero, for each game; 0 turns mini games off</span></div>
         <div class="form-row"><label>Gold</label><label><input type="checkbox" name="game_gold" ${gameGold ? "checked" : ""}> +2 gold for reaching a game's goal (once a day, across all the games)</label></div>
-        <p class="muted small-text">A round counts as the pet's daily play once. Snack trail's goal is 10 treats, Castle crossing's is 3 beds, and Paddle play's is a win. Rounds show in the history as “game” and can be undone there.</p>
+        <p class="muted small-text">A round counts as the pet's daily play once. Snack trail's goal is 10 treats, Castle crossing's is 3 beds, and Paddle play's is 3 wins in a row. Rounds show in the history as “game” and can be undone there.</p>
         <div class="actions"><button class="primary" type="submit">Save settings</button></div>
       </form>
       ${bossStatus}

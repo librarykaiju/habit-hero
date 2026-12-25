@@ -75,7 +75,7 @@ class TestSnackTrailRules(GamesCase):
         self.assertTrue(snack["built"])
         self.assertEqual(snack["goal"], 10)
         self.assertEqual(games.GAME_BY_ID["road_crossing"]["goal"], 3)
-        self.assertEqual(games.GAME_BY_ID["paddle_play"]["goal"], 1)
+        self.assertEqual(games.GAME_BY_ID["paddle_play"]["goal"], 3)
         self.assertTrue(games.GAME_BY_ID["road_crossing"]["built"])
         self.assertTrue(games.GAME_BY_ID["paddle_play"]["built"])
         # 9 treats: no gold. 10 treats: +2 gold.
@@ -151,7 +151,7 @@ class TestSnackTrailRules(GamesCase):
         res = self.play(1, game="road_crossing", today=day)
         self.assertEqual(res["tired"], "Sproutle is tired of Castle crossing today. Try Paddle play!")
         self.play(0, game="paddle_play", today=day)
-        res = self.play(1, game="paddle_play", today=day)
+        res = self.play(3, game="paddle_play", today=day)
         self.assertEqual((res["goal_met"], res["gold"]), (True, 0))
         self.assertEqual(res["tired"], "Sproutle is tired of games today. Play again tomorrow.")
         # a new day pays again, and the other game can be the one that earns it

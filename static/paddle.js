@@ -1,8 +1,8 @@
 // Paddle play, a pong-style pet game (id paddle_play in games.py). The pet and a sleepy
-// wizard cat bat a ball of magic yarn across the throne room. A round is one match,
-// first to 3 points. Each win in a row wakes the cat up a little for the next match, until
-// the cat wins one or the game is closed. Score = wins in a row, or 0 for a lost match.
-// games.js runs the rounds, gameframe.js the screen, and castle.js lends the castle art.
+// wizard cat bat a ball of magic yarn across the throne room. First to 3 points wins the
+// match; every win wakes the cat up more, and a lost match ends the round. From the goal on,
+// the player may also stop after a match. Score = the win streak, which starts over every round. games.js runs the rounds, gameframe.js the screen, and castle.js
+// lends the castle art.
 //
 // Positions and speeds are in squares: the court is 9 to 13 squares wide and
 // 12 tall, or up to 14 on tall screens.
@@ -17,9 +17,10 @@
   const HALF = 1.12, R = 0.36;          // half a cushion, and the yarn
   const PET_SPEED = 7.5;
   const NUDGE = 0.07;                   // the least a quick tap moves the pet, in seconds
-  const yarnSpeed = (G) => Math.min(9, 4.4 + 0.45 * G.streak);
-  const catSpeed = (G) => Math.min(6.5, 1.5 + 0.8 * G.streak);
-  const catWait = (G) => Math.max(0.08, 0.4 - 0.05 * G.streak); // how long it takes to notice a hit
+  const yarnSpeed = (G) => Math.min(10, 4.8 + 0.45 * G.score);
+  const catSpeed = (G) => Math.min(8, 2.5 + 0.65 * G.score);
+  const catWait = (G) => Math.max(0.06, 0.33 - 0.04 * G.score); // how long it takes to notice a hit
+  const catSlip = (G) => Math.max(0.5, 1.45 - 0.08 * G.score);   // how far off its guess can be
 
   // ---------------------------------------------------------------- art
 
@@ -61,13 +62,18 @@
 
   function reset(G) {
     G.cols = 0;
-    G.score = G.streak; // the top bar keeps showing the wins so far
     layout(G);
+    newMatch(G);
+    draw(G);
+  }
+
+  function newMatch(G) {
     G.points = { pet: 0, cat: 0 };
     G.pet = G.cat = G.cols / 2;
     G.nudge = null;
     serve(G);
-    draw(G);
+    G.hold.match = true;
+    G.hold.len = 1.3;
   }
 
   // The yarn waits in the middle for a moment, then rolls gently toward the pet.
@@ -171,6 +177,7 @@
       }
       say(G, "You win!");
     } else if (kind === "lose") say(G, "Cat wins!");
+    else if (kind === "serve" && hold.match) say(G, `Match ${G.score + 1}`);
     ctx.restore();
   }
 
@@ -221,7 +228,8 @@
       if (G.hold.t < G.hold.len) return;
       const { kind } = G.hold;
       G.hold = null;
-      if (kind === "win" || kind === "lose") G.finish();
+      if (kind === "lose") G.finish();
+      else if (kind === "win") { newMatch(G); if (G.score >= G.goal) G.rest(); }
       else if (kind !== "serve") serve(G);
       return;
     }
@@ -248,7 +256,7 @@
     const lean = clamp(off, -1, 1) * 0.9 + (Math.random() - 0.5) * 0.12;
     Object.assign(G.ball, { dx: Math.sin(lean), dy: Math.cos(lean) * dy, y: dy < 0 ? petY(G) - R : CAT_Y + R });
     G.ball.hits += 1;
-    if (dy < 0) { G.notice = catWait(G); G.aim = (Math.random() - 0.5) * 1.5; }
+    if (dy < 0) { G.notice = catWait(G); G.aim = (Math.random() - 0.5) * catSlip(G); }
     sound(dy < 0 ? "bat" : "catBat");
   }
 
@@ -266,12 +274,10 @@
     const over = G.points[who] >= POINTS;
     G.trail = [];
     if (who === "pet" && over) {
-      G.streak += 1;
-      G.score = G.streak;
+      G.score += 1;
       G.hold = { kind: "win", t: 0, len: 1.7 };
       sound("goal");
     } else {
-      if (over) G.score = G.streak = 0;
       G.hold = who === "pet" ? { kind: "point", t: 0, len: 0.6 } : { kind: over ? "lose" : "miss", t: 0, len: over ? 1.4 : 0.7 };
       sound(who === "pet" ? "eat" : "bump");
     }
@@ -290,16 +296,13 @@
     wallTap: (t) => tone(260, t, 0.04, "triangle", 0.2),
   }));
 
-  const HOW = "First to 3 points wins. Each win in a row wakes the cat up a little.";
+  const HOW = "First to 3 points wins a match. Win matches in a row to build a streak. Each win wakes the cat up more, and one loss ends the streak.";
   HH.petGames.paddle_play = {
     icon: () => `<img src="${icon.toDataURL()}" alt="">`,
     label: "Paddle play court",
     how: { touch: `Hold left or right on the pad to slide your cushion. ${HOW}`, keys: `Hold A and D or the left and right arrow keys to slide your cushion. Space pauses. ${HOW}` },
-    words: { counting: "Saving the match...", none: "The cat purrs. Good match!" },
-    big: (G) => `${G.points.pet} to ${G.points.cat}`,
-    title: (G) => (G.score > 0 ? "You win!" : "Cat wins!"),
-    note: (G) => (G.score > 1 ? `That's ${G.score} in a row!` : ""),
-    setup: (G) => { G.streak = 0; },
+    words: { counting: "Counting your wins...", some: "The cat ended your streak.", rest: "Ready for a wider awake cat, or stop here? Your streak counts either way.", none: "The cat purrs. Good match!" },
+    title: (G) => (G.stopped ? "Well played!" : "Cat wins!"),
     goalNote: true,
     reset, layout, draw, tick, dir, hud,
   };
