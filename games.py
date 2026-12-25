@@ -11,10 +11,12 @@ Rules (see the handoff section "Next feature: pet mini games"):
 - No punishment: a bad score never takes anything away. No lives, no cost.
 - A recorded round counts as the pet's daily play (pets._care with PLAY_HAPPY / PLAY_BOND,
   the same once-a-day rule as the Pat / Play button).
-- Small gold reward: reaching a game's goal score earns +2 gold, at most once per game
-  per day (setting game_gold, default on).
-- Setting game_plays_per_day (default 5) caps rounds per player per day; 0 turns games
-  off (the pet page hides Play and the API refuses plays).
+- Small gold reward: reaching a game's goal score earns +2 gold, at most once a day across
+  all the games together (setting game_gold, default on).
+- Setting game_plays_per_day (default 5) caps rounds of each game per player per day. When
+  one game's rounds run out the pet is tired of that game, and the note points to another
+  game with rounds left. 0 turns games off (the pet page hides Play and the API refuses
+  plays).
 - Rounds do not need GM approval. Every round writes a ledger row of kind 'game' with a
   note like "Snack trail: 12 treats" (and the gold when it was paid) so it shows in the
   history and a GM can undo it.
@@ -79,11 +81,13 @@ def clean_score(game: dict, score) -> int:
     return score
 
 
-def _plays_on(conn, player_id: int, day: str) -> int:
-    return conn.execute(
-        "SELECT COUNT(*) AS c FROM game_plays WHERE player_id=? AND played_on=?",
+def _plays_on(conn, player_id: int, day: str) -> dict:
+    """Rounds played that day, counted per game."""
+    rows = conn.execute(
+        "SELECT game, COUNT(*) AS c FROM game_plays WHERE player_id=? AND played_on=? GROUP BY game",
         (player_id, day),
-    ).fetchone()["c"]
+    ).fetchall()
+    return {r["game"]: r["c"] for r in rows}
 
 
 def _best_scores(conn, player_id: int) -> dict:
@@ -94,12 +98,34 @@ def _best_scores(conn, player_id: int) -> dict:
     return {r["game"]: r["best"] or 0 for r in rows}
 
 
-def _rewarded_today(conn, player_id: int, day: str) -> dict:
-    rows = conn.execute(
-        "SELECT game FROM game_plays WHERE player_id=? AND played_on=? AND rewarded=1",
+def _rewarded_today(conn, player_id: int, day: str) -> bool:
+    """True once any game has paid its goal gold that day."""
+    return conn.execute(
+        "SELECT 1 FROM game_plays WHERE player_id=? AND played_on=? AND rewarded=1 LIMIT 1",
         (player_id, day),
-    ).fetchall()
-    return {r["game"]: 1 for r in rows}
+    ).fetchone() is not None
+
+
+def tired_note(game: dict, played: dict, limit: int, pet_name: str) -> str:
+    """What to say when a game's rounds are used up today, or "" while some are left."""
+    if limit <= 0 or played.get(game["id"], 0) < limit:
+        return ""
+    others = [g["name"] for g in GAMES if g["built"] and played.get(g["id"], 0) < limit]
+    if others:
+        return f"{pet_name} is tired of {game['name']} today. Try {others[0]}!"
+    if sum(g["built"] for g in GAMES) > 1:
+        return f"{pet_name} is tired of games today. Play again tomorrow."
+    return f"{pet_name} is tired of {game['name']} today. Play again tomorrow."
+
+
+def _active_pet(conn, player_id: int):
+    return conn.execute(
+        "SELECT * FROM pets WHERE player_id=? AND active=1 ORDER BY id LIMIT 1", (player_id,)
+    ).fetchone()
+
+
+def _pet_name(pet) -> str:
+    return (pet["name"] if pet else None) or "Your pet"
 
 
 def note_for(game: dict, score: int) -> str:
@@ -108,23 +134,31 @@ def note_for(game: dict, score: int) -> str:
 
 
 def player_games(conn, player, today: date | None = None) -> dict:
-    """The payload's `games` block for one player: today's plays left and their best scores."""
+    """The payload's `games` block for one player: plays left today per game and best scores.
+
+    The top-level plays_left and played_today add up all the built games.
+    """
     today = today or date.today()
     day = today.isoformat()
     limit = plays_per_day(conn)
     played = _plays_on(conn, player["id"], day)
     best = _best_scores(conn, player["id"])
     rewarded = _rewarded_today(conn, player["id"], day)
+    pet_name = _pet_name(_active_pet(conn, player["id"]))
+    left = {g["id"]: max(0, limit - played.get(g["id"], 0)) if g["built"] else 0 for g in GAMES}
     items = [{
         "id": g["id"], "name": g["name"], "blurb": g["blurb"], "goal": g["goal"],
         "goal_text": g["goal_text"], "unit": g["unit"], "max_score": g["max_score"],
-        "built": g["built"], "best": best.get(g["id"], 0), "gold_today": bool(rewarded.get(g["id"])),
+        "built": g["built"], "best": best.get(g["id"], 0), "gold_today": rewarded,
+        "plays_left": left[g["id"]],
+        "tired": tired_note(g, played, limit, pet_name) if g["built"] else "",
     } for g in GAMES]
     return {
         "enabled": limit > 0,
         "plays_per_day": limit,
-        "plays_left": max(0, limit - played),
-        "played_today": played,
+        "plays_left": sum(left.values()),
+        "played_today": sum(played.values()),
+        "gold_today": rewarded,
         "gold_on": gold_enabled(conn),
         "gold_reward": GOLD_REWARD,
         "list": items,
@@ -146,17 +180,16 @@ def record_play(conn, player, game, score, today: date | None = None) -> dict:
     today = today or date.today()
     day = today.isoformat()
     played = _plays_on(conn, player["id"], day)
-    if played >= limit:
-        raise ValueError("Your pet is tired, play again tomorrow.")
-    pet = conn.execute(
-        "SELECT * FROM pets WHERE player_id=? AND active=1 ORDER BY id LIMIT 1", (player["id"],)
-    ).fetchone()
+    pet = _active_pet(conn, player["id"])
+    tired = tired_note(meta, played, limit, _pet_name(pet))
+    if tired:
+        raise ValueError(tired)
     if pet is None:
         raise ValueError("No pet yet")
     if pet["stage"] == "egg":
         raise ValueError("Eggs can't play yet")
     goal_met = score >= meta["goal"]
-    already_rewarded = game in _rewarded_today(conn, player["id"], day)
+    already_rewarded = _rewarded_today(conn, player["id"], day)
     gold = GOLD_REWARD if (goal_met and gold_enabled(conn) and not already_rewarded) else 0
     lid = add_ledger(
         conn, "game", None, player["id"], player["party_id"], 0, gold, today, player["name"],
@@ -171,9 +204,10 @@ def record_play(conn, player, game, score, today: date | None = None) -> dict:
     if not petrules.played_today(pet["last_play"], today):
         _care(conn, pet, 0, petrules.PLAY_HAPPY, petrules.PLAY_BOND, played=True)
         played_daily = True
+    played[game] = played.get(game, 0) + 1
     best = max(_best_scores(conn, player["id"]).get(game, 0), score)
     return {
         "game": game, "name": meta["name"], "score": score, "goal": meta["goal"],
         "goal_met": goal_met, "gold": gold, "ledger_id": lid,
-        "plays_left": max(0, limit - (played + 1)), "best": best, "played_daily": played_daily,
+        "plays_left": max(0, limit - played[game]), "tired": tired_note(meta, played, limit, _pet_name(pet)), "best": best, "played_daily": played_daily,
     }

@@ -9,6 +9,7 @@ import time
 import unittest
 import urllib.request
 from datetime import date, timedelta
+from unittest import mock
 from urllib.error import HTTPError
 
 import games
@@ -91,7 +92,7 @@ class TestSnackTrailRules(GamesCase):
         self.assertEqual([r["gold"] for r in self.ledger_rows()], [0, 2])
         self.assertEqual([r["xp"] for r in self.ledger_rows()], [0, 0])
 
-    def test_gold_once_per_game_per_day(self):
+    def test_gold_once_per_day(self):
         day = date(2026, 12, 22)
         self.play(12, today=day)
         self.play(25, today=day)
@@ -115,13 +116,45 @@ class TestSnackTrailRules(GamesCase):
         self.assertEqual(games.player_games(self.conn, self.kid, day)["plays_left"], 0)
         with self.assertRaises(ValueError) as ctx:
             self.play(3, today=day)
-        self.assertIn("Your pet is tired, play again tomorrow.", str(ctx.exception))
+        self.assertIn("Sproutle is tired of Snack trail today. Play again tomorrow.", str(ctx.exception))
         # a rejected extra play writes nothing
         self.assertEqual(len(self.ledger_rows()), 5)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM game_plays").fetchone()["c"], 5)
         # next day resets
         self.assertEqual(games.player_games(self.conn, self.kid, day + timedelta(days=1))["plays_left"], 5)
         self.play(1, today=day + timedelta(days=1))
+
+    def test_two_games_share_gold_but_not_rounds(self):
+        day = date(2026, 12, 22)
+        with mock.patch.dict(games.GAME_BY_ID["road_crossing"], {"built": True}):
+            heroes.save_settings(self.conn, {"game_plays_per_day": 2}, self.gm)
+            # gold is paid once a day, whichever game reaches its goal first
+            self.assertEqual(self.play(12, today=day)["gold"], 2)
+            res = self.play(3, game="road_crossing", today=day)
+            self.assertTrue(res["goal_met"])
+            self.assertEqual(res["gold"], 0)
+            self.assertEqual(self.row(self.kid_id)["gold"], 2)
+            pg = games.player_games(self.conn, self.kid, day)
+            self.assertTrue(pg["gold_today"])
+            self.assertEqual([g["gold_today"] for g in pg["list"]], [True, True, True])
+            # rounds are counted per game, and a tired pet points to the other game
+            res = self.play(4, today=day)
+            self.assertEqual(res["plays_left"], 0)
+            self.assertEqual(res["tired"], "Sproutle is tired of Snack trail today. Try Road crossing!")
+            with self.assertRaises(ValueError) as ctx:
+                self.play(4, today=day)
+            self.assertEqual(str(ctx.exception), res["tired"])
+            pg = games.player_games(self.conn, self.kid, day)
+            self.assertEqual([g["plays_left"] for g in pg["list"]], [0, 1, 0])
+            self.assertEqual([bool(g["tired"]) for g in pg["list"]], [True, False, False])
+            self.assertEqual((pg["plays_left"], pg["played_today"]), (1, 3))
+            # both used up
+            res = self.play(1, game="road_crossing", today=day)
+            self.assertEqual(res["tired"], "Sproutle is tired of games today. Play again tomorrow.")
+            # a new day pays again, and the other game can be the one that earns it
+            res = self.play(3, game="road_crossing", today=day + timedelta(days=1))
+            self.assertEqual(res["gold"], 2)
+            self.assertEqual(res["tired"], "")
 
     def test_games_per_day_setting_and_off(self):
         heroes.save_settings(self.conn, {"game_plays_per_day": 2}, self.gm)
