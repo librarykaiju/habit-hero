@@ -903,26 +903,11 @@
       main = c.panel(pet.name, pet.color, `~/pets/${c.slug(pet.name)}.pet`, body);
     }
 
-    const about = c.panel("About pets", c.PILLS[5], "~/pets/readme.txt", `
-      <div class="pet-about">
-        <p><strong>Hatching.</strong> Every hero starts with an egg. A week of habit days hatches it into the pet that matches the habits you did most. Each time a pet grows up, a new egg arrives for a kind you don't have yet; once you have all six, it becomes a Shimmer treat. Rare pets come from loot.</p>
-        <p><strong>Care.</strong> Treats fill Full, play fills Happy, and care builds Bond, which only goes up. Each habit day earns a treat, and quests earn one (two if hard). Rub off the mud splats each day to brush your pet (+${bondReward} Bond). Pets never get sick or run away.</p>
-        <p><strong>Tricks.</strong> Spend a treat to practice a trick once a day: copy the 3 moves to earn a practice star, and 3 stars learns the trick. Tap Show to watch a learned trick anytime. Tricks are just for fun.</p>
-      </div>`);
-
-    // Field guide: every kind of pet, with the ones not found yet as silhouettes.
-    const owned = new Set(mine.map((p) => p.line).filter(Boolean));
-    const guideOrder = ["pebblepup", "sproutle", "dustbunny", "bookwyrm", "moonmoth", "emberkit", "slime", "kaiju"];
-    const guide = c.panel("Pet field guide", c.PILLS[7], "~/pets/field-guide.txt", `
-      <div class="pet-guide">${guideOrder.map((line) => {
-        const info = lines[line] || {};
-        const have = owned.has(line);
-        const sample = { line, stage: "grown", name: info.name || line, mood: "happy" };
-        const pic = have ? creatureSvg(sample) : creatureSvg({ ...sample, color: "#232136" }, { silhouette: true });
-        const how = info.stat ? `${info.stat} habits` : "rare loot";
-        return `<div class="guide-entry ${have ? "found" : "unfound"}">${pic}<strong>${have ? c.esc(info.name || line) : "???"}</strong><span class="muted">${how}</span></div>`;
-      }).join("")}</div>
-      <p class="muted small-text" style="margin-top:.6rem">${owned.size} of ${guideOrder.length} found.</p>`);
+    // The field guide is one book: page 1 is About pets, then a page per kind of pet (fieldguide.js).
+    const guide = HH.fieldGuideCard(c, mine, `
+      <p><strong>Hatching.</strong> Every hero starts with an egg. A week of habit days hatches it into the pet that matches the habits you did most. Each time a pet grows up, a new egg arrives for a kind you don't have yet; once you have all six, it becomes a Shimmer treat. Rare pets come from loot.</p>
+      <p><strong>Care.</strong> Treats fill Full, play fills Happy, and care builds Bond, which only goes up. Each habit day earns a treat, and quests earn one (two if hard). Rub off the mud splats each day to brush your pet (+${bondReward} Bond). Pets never get sick or run away.</p>
+      <p><strong>Tricks.</strong> Spend a treat to practice a trick once a day: copy the 3 moves to earn a practice star, and 3 stars learns the trick. Tap Show to watch a learned trick anytime. Tricks are just for fun.</p>`);
 
     // Tricks: only for the active, hatched pet. Desktop shows it under the field
     // guide in the right column; phones show it under the pet.
@@ -949,7 +934,7 @@
         <div class="form-row"><label>Drawing</label><input type="file" name="image" accept="image/png,image/jpeg,image/webp" required></div>
         <div class="actions"><button class="primary" type="submit">Bring it to life</button></div>
       </form>`) : "";
-    return `<div class="stack">${about}
+    return `<div class="stack">
       <div class="pet-layout">
         <div class="pet-main">${main}</div>
         <div class="pet-side"><div class="pet-guide-wrap">${guide}</div>${tricks ? `<div class="pet-tricks-wrap">${tricks}</div>` : ""}</div>
