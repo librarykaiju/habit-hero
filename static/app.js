@@ -1082,16 +1082,18 @@
     const f = state.forge;
     if (!f || (editing && f.id !== editing.id) || (!editing && f.id)) {
       flushDrafts();
-      state.forge = {
-        id: editing ? editing.id : null,
-        name: editing ? editing.name : "", slot: editing ? editing.slot : "head", rarity: editing ? editing.rarity : "common",
-        color: editing ? editing.color : "#a7b1bb", accent: editing ? editing.accent : "#f9c076",
-        px: new Map(((editing && editing.pixels) || []).map(([x, y, p]) => [`${x},${y}`, p])),
-        paint: "m", mirror: true,
-      };
-      withDraft("forge", state.forge);
+      state.forge = withDraft("forge", newForge(editing));
     }
     return state.forge;
+  }
+  function newForge(editing) {
+    return {
+      id: editing ? editing.id : null,
+      name: editing ? editing.name : "", slot: editing ? editing.slot : "head", rarity: editing ? editing.rarity : "common",
+      color: editing ? editing.color : "#a7b1bb", accent: editing ? editing.accent : "#f9c076",
+      px: new Map(((editing && editing.pixels) || []).map(([x, y, p]) => [`${x},${y}`, p])),
+      paint: "m", mirror: true,
+    };
   }
   function forgePixels(f) { return [...f.px].map(([k, p]) => { const [x, y] = k.split(",").map(Number); return [x, y, p]; }); }
   function forgeItem(f) { return { slot: f.slot, pixels: forgePixels(f), color: f.color, accent: f.accent, shape: "custom", equipped: 1 }; }
@@ -1147,6 +1149,7 @@
     remember("forge");
     f.px = new Map(t.pixels.map(([x, y, p]) => [`${x},${y}`, p]));
     f.slot = t.slot;
+    f.remix = null;
     f.mirror = false; // weapons sit in one hand, so mirroring would draw a second one
     markDraft("forge");
     openStudio();
@@ -1182,18 +1185,20 @@
     const f = state.furn;
     if (!f || (editing && f.id !== editing.id) || (!editing && f.id)) {
       flushDrafts();
-      const slot = editing && FURN_TYPES[editing.slot] ? editing.slot : (editing ? "bed" : "bed");
-      state.furn = {
-        id: editing ? editing.id : null,
-        name: editing ? editing.name : "", slot,
-        rarity: editing ? editing.rarity : "common", price: editing ? String(editing.price) : "",
-        color: editing ? editing.color : "#8f5a2f", accent: editing ? editing.accent : "#f9c076",
-        px: new Map(((editing && editing.pixels) || []).map(([x, y, p]) => [`${x},${y}`, p])),
-        paint: "m", mirror: true,
-      };
-      withDraft("furn", state.furn);
+      state.furn = withDraft("furn", newFurn(editing));
     }
     return state.furn;
+  }
+  function newFurn(editing) {
+    const slot = editing && FURN_TYPES[editing.slot] ? editing.slot : "bed";
+    return {
+      id: editing ? editing.id : null,
+      name: editing ? editing.name : "", slot,
+      rarity: editing ? editing.rarity : "common", price: editing ? String(editing.price) : "",
+      color: editing ? editing.color : "#8f5a2f", accent: editing ? editing.accent : "#f9c076",
+      px: new Map(((editing && editing.pixels) || []).map(([x, y, p]) => [`${x},${y}`, p])),
+      paint: "m", mirror: true,
+    };
   }
   function furnLayer(f) {
     const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
@@ -1233,8 +1238,8 @@
         <div class="nm">${esc(i.name)}</div>
         <div class="rar">${esc((FURN_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1])} · ${esc(i.rarity)} · ${i.price} g${isOfficial ? ` · by ${esc(i.artist || "Unknown artist")}` : ""}</div>
         ${isOfficial
-          ? `<div class="actions"><span class="pill tag">official</span></div>`
-          : designActions(i, "furniture")}
+          ? `${remixCredit(i)}<div class="actions">${remixButton(i, "furniture")}</div>`
+          : remixCredit(i) + designActions(i, "furniture")}
       </div>`;
     const official = items.filter((i) => i.official);
     const mine = items.filter((i) => !i.official);
@@ -1283,8 +1288,8 @@
         <div class="nm">${esc(i.name)}</div>
         <div class="rar">${esc(i.rarity)} · ${esc((ITEM_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1].split(" (")[0])}${isOfficial ? ` · by ${esc(i.artist || "Unknown artist")}` : ""}</div>
         ${isOfficial
-          ? `<div class="actions"><span class="pill tag">official</span></div>`
-          : designActions(i, "item")}
+          ? `${remixCredit(i)}<div class="actions">${remixButton(i, "item")}</div>`
+          : remixCredit(i) + designActions(i, "item")}
       </div>`;
     const list = mine.length ? `<div class="item-grid">${mine.map((i) => tile(i, false)).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
     const officialList = official.length ? `<div class="item-grid">${official.map((i) => tile(i, true)).join("")}</div>` : `<p class="empty">No official designs loaded yet.</p>`;
@@ -1559,9 +1564,31 @@
     const me = state.me;
     if (!me.is_gm && i.created_by !== me.id) {
       const by = (state.payload.players || []).find((p) => p.id === i.created_by);
-      return by ? `<div class="actions"><span class="pill tag">by ${esc(by.name)}</span></div>` : "";
+      return `<div class="actions">${by ? `<span class="pill tag">by ${esc(by.name)}</span>` : ""}${remixButton(i, kind)}</div>`;
     }
-    return `<div class="actions"><button class="small" data-act="edit" data-kind="${kind}" data-id="${i.id}">${hasDraft(edOf(kind), i.id) ? "Keep drawing" : "Edit"}</button>${me.is_gm ? `<button class="small" data-act="submit-${kind}" data-id="${i.id}">Submit as official</button>` : ""}<button class="small danger" data-act="${kind}-delete" data-id="${i.id}">Delete</button></div>`;
+    return `<div class="actions"><button class="small" data-act="edit" data-kind="${kind}" data-id="${i.id}">${hasDraft(edOf(kind), i.id) ? "Keep drawing" : "Edit"}</button>${remixButton(i, kind)}${me.is_gm ? `<button class="small" data-act="submit-${kind}" data-id="${i.id}">Submit as official</button>` : ""}<button class="small danger" data-act="${kind}-delete" data-id="${i.id}">Delete</button></div>`;
+  }
+
+  const remixButton = (i, kind) => `<button class="small" data-act="remix" data-kind="${kind}" data-id="${i.id}" title="Open a copy to change. The original stays as it is.">Remix</button>`;
+  const remixCredit = (i) => (i.remix_of ? `<div class="rar">Remix of ${esc(i.remix_of)}</div>` : "");
+  // Remix: a copy of any design opens in the studio as a new drawing.
+  function remixDesign(kind, id) {
+    const ed = edOf(kind), E = EDITORS[ed], src = E.items().find((i) => i.id === id), cur = state[ed];
+    if (!src) return;
+    flushDrafts();
+    const busy = hasDraft(ed, null) || (cur && !cur.id && E.layers.some((k) => cur[k].size));
+    if (busy && !confirm(`You have an unfinished new drawing here. Replace it with a remix of ${src.name}?`)) return;
+    // "Cape" becomes "Cape remix", then "Cape remix 2".
+    const [, base, again, n] = /^(.*?)( remix(?: (\d+))?)?$/.exec(src.name), end = again ? ` remix ${(+n || 1) + 1}` : " remix";
+    const s = Object.assign(E.make(src), { id: null, remix: src.id, name: base.slice(0, (kind === "look" ? 30 : 40) - end.length).trim() + end });
+    state.edit[E.form] = null;
+    state[ed] = s;
+    // Mirror starts on only if the design is the same on both sides.
+    const [w] = edSize(ed);
+    s.mirror = E.layers.every((k) => [...s[k]].every(([c, p]) => { const [x, y] = c.split(",").map(Number); return s[k].get(`${w - 1 - x},${y}`) === p; }));
+    markDraft(ed);
+    flushDrafts();
+    openStudio();
   }
 
   function workshopTabs() {
@@ -1657,17 +1684,17 @@
 
   const EDITORS = {
     forge: {
-      form: "item", items: () => state.payload.custom_items || [], keep: ["name", "slot", "rarity", "color", "accent"],
+      form: "item", items: () => state.payload.custom_items || [], keep: ["name", "slot", "rarity", "color", "accent", "remix"], make: (d) => newForge(d),
       st: () => state.forge, layers: ["px"], cells: (f) => f.px, mid: () => "m", refresh: () => refreshForge(), w: 34, h: 42,
       preview: (f) => { fillMini(forgeMini(f)); fillPreviews(forgePreviews(f)); },
     },
     model: {
-      form: "look", items: () => state.payload.custom_looks || [], keep: ["kind", "name", "skins", "accent", "short", "noEars"],
+      form: "look", items: () => state.payload.custom_looks || [], keep: ["kind", "name", "skins", "accent", "short", "noEars", "remix"], make: (d) => newModel(d),
       st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], mid: (m) => (m.kind === "race" ? "s" : "h"), refresh: () => refreshModel(), w: 34, h: 42,
       preview: (m) => { fillMini(modelMini(m)); fillPreviews(modelPreviews(m)); },
     },
     furn: {
-      form: "furniture", items: () => state.payload.furniture || [], keep: ["name", "slot", "rarity", "price", "color", "accent"],
+      form: "furniture", items: () => state.payload.furniture || [], keep: ["name", "slot", "rarity", "price", "color", "accent", "remix"], make: (d) => newFurn(d),
       st: () => state.furn, layers: ["px"], cells: (f) => f.px, mid: () => "m", refresh: () => refreshFurn(), w: () => furnDims(state.furn).cw, h: () => furnDims(state.furn).ch,
       preview: (f) => { fillMini(furnMini(f)); fillPreviews(furnMini(f)); },
     },
@@ -2245,19 +2272,20 @@
     const m = state.model;
     if (!m || (editing && m.id !== editing.id) || (!editing && m.id)) {
       flushDrafts();
-      const d = (editing && editing.data) || {};
-      const kind = editing ? editing.kind : (m && !m.id ? m.kind : "hair");
-      state.model = {
-        id: editing ? editing.id : null, kind, name: editing ? editing.name : "",
-        front: new Map((d.front || []).map(([x, y, p]) => [`${x},${y}`, p])),
-        back: new Map((d.back || []).map(([x, y, p]) => [`${x},${y}`, p])),
-        skins: d.skins || ["#b8e0c8", "#8fc9a4", "#6aa882", "#4f8a66", "#356b4c"], accent: d.accent || "#f9a9c0",
-        short: !!d.short, noEars: !!d.noEars, layer: "front", paint: kind === "race" ? "s" : "h", mirror: true,
-      };
-      withDraft("model", state.model);
+      state.model = withDraft("model", newModel(editing, m && !m.id ? m.kind : "hair"));
       state.model.paint = state.model.kind === "race" ? "s" : "h";
     }
     return state.model;
+  }
+  function newModel(editing, newKind) {
+    const d = (editing && editing.data) || {}, kind = editing ? editing.kind : newKind;
+    return {
+      id: editing ? editing.id : null, kind, name: editing ? editing.name : "",
+      front: new Map((d.front || []).map(([x, y, p]) => [`${x},${y}`, p])),
+      back: new Map((d.back || []).map(([x, y, p]) => [`${x},${y}`, p])),
+      skins: d.skins ? [...d.skins] : ["#b8e0c8", "#8fc9a4", "#6aa882", "#4f8a66", "#356b4c"], accent: d.accent || "#f9a9c0",
+      short: !!d.short, noEars: !!d.noEars, layer: "front", paint: kind === "race" ? "s" : "h", mirror: true,
+    };
   }
   function modelDef(m) {
     const d = { front: cellsOf(m.front), back: m.kind === "beard" ? [] : cellsOf(m.back), label: m.name || "Preview" };
@@ -2322,8 +2350,8 @@
       return `<div class="item-tile"><div class="icon">${HH.avatarSvg(look, { color: heroColor(state.me), label: c.name })}</div>
         <div class="nm">${esc(c.name)}</div><div class="rar">${esc(kindName(c.kind))}${isOfficial ? ` · by ${esc(c.artist || "Unknown artist")}` : ""}</div>
         ${isOfficial
-          ? `<div class="actions"><span class="pill tag">official</span></div>`
-          : designActions(c, "look")}</div>`;
+          ? `${remixCredit(c)}<div class="actions">${remixButton(c, "look")}</div>`
+          : remixCredit(c) + designActions(c, "look")}</div>`;
     };
     const officialLooks = list.filter((c) => c.official);
     const myLooks = list.filter((c) => !c.official);
@@ -2493,7 +2521,7 @@
     if (!artist) return flash("Add a credit name to submit a design.", true);
     const creditUrl = (window.prompt("Artist link (optional):", saved.url || "") || "").trim();
     localStorage.setItem("habit_hero_credit", JSON.stringify({ artist, url: creditUrl }));
-    if (!window.confirm("License this design under CC-BY 4.0 and confirm it is your own work or that you have permission to share it?")) return;
+    if (!window.confirm(`License this design under CC-BY 4.0 and confirm it is your own work or that you have permission to share it?${design.remix_of ? ` It will be credited as a remix of ${design.remix_of}.` : ""}`)) return;
     const payload = {
       type: "habit-hero-design",
       version: 1,
@@ -2517,6 +2545,7 @@
               license: "CC-BY-4.0", data: design.data,
             },
     };
+    if (design.remix_of) payload.design.remix_of = design.remix_of;
     // Open the GitHub submission form with everything filled in (GitHub issue
     // forms read field values from the URL), so nothing is downloaded. Very
     // big designs don't fit in a URL: then copy the design and say to paste it.
@@ -2629,6 +2658,7 @@
       state.edit[EDITORS[ed].form] = null;
       render();
     },
+    remix: (el) => remixDesign(el.dataset.kind, +el.dataset.id),
     edit: (el) => {
       state.edit[el.dataset.kind] = el.dataset.id ? parseInt(el.dataset.id, 10) : null;
       render();
@@ -2753,15 +2783,15 @@
       return act(async () => results, `Logged ${plural(ok, "entry", "entries")}${skipped ? `, skipped ${skipped} already done` : ""}.`);
     },
     item: (f, d) => act(() => api("POST", "/items", {
-      id: state.forge.id, name: d.name, slot: d.slot, rarity: d.rarity, color: d.color, accent: d.accent, pixels: forgePixels(state.forge),
+      id: state.forge.id, remix_id: state.forge.remix, name: d.name, slot: d.slot, rarity: d.rarity, color: d.color, accent: d.accent, pixels: forgePixels(state.forge),
     }).then((r) => finishDesign("forge", r)), (r) => `${r ? r.name : "Gear"} forged. Pick it as a trophy, stock it in the armory or give it away.`),
     look: (f, d) => act(() => {
       const m = state.model;
-      return api("POST", "/looks", { id: m.id, kind: m.kind, name: d.name, data: modelDef(m) })
+      return api("POST", "/looks", { id: m.id, remix_id: m.remix, kind: m.kind, name: d.name, data: modelDef(m) })
         .then((r) => finishDesign("model", r));
     }, (r) => `${r ? r.name : "Look"} added. Heroes can pick it in Settings.`),
     furniture: (f, d) => act(() => api("POST", "/furniture", {
-      id: state.furn.id, name: d.name, slot: state.furn.slot, rarity: d.rarity,
+      id: state.furn.id, remix_id: state.furn.remix, name: d.name, slot: state.furn.slot, rarity: d.rarity,
       price: d.price === "" || d.price == null ? null : parseInt(d.price, 10),
       color: d.color, accent: d.accent, pixels: forgePixels(state.furn),
     }).then((r) => finishDesign("furn", r)), (r) => `${r ? r.name : "Furniture"} added to the Furniture shop.`),

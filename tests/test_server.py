@@ -468,6 +468,28 @@ class TestServer(unittest.TestCase):
     def test_party_and_player_crud(self):
         self.make_family()
 
+    def test_remix_credits_the_official_design(self):
+        self.make_family()
+        status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
+        kid_token = login["token"]
+        self.request("POST", "/api/starter-pack", {}, token=self.gm_token)
+        status, payload = self.request("GET", "/api/payload", token=kid_token)
+        for path, key in (("/api/items", "custom_items"), ("/api/looks", "custom_looks"), ("/api/furniture", "furniture")):
+            src = next(d for d in payload[key] if d["official"])
+            data = {k: src.get(k) for k in ("slot", "rarity", "color", "accent", "pixels", "kind", "data")}
+            credit = f"{src['name']} by {src['artist']}"
+            status, one = self.request("POST", path, {**data, "name": "Remix one", "remix_id": src["id"]}, token=kid_token)
+            self.assertEqual((status, one.get("remix_of"), one["official"]), (200, credit, 0), one)
+            # A remix of a remix still credits the original; editing keeps the credit.
+            status, two = self.request("POST", path, {**data, "name": "Remix two", "remix_id": one["id"]}, token=kid_token)
+            self.assertEqual((status, two["remix_of"]), (200, credit), two)
+            status, two = self.request("POST", path, {**data, "id": two["id"], "name": "Remix 2"}, token=kid_token)
+            self.assertEqual((status, two["name"], two["remix_of"]), (200, "Remix 2", credit), two)
+            # New drawings have no credit, and a made-up credit or source is ignored.
+            for extra in ({}, {"remix_of": "Someone"}, {"remix_id": 99999}, {"remix_id": "abc"}):
+                status, own = self.request("POST", path, {**data, "name": "My own", **extra}, token=kid_token)
+                self.assertEqual((status, own["remix_of"]), (200, None), own)
+
     def test_character_modeler_hair_beard_and_race(self):
         self.make_family()
         status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})

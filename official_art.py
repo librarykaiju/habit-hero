@@ -83,7 +83,8 @@ def sync_official_packs(conn, by_player, folder: str | None = None) -> dict:
             heroes.save_custom_item(
                 conn,
                 {"name": name, "slot": entry.get("slot"), "rarity": entry.get("rarity") or "common",
-                 "color": entry.get("color"), "accent": entry.get("accent"), "pixels": entry.get("pixels")},
+                 "color": entry.get("color"), "accent": entry.get("accent"), "pixels": entry.get("pixels"),
+                 "remix_of": entry.get("remix_of")},
                 by_player, official=True, artist=entry.get("artist"), license=entry.get("license"),
                 credit_url=entry.get("credit_url"),
             )
@@ -102,7 +103,7 @@ def sync_official_packs(conn, by_player, folder: str | None = None) -> dict:
                 skipped[bucket] += 1
                 continue
             heroes.save_custom_look(
-                conn, {"kind": look_kind, "name": name, "data": entry.get("data") or {}},
+                conn, {"kind": look_kind, "name": name, "data": entry.get("data") or {}, "remix_of": entry.get("remix_of")},
                 by_player, official=True, artist=entry.get("artist"), license=entry.get("license"),
                 credit_url=entry.get("credit_url"),
             )
@@ -120,7 +121,7 @@ def sync_official_packs(conn, by_player, folder: str | None = None) -> dict:
             rooms.save_custom_furniture(
                 conn, {"name": name, "slot": entry.get("slot"), "rarity": entry.get("rarity") or "common",
                        "price": entry.get("price"), "color": entry.get("color"), "accent": entry.get("accent"),
-                       "pixels": entry.get("pixels")},
+                       "pixels": entry.get("pixels"), "remix_of": entry.get("remix_of")},
                 by_player, official=True, artist=entry.get("artist"), license=entry.get("license"),
                 credit_url=entry.get("credit_url"),
             )
