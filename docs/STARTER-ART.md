@@ -60,3 +60,6 @@ Downloaded on 2026-12-21 and used only as shape reference; no source tiles are
 shipped. Furniture is redrawn on the canvas sizes in `docs/ROOM-ART-RULES.md`
 (1 tile = 16x16 art pixels, canvas = footprint plus overhang) with six paints
 (`m`, `l`, `d`, `a`, `w`, `k`; furniture outlines use the dark shade, not ink).
+
+The second set of starter pieces (Stone Fireplace to Fairy Lights, 24 pieces, 2026-12-25) was drawn from
+scratch for Habit Hero, with no reference pack.

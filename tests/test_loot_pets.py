@@ -375,7 +375,7 @@ class TestRooms(EngineCase):
     def test_starter_furniture_and_shop_and_placement(self):
         import rooms
         furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
-        self.assertEqual(len(furn), 17)
+        self.assertEqual(len(furn), 41)
         self.assertTrue(all(f["official"] == 1 and f["artist"] == "Habit Hero" for f in furn))
         for f in furn:
             t = rooms.FURNITURE_TYPES[f["slot"]]
@@ -383,8 +383,14 @@ class TestRooms(EngineCase):
             cw, ch = rooms.canvas_size(f["slot"])
             pixels = json.loads(f["pixels"])
             self.assertTrue(all(0 <= p[0] < cw and 0 <= p[1] < ch for p in pixels), f["name"])
-            # No ink outlines on furniture: starter art uses main/light/dark/accent/white only.
-            self.assertTrue(all(p[2] in "mldaw" for p in pixels), f["name"])
+            self.assertTrue(all(p[2] in "mldabekw" for p in pixels), f["name"])
+            # No ink outlines on furniture: ink is for inside details (piano keys, a dark
+            # fireplace), so an ink pixel never touches the empty space around the piece.
+            drawn = {(p[0], p[1]) for p in pixels}
+            for x, y, paint in pixels:
+                if paint == "k":
+                    around = {(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)}
+                    self.assertTrue(around <= drawn, f"{f['name']} has an ink edge at {x},{y}")
         self.assertEqual(rooms.FOOTPRINTS, {
             "bed": (3, 3), "desk": (3, 1), "bookshelf": (2, 1), "plant": (1, 1), "tree": (1, 1),
             "rug": (4, 2), "rug_small": (2, 1), "window": (2, 2), "picture": (1, 1), "banner": (2, 1),

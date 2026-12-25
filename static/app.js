@@ -1159,15 +1159,15 @@
   // Canvas sizes follow docs/ROOM-ART-RULES.md: 1 tile = 16 px, canvas = footprint + overhang.
   const FURN_TYPES = {
     bed: { label: "Bed", fw: 3, fh: 3, overhang: 16 },
-    desk: { label: "Desk", fw: 3, fh: 1, overhang: 24 },
-    bookshelf: { label: "Bookshelf or wardrobe", fw: 2, fh: 1, overhang: 32 },
-    plant: { label: "Plant or lamp", fw: 1, fh: 1, overhang: 16 },
-    tree: { label: "Small tree", fw: 1, fh: 1, overhang: 32 },
+    desk: { label: "Desk or other wide piece", fw: 3, fh: 1, overhang: 24 },
+    bookshelf: { label: "Bookshelf, chair or chest", fw: 2, fh: 1, overhang: 32 },
+    plant: { label: "Plant, lamp or small table", fw: 1, fh: 1, overhang: 16 },
+    tree: { label: "Small tree or tall clock", fw: 1, fh: 1, overhang: 32 },
     rug: { label: "Big rug", fw: 4, fh: 2, overhang: 0 },
     rug_small: { label: "Small rug", fw: 2, fh: 1, overhang: 0 },
     window: { label: "Window", fw: 2, fh: 2, overhang: 0 },
     picture: { label: "Picture, clock or poster", fw: 1, fh: 1, overhang: 0 },
-    banner: { label: "Banner or shelf", fw: 2, fh: 1, overhang: 0 },
+    banner: { label: "Banner, map or shelf", fw: 2, fh: 1, overhang: 0 },
   };
   const FURN_SLOTS = Object.keys(FURN_TYPES).map((k) => [k, FURN_TYPES[k].label]);
   const FURN_PRICES = { common: 20, uncommon: 40, rare: 80, epic: 150, legendary: 300 };
