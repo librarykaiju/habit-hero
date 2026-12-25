@@ -42,10 +42,12 @@
   };
   HH.customLooks = CUSTOM;
   HH.lookPalette = (kind, look, def) => lookPalette(kind, normalizeLook(look), def || {});
+  // The accent and its light (b) and dark (e) shades.
+  const accents = (a) => ({ a, b: mix(a, "#ffffff", 0.4), e: mix(a, INK, 0.35) });
   function lookPalette(kind, look, def) {
     if (kind === "race") {
       const s = look.skin;
-      return { s, l: mix(s, "#ffffff", 0.3), d: mix(s, INK, 0.3), a: def.accent || "#f9a9c0", k: INK, w: PAPER };
+      return { s, l: mix(s, "#ffffff", 0.3), d: mix(s, INK, 0.3), ...accents(def.accent || "#f9a9c0"), k: INK, w: PAPER };
     }
     const h = kind === "beard" ? (look.beard || look.hair) : look.hair;
     return { h, l: mix(h, "#ffffff", 0.3), d: mix(h, INK, 0.3), k: INK, w: PAPER };
@@ -58,7 +60,7 @@
   // Paint letters map to colors; trophies pass their material as the main color.
   function forgePalette(color, accent) {
     const m = color || "#a7b1bb";
-    return { m, l: mix(m, "#ffffff", 0.4), d: mix(m, INK, 0.35), a: accent || "#f9c076", k: INK, w: PAPER };
+    return { m, l: mix(m, "#ffffff", 0.4), d: mix(m, INK, 0.35), ...accents(accent || "#f9c076"), k: INK, w: PAPER };
   }
   HH.forgePalette = forgePalette;
   // Rows to shift a forged item so it sits right on other races (halflings are shorter).

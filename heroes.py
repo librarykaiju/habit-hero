@@ -1941,12 +1941,13 @@ def equip_item(conn, data: dict, by_player) -> dict:
 # ---------------------------------------------------------------------------
 # A forged item is a list of [x, y, paint] cells on the 34x42 avatar grid,
 # drawn on a human hero. sprite.js shifts it to fit other races. Paint letters:
-# m main color, l light, d dark, a accent, k ink, w white. Trophies swap the
+# m main color, l light, d dark, a accent, b light accent, e dark accent,
+# k ink, w white. Trophies swap the
 # main color for their material, so one drawing upgrades from leather to flame.
 
 FORGE_SLOTS = ("head", "body", "weapon", "offhand", "back", "feet", "gloves")
 FORGE_W, FORGE_H = 34, 42
-FORGE_PAINTS = set("mldakw")
+FORGE_PAINTS = set("mldabekw")
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -2068,11 +2069,12 @@ def delete_custom_item(conn, data: dict, by_player) -> dict:
 # Drawn on a bald human (head top at row 7). "front" cells go over the head,
 # "back" cells (long hair, tails, wings) go behind the body.
 # Hair and beards paint with h (their color), l light, d dark, k ink, w white.
-# Races paint with s (skin), l light, d dark, a (the race's accent), k, w, and
+# Races paint with s (skin), l light, d dark, a (the race's accent), b and e (its
+# light and dark accent), k, w, and
 # carry their own skin swatches, whether they are short, and whether to hide
 # the usual human ears.
 
-LOOK_KINDS = {"hair": set("hldkw"), "beard": set("hldkw"), "race": set("sldakw")}
+LOOK_KINDS = {"hair": set("hldkw"), "beard": set("hldkw"), "race": set("sldabekw")}
 
 
 def custom_look_dict(row) -> dict:

@@ -1074,7 +1074,7 @@
 
   // ------------------------------------------------------------------ gear forge
 
-  const FORGE_PAINTS = [["m", "Main"], ["l", "Light"], ["d", "Dark"], ["a", "Accent"], ["k", "Ink"], ["w", "White"]];
+  const FORGE_PAINTS = [["m", "Main"], ["l", "Light"], ["d", "Dark"], ["a", "Accent"], ["b", "Light accent"], ["e", "Dark accent"], ["k", "Ink"], ["w", "White"]];
 
   function forgeState() {
     const items = state.payload.custom_items || [];
@@ -1336,6 +1336,7 @@
     pick: `<path d="M11 8l5 5"/><path d="M13.8 7.2l2.7-2.7a2.1 2.1 0 0 1 3 3l-2.7 2.7"/><path d="M12.5 9.5L6 16l-1 3 3-1 6.5-6.5"/>`,
     shapes: `<path d="M4 14L14 4"/><rect x="10" y="11" width="10" height="9"/>`,
     move: `<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>`,
+    shade: `<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>`,
     more: `<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>`,
     mirror: `<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9.5 6 3.5 18h6z"/><path d="M14.5 6l6 12h-6z"/>`,
     filled: `<rect x="4" y="5" width="16" height="14" rx="1" fill="currentColor" fill-opacity=".45"/>`,
@@ -1366,7 +1367,7 @@
           ${tool1("pen", "Pencil", "Pencil (B)")}${tool1("erase", "Eraser", "Eraser (E)")}${tool1("fill", "Fill", "Fill (F)")}
           ${tbtn("studio-pop", shape ? tool : "shapes", "Shapes", "Lines, boxes and ovals", shape, 'data-pop="shapes"')}
           ${tool1("move", "Move", "Move part of the drawing (V)")}
-          <div class="wide-only">${tool1("pick", "Dropper", "Dropper (I)")}${mirror()}${grid()}</div>
+          <div class="wide-only">${tool1("shade", "Shade", "Shade: darker or lighter (S)")}${tool1("pick", "Dropper", "Dropper (I)")}${mirror()}${grid()}</div>
           ${tbtn("studio-pop", "more", "More", "More tools and settings", null, 'data-pop="more"')}
         </div>
       </aside>
@@ -1385,10 +1386,11 @@
         <div class="studio-zoom" role="group" aria-label="Zoom">
           <button type="button" data-act="studio-zoom" data-dir="out" aria-label="Zoom out">−</button><button type="button" data-act="studio-zoom" data-dir="fit" id="studio-zoom-label" title="Fit the whole drawing">Fit</button><button type="button" data-act="studio-zoom" data-dir="in" aria-label="Zoom in">+</button>
         </div>
-        <div class="sel-bar" role="group" aria-label="Move a piece">
+        <div class="sel-bar move-bar" role="group" aria-label="Move a piece">
           <span class="sel-hint">Drag a box around a part, or tap it.</span><button type="button" class="sel-hint" data-act="sel-all">Select all</button>
           <button type="button" class="sel-act" data-act="sel-flip">Flip</button><button type="button" class="sel-act" data-act="sel-copy">Copy</button><button type="button" class="sel-act" data-act="sel-delete">Delete</button><button type="button" class="sel-act primary" data-act="sel-place">Place</button>
         </div>
+        <div class="sel-bar shade-bar" role="group" aria-label="Shade">${[["dark", "Darker"], ["light", "Lighter"]].map(([w, l]) => `<button type="button" class="${(st.shadeWay || "dark") === w ? "primary" : ""}" data-act="shade-way" data-way="${w}" aria-pressed="${(st.shadeWay || "dark") === w}">${l}</button>`).join("")}</div>
         <button type="button" class="fine-draw ${o.corner ? "raised" : ""}" id="fine-draw">${fineLabel(tool)}</button>
         ${o.corner ? `<div class="studio-corner">${o.corner}</div>` : ""}
         <div class="studio-popup" data-popup="shapes" hidden>
@@ -1405,8 +1407,9 @@
         ${o.colorFields ? `<div class="studio-popup right" data-popup="colors" hidden>${o.colorFields}</div>` : ""}
       </div>
       <aside class="studio-side" aria-label="Colors">
-        <div class="palette">${o.paints.map(([p, label, color]) => `<button type="button" class="pal ${st.paint === p && tool !== "erase" ? "on" : ""}" data-act="${ed}-paint" data-paint="${p}" title="${esc(label)}"><span class="chip" style="background:${color}"></span><span>${esc(label)}</span></button>`).join("")}
-          ${o.colorFields ? `<button type="button" class="pal pal-edit" data-act="studio-pop" data-pop="colors" title="Change the colors"><span class="chip"></span><span>Change</span></button>` : ""}</div>
+        <div class="palette ${o.paints.length > 6 ? "many" : ""}">${o.paints.map(([p, label, color]) => `<button type="button" class="pal ${st.paint === p && !["erase", "shade"].includes(tool) ? "on" : ""}" data-act="${ed}-paint" data-paint="${p}" title="${esc(label)}"><span class="chip" style="background:${color}"></span><span>${esc(label)}</span></button>`).join("")}
+          ${o.colorFields ? `<button type="button" class="pal pal-edit" data-act="studio-pop" data-pop="colors" title="Change the colors"><span class="chip"></span><span>Change</span></button>` : ""}
+          <button type="button" class="pal pal-shade ${tool === "shade" ? "on" : ""}" data-act="draw-tool" data-ed="${ed}" data-tool="shade" aria-pressed="${tool === "shade"}" title="Shade: darker or lighter">${icon("shade")}<span>Shade</span></button></div>
         <div class="studio-looks">${o.previews}</div>
       </aside>
       <section class="studio-finish" aria-label="Finish">
@@ -1440,7 +1443,7 @@
   // button or edge swipe closes it instead of leaving the app.
   const STUDIO_KEY = "habit_hero_studio", FINGER_KEY = "habit_hero_finger_draw", LEFTY_KEY = "habit_hero_lefty", PEN_KEY = "habit_hero_pen_seen", FINE_KEY = "habit_hero_fine_point";
   // The round button does whatever the current tool does, so it says so.
-  const fineLabel = (tool) => { const l = { erase: "Erase", fill: "Fill", pick: "Pick", move: "Grab" }[tool]; return `${icon(l ? tool : "pen")}<span>${l || "Draw"}</span>`; };
+  const fineLabel = (tool) => { const l = { erase: "Erase", fill: "Fill", pick: "Pick", move: "Grab", shade: "Shade" }[tool]; return `${icon(l ? tool : "pen")}<span>${l || "Draw"}</span>`; };
   const finePoint = () => !!localStorage.getItem(FINE_KEY);
   const SHAPE_TOOLS = ["line", "box", "oval"];
   const edNow = () => (state.workshop === "look" ? "model" : state.workshop === "furniture" ? "furn" : "forge");
@@ -1575,9 +1578,19 @@
     const form = document.querySelector(".studio");
     if (form) { form.dataset.using = tool; document.getElementById("fine-draw").innerHTML = fineLabel(tool); }
     document.querySelectorAll(`[data-act=draw-tool][data-ed=${ed}]`).forEach((b) => { b.classList.toggle("on", b.dataset.tool === tool); b.setAttribute("aria-pressed", b.dataset.tool === tool); });
-    document.querySelectorAll(`[data-act=${ed}-paint]`).forEach((b) => b.classList.toggle("on", tool !== "erase" && b.dataset.paint === s.paint));
+    document.querySelectorAll(`[data-act=${ed}-paint]`).forEach((b) => b.classList.toggle("on", !["erase", "shade"].includes(tool) && b.dataset.paint === s.paint));
     const sb = document.querySelector('[data-act=studio-pop][data-pop=shapes]'), shape = SHAPE_TOOLS.includes(tool);
     if (sb) { sb.classList.toggle("on", shape); sb.setAttribute("aria-pressed", shape); sb.querySelector("svg").outerHTML = icon(shape ? tool : "shapes"); }
+  }
+  // The shading brush steps a square along its own color: dark, plain, light.
+  // Ink and white have no shades, so they stay as they are.
+  function shaded(p, way, mid) {
+    const run = [`d${mid}l`, "eab"].find((r) => r.includes(p));
+    return run ? run[Math.max(0, Math.min(2, run.indexOf(p) + (way === "light" ? 1 : -1)))] : p;
+  }
+  function setShade(ed, way) {
+    EDITORS[ed].st().shadeWay = way;
+    document.querySelectorAll("[data-act=shade-way]").forEach((b) => { b.classList.toggle("primary", b.dataset.way === way); b.setAttribute("aria-pressed", b.dataset.way === way); });
   }
   function toggleOpt(ed, opt) {
     const s = EDITORS[ed].st();
@@ -1645,17 +1658,17 @@
   const EDITORS = {
     forge: {
       form: "item", items: () => state.payload.custom_items || [], keep: ["name", "slot", "rarity", "color", "accent"],
-      st: () => state.forge, layers: ["px"], cells: (f) => f.px, refresh: () => refreshForge(), w: 34, h: 42,
+      st: () => state.forge, layers: ["px"], cells: (f) => f.px, mid: () => "m", refresh: () => refreshForge(), w: 34, h: 42,
       preview: (f) => { fillMini(forgeMini(f)); fillPreviews(forgePreviews(f)); },
     },
     model: {
       form: "look", items: () => state.payload.custom_looks || [], keep: ["kind", "name", "skins", "accent", "short", "noEars"],
-      st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], refresh: () => refreshModel(), w: 34, h: 42,
+      st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], mid: (m) => (m.kind === "race" ? "s" : "h"), refresh: () => refreshModel(), w: 34, h: 42,
       preview: (m) => { fillMini(modelMini(m)); fillPreviews(modelPreviews(m)); },
     },
     furn: {
       form: "furniture", items: () => state.payload.furniture || [], keep: ["name", "slot", "rarity", "price", "color", "accent"],
-      st: () => state.furn, layers: ["px"], cells: (f) => f.px, refresh: () => refreshFurn(), w: () => furnDims(state.furn).cw, h: () => furnDims(state.furn).ch,
+      st: () => state.furn, layers: ["px"], cells: (f) => f.px, mid: () => "m", refresh: () => refreshFurn(), w: () => furnDims(state.furn).cw, h: () => furnDims(state.furn).ch,
       preview: (f) => { fillMini(furnMini(f)); fillPreviews(furnMini(f)); },
     },
   };
@@ -1680,7 +1693,7 @@
   function setPaint(ed, paint) {
     const s = EDITORS[ed].st();
     s.paint = paint;
-    if (!s.tool || ["erase", "pick", "move"].includes(s.tool)) s.tool = s.tool === "pick" ? s.lastTool || "pen" : "pen";
+    if (!s.tool || ["erase", "pick", "move", "shade"].includes(s.tool)) s.tool = s.tool === "pick" ? s.lastTool || "pen" : "pen";
     setTool(ed, s.tool);
   }
 
@@ -1809,6 +1822,12 @@
       const all = mirror ? pts.concat(pts.map(([x, y]) => [EW - 1 - x, y])) : pts;
       all.forEach(([x, y]) => {
         if (x < 0 || y < 0 || x >= EW || y >= EH) return;
+        if (tool === "shade") {
+          // Worked out from the picture before the stroke, so going back over a square doesn't shade it twice.
+          const was = stroke.base.get(`${x},${y}`);
+          if (was) cells.set(`${x},${y}`, shaded(was, s.shadeWay, E.mid(s)));
+          return;
+        }
         if (s.paint && tool !== "erase") cells.set(`${x},${y}`, s.paint); else cells.delete(`${x},${y}`);
       });
     };
@@ -1905,7 +1924,7 @@
     // snaps it. Curves and scribbles are left alone. (With a mouse, use Shift.)
     let holdTimer = null, holdAt = null;
     function watchHold(e) {
-      if (!stroke || stroke.mouse || !["pen", "erase"].includes(stroke.tool)) return;
+      if (!stroke || stroke.mouse || !["pen", "erase", "shade"].includes(stroke.tool)) return;
       const p = e.cell ? { x: e.cell[0] * 9, y: e.cell[1] * 9 } : local(e);
       if (holdAt && Math.hypot(p.x - holdAt.x, p.y - holdAt.y) < 5) return;
       holdAt = p;
@@ -1943,7 +1962,7 @@
       watchHold(e);
       if (stroke.straight) { stroke.last = cellAt(e); straighten(); return; }
       if (stroke.tap) { stroke.last = cellAt(e); return; }
-      if (tool === "pen" || tool === "erase") {
+      if (tool === "pen" || tool === "erase" || tool === "shade") {
         const steps = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
         (steps.length ? steps : [e]).forEach((step) => {
           const c = cellAt(step);
@@ -1966,6 +1985,7 @@
       stopHold();
       if (k.tool === "move") { endPiece(k); return; }
       if (k.tap) { tapTool(k.tool, k.last); return; }
+      if (k.tool === "shade" && !k.path.some((c) => k.base.has(c.join()))) flash("Shade works on squares you've already painted.");
       if (same(k.base, E.cells(s))) { s.undo.pop(); s.redo = k.redo; } // nothing changed: no empty undo step
       E.refresh();
     }
@@ -2178,7 +2198,8 @@
     }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || form.classList.contains("finishing")) return;
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      const keyTool = { b: "pen", e: "erase", l: "line", r: "box", o: "oval", f: "fill", i: "pick", v: "move" }[k];
+      if (k === "s" && state[ed].tool === "shade") { setShade(ed, state[ed].shadeWay === "light" ? "dark" : "light"); return; }
+      const keyTool = { b: "pen", e: "erase", l: "line", r: "box", o: "oval", f: "fill", i: "pick", v: "move", s: "shade" }[k];
       if (keyTool) { setTool(ed, keyTool); return; }
       if (k === "m" || k === "g") { toggleOpt(ed, k === "m" ? "mirror" : "grid"); return; }
       const step = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
@@ -2215,7 +2236,7 @@
   const MODEL_PAINTS = {
     hair: [["h", "Hair"], ["l", "Light"], ["d", "Dark"], ["k", "Ink"], ["w", "White"]],
     beard: [["h", "Beard"], ["l", "Light"], ["d", "Dark"], ["k", "Ink"], ["w", "White"]],
-    race: [["s", "Skin"], ["l", "Light"], ["d", "Dark"], ["a", "Accent"], ["k", "Ink"], ["w", "White"]],
+    race: [["s", "Skin"], ["l", "Light"], ["d", "Dark"], ["a", "Accent"], ["b", "Light accent"], ["e", "Dark accent"], ["k", "Ink"], ["w", "White"]],
   };
 
   function modelState() {
@@ -2576,6 +2597,7 @@
       closePopups();
       if (show) p.hidden = false;
     },
+    "shade-way": (el) => setShade(edNow(), el.dataset.way),
     "sel-all": () => { const ed = edNow(); pickUp(ed, cellsOf(state[ed][edLayer(ed)])); },
     "sel-flip": () => changeSel(edNow(), "flip"),
     "sel-copy": () => changeSel(edNow(), "copy"),
