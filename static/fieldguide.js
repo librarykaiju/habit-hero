@@ -115,7 +115,7 @@
         top: `<div class="fg-photo">${pic}<span class="fg-caption">???</span></div>
           <h2><span class="fg-sr">A pet you haven't found yet. The writing can't be read.</span>${runes(n + 40, 1, 11, "big")}</h2>`,
         rest: `${runes(n, 5, 44)}${runes(n + 20, 2, 44)}
-          <p class="fg-pencil">${info.stat ? `Penciled in: "Hatches from ${esc(from)}?"` : `Penciled in: "Check the rare loot!"`}</p>${foot}`,
+          <p class="fg-pencil">${info.stat ? `"Hatches from ${esc(from)}?"` : `"Check the rare loot!"`}</p>${foot}`,
       };
     }
     const lore = LORE[line];
