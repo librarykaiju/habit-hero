@@ -1,7 +1,7 @@
 // Habit Hero game frame: the full-screen shell every pet mini game plays in.
 // It owns the top bar, the free area for the game's canvas, the thumb pad, the
 // keys, and the menu before, between and during rounds. Rules, drawing and
-// scoring stay in each game (games.js runs the rounds, castle.js is Castle crossing).
+// scoring stay in each game (games.js runs the rounds, castle.js and paddle.js are games).
 // On touch screens the frame looks like a handheld console: a gray shell, a dark
 // screen edge and a cross pad. Every game gets that look from here.
 //
@@ -14,6 +14,7 @@
 //     onExit(back)  Back to pet; back is true for the browser's Back or an edge swipe
 //     onLayout()    the free area changed size: read f.size() and redraw
 //     isRunning()   true while a round is being played
+//   f.held()      the direction held down right now, or null: for games that move while you hold
 //   f.canvas  f.stage  f.extra  f.size()  f.hud({ score, pct, goal, best })
 //   f.menu({ title, big, text, go, off, wait, exit })   f.play()   f.destroy()
 (function () {
@@ -77,7 +78,10 @@
     const menuOpen = () => !menuEl.hidden;
     const covered = () => !!document.querySelector(".modal-backdrop"); // a level-up window is on top
 
+    const keysDown = []; // direction keys held, the newest last
+
     const f = {
+      held: () => padDir || keysDown[keysDown.length - 1] || null,
       canvas: $("canvas"), stage, extra: $(".gf-extra"),
       size() { const r = stage.getBoundingClientRect(); return { width: r.width, height: r.height, dpr: Math.max(1, window.devicePixelRatio || 1) }; },
       hud(h) {
@@ -163,6 +167,7 @@
       if (dir) {
         e.preventDefault();
         if (e.repeat) return;
+        keysDown.push(dir);
         setTouch(false);
         if (on.isRunning()) on.onDir(dir);
         return;
@@ -175,6 +180,12 @@
       if (menuOpen()) { if (k !== "Escape") start(); }
       else if (k !== "Enter") on.onPause();
     });
+
+    listen(window, "keyup", (e) => {
+      const at = keysDown.lastIndexOf(KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]);
+      if (at >= 0) keysDown.splice(at, 1);
+    });
+    listen(window, "blur", () => { keysDown.length = 0; });
 
     // ---- buttons
     function start() {

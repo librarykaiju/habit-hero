@@ -1,5 +1,5 @@
 // Habit Hero pet mini games: the game picker, the rounds every game shares, and Snack trail.
-// A game is an entry in HH.petGames, keyed by its id in games.py (castle.js adds another):
+// A game is an entry in HH.petGames, keyed by its id in games.py (castle.js and paddle.js add more):
 //   icon()  barIcon()  label  how: { touch, keys }  goalNote  endSound
 //   words: { ready, waiting, counting, some, none }
 //   setup(G)      once, when the game opens
@@ -11,8 +11,8 @@
 //
 // Snack trail plays full screen inside HH.gameFrame (gameframe.js: top bar, thumb pad,
 // keys and menu). One canvas, drawn with letter-grid pixel art at a whole number of
-// screen pixels: the garden is 16x12 cells on wide screens and 10 wide by 9 to 14 tall
-// on upright or squarish ones (hedge ring outside the playable grid). The pet head is the
+// screen pixels: the garden takes the shape of the screen, about 130 cells with one row
+// of hedge around them. The pet head is the
 // player's real 16x18 sprite from HH.creatureSvg; each treat adds a 10x10 heart buddy.
 // Logic runs on a fixed step inside requestAnimationFrame; pause when the tab is hidden.
 (function () {
@@ -292,15 +292,8 @@
   }
 
   function resetRound(G) {
-    const { width, height } = G.frame.size();
-    // Pick the garden for this screen: as wide as fits, then as many rows as fit.
-    G.cols = width < height * 1.15 ? 10 : 16;
-    G.rows = 12;
-    if (G.cols === 10) {
-      const px = scaleFor(G, 1);
-      G.rows = Math.max(9, Math.min(14, Math.floor(height / (px * TILE)) - 2));
-    }
-    const start = { x: G.cols === 10 ? 2 : 5, y: Math.floor(G.rows / 2) };
+    pickGarden(G);
+    const start = { x: G.cols < 12 ? 2 : 4, y: Math.floor(G.rows / 2) };
     G.snake = [start];
     G.prev = [start];
     G.eaten = null;
@@ -311,13 +304,28 @@
     const avoid = [start];
     for (let i = 1; i <= 4; i++) avoid.push({ x: start.x + i, y: start.y });
     G.pots = [];
-    for (let i = 0; i < (G.cols === 10 ? 2 : 3); i++) {
+    for (let i = 0; i < (G.cols < 12 ? 2 : 3); i++) {
       const cell = randCell(G.cols, G.rows, avoid.concat(G.pots));
       if (!cell) break;
       G.pots.push({ x: cell.x, y: cell.y, kind: i % 2 === 0 ? "pink" : "gold" });
     }
     spawnTreat(G);
     layout(G);
+  }
+
+  // The garden that fills this screen best: near 130 cells, with little left over at the edges.
+  function pickGarden(G) {
+    const { width, height, dpr } = G.frame.size();
+    let least = Infinity;
+    G.cols = 9;
+    G.rows = 7;
+    for (let d = Math.ceil(dpr); d <= 12 * dpr; d++) {
+      const cell = TILE * d / dpr, cols = Math.floor(width / cell) - 2, rows = Math.floor(height / cell) - 2;
+      if (cols < 9 || rows < 7) break;
+      const spare = 1 - (cols + 2) * (rows + 2) * cell * cell / (width * height);
+      const cost = Math.abs(Math.log(cols * rows / 130)) + 3 * spare;
+      if (cost < least) { least = cost; G.cols = cols; G.rows = rows; }
+    }
   }
 
   // CSS px per art pixel, kept to whole screen pixels so the art stays crisp.
@@ -340,15 +348,6 @@
     G.bg.height = c.height;
     paintGarden(G.bg.getContext("2d"), G.cols, G.rows, G.pots, dpr, G.px);
     G.pet = bakePet(G.petImgs.happy, G.px, dpr);
-    // The hedge carries on, in shade, to the edges of the screen.
-    const t = document.createElement("canvas");
-    t.width = t.height = Math.round(cell * dpr);
-    const x = t.getContext("2d");
-    x.scale(dpr, dpr);
-    drawRuns(x, HEDGE_ART, HEDGE_PALETTE, 0, 0, G.px);
-    x.fillStyle = "rgba(35, 33, 54, .28)";
-    x.fillRect(0, 0, cell, cell);
-    G.frame.stage.style.background = `url(${t.toDataURL()}) center / ${cell}px`;
     draw(G);
   }
 

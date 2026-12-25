@@ -78,6 +78,9 @@
    {f:"stone",v:-1.3,w:2,every:6,art:D},{f:"stone",v:2.2,w:1,every:6,art:[wisp]},{f:"stone"}];
   const FLOOR={grass:[grass(0),grass(1)],road0:[dirt(0),dirt(0)],road1:[dirt(1),dirt(1)],moat:[moat(0),moat(1)],royal:[royal(0),royal(1)],flowers:[flowers(0),flowers(1)],stone:[flag(0),flag(1)]};
 
+  // Pieces the other games' castles use too (paddle.js).
+  HH.gameArt = { spr, img, flag, royal, wall, banner, torch, star };
+
   // The picker's little castle.
   const icon = spr(16, 16, (P) => {
     P(2, 5, 3, 9, "#b6b0cc"); P(11, 5, 3, 9, "#b6b0cc"); P(5, 8, 6, 6, "#d5d1e4");
@@ -139,7 +142,6 @@
     c.height = Math.round(height * dpr);
     c.style.width = width + "px";
     c.style.height = height + "px";
-    G.frame.stage.style.background = "#2f7a48";
     G.ox = Math.round((width - G.cols * G.cell) / 2 * dpr) / dpr;
     G.oy = Math.round((height - ROWS * G.cell) * dpr) / dpr;
     if (!G.lanes || was !== G.cols) { setLanes(G); home(G); }

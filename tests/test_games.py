@@ -9,6 +9,7 @@ import time
 import unittest
 import urllib.request
 from datetime import date, timedelta
+from unittest import mock
 from urllib.error import HTTPError
 
 import games
@@ -76,7 +77,7 @@ class TestSnackTrailRules(GamesCase):
         self.assertEqual(games.GAME_BY_ID["road_crossing"]["goal"], 3)
         self.assertEqual(games.GAME_BY_ID["paddle_play"]["goal"], 1)
         self.assertTrue(games.GAME_BY_ID["road_crossing"]["built"])
-        self.assertFalse(games.GAME_BY_ID["paddle_play"]["built"])
+        self.assertTrue(games.GAME_BY_ID["paddle_play"]["built"])
         # 9 treats: no gold. 10 treats: +2 gold.
         res = self.play(9, today=date(2026, 12, 22))
         self.assertFalse(res["goal_met"])
@@ -143,11 +144,15 @@ class TestSnackTrailRules(GamesCase):
             self.play(4, today=day)
         self.assertEqual(str(ctx.exception), res["tired"])
         pg = games.player_games(self.conn, self.kid, day)
-        self.assertEqual([g["plays_left"] for g in pg["list"]], [0, 1, 0])
+        self.assertEqual([g["plays_left"] for g in pg["list"]], [0, 1, 2])
         self.assertEqual([bool(g["tired"]) for g in pg["list"]], [True, False, False])
-        self.assertEqual((pg["plays_left"], pg["played_today"]), (1, 3))
-        # both used up
+        self.assertEqual((pg["plays_left"], pg["played_today"]), (3, 3))
+        # one game after another runs out
         res = self.play(1, game="road_crossing", today=day)
+        self.assertEqual(res["tired"], "Sproutle is tired of Castle crossing today. Try Paddle play!")
+        self.play(0, game="paddle_play", today=day)
+        res = self.play(1, game="paddle_play", today=day)
+        self.assertEqual((res["goal_met"], res["gold"]), (True, 0))
         self.assertEqual(res["tired"], "Sproutle is tired of games today. Play again tomorrow.")
         # a new day pays again, and the other game can be the one that earns it
         res = self.play(3, game="road_crossing", today=day + timedelta(days=1))
@@ -224,8 +229,9 @@ class TestSnackTrailRules(GamesCase):
         for bad in ("nope", "", None, 123, ["snack_trail"]):
             with self.assertRaises(ValueError):
                 games.record_play(self.conn, self.kid, bad, 5)
-        with self.assertRaises(ValueError):
-            self.play(5, game="paddle_play")  # coming soon
+        with mock.patch.dict(games.GAME_BY_ID["paddle_play"], {"built": False}):
+            with self.assertRaises(ValueError):
+                self.play(5, game="paddle_play")  # a game that isn't built yet
         for bad_score in (-1, -50, 201, 999999, 1.5, "1.5", "abc", "", None, True, False, [], {}):
             with self.assertRaises(ValueError, msg=f"score {bad_score!r}"):
                 self.play(bad_score)
@@ -245,12 +251,12 @@ class TestSnackTrailRules(GamesCase):
         self.assertEqual(snack["best"], 14)
         self.assertEqual(snack["goal"], 10)
         self.assertTrue(snack["built"])
-        self.assertEqual([g["built"] for g in pg["list"]], [True, True, False])
+        self.assertEqual([g["built"] for g in pg["list"]], [True, True, True])
         self.assertEqual(pg["gold_reward"], 2)
         self.assertTrue(snack["gold_today"])
         self.assertEqual(pg["plays_per_day"], 5)
         self.assertEqual(snack["plays_left"], 2)
-        self.assertEqual(pg["plays_left"], 7)  # both built games together
+        self.assertEqual(pg["plays_left"], 12)  # all the games together
         # another kid sees none of those plays
         n = heroes.now_iso()
         other = self.conn.execute(
@@ -259,7 +265,7 @@ class TestSnackTrailRules(GamesCase):
         heroes.backfill_player_extras(self.conn)
         other_row = self.row(other)
         og = games.player_games(self.conn, other_row, day)
-        self.assertEqual([g["plays_left"] for g in og["list"]], [5, 5, 0])
+        self.assertEqual([g["plays_left"] for g in og["list"]], [5, 5, 5])
         self.assertEqual(og["played_today"], 0)
         self.assertEqual(next(g for g in og["list"] if g["id"] == "snack_trail")["best"], 0)
         # the payload includes games for the signed-in player
@@ -384,7 +390,7 @@ class TestGamesApi(unittest.TestCase):
         token, pid = self.bootstrap()
         with heroes._db_lock, heroes._conn() as conn:
             conn.execute("UPDATE pets SET line='sproutle', stage='grown', name='Sproutle' WHERE player_id=?", (pid,))
-        for body in ({"game": "nope", "score": 1}, {"game": "paddle_play", "score": 1},
+        for body in ({"game": "nope", "score": 1}, {"game": "paddle_play", "score": 100},
                      {"game": "snack_trail", "score": -1}, {"game": "snack_trail", "score": 100000},
                      {"game": "snack_trail", "score": 1.5}, {"game": "snack_trail", "score": "abc"},
                      {"game": "snack_trail"}):

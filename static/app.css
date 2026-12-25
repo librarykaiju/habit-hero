@@ -1347,12 +1347,13 @@ html:has(.game-full), html:has(.game-full) body { overflow: hidden; overscroll-b
   grid-area: bar; display: flex; align-items: center; gap: .6rem; background: var(--panel); border-bottom: var(--border); font-family: var(--display);
   padding: calc(.35rem + env(safe-area-inset-top)) calc(.6rem + env(safe-area-inset-right)) .35rem calc(.6rem + env(safe-area-inset-left));
 }
-.gf-icon, .gf-icon svg { width: 30px; height: 30px; display: block; flex: none; }
+.gf-icon, .gf-icon svg, .gf-icon img { width: 30px; height: 30px; display: block; flex: none; }
 .gf-score { min-width: 1.2em; font-size: 1.7rem; font-weight: 700; line-height: 1; }
 .gf-goal { flex: 1; min-width: 0; max-width: 22rem; font-size: .8rem; font-weight: 700; }
 .gf-goal > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gf-meter { height: 12px; margin-top: 2px; border: 2px solid var(--ink); background: #fff; }
 .gf-meter i { display: block; width: 0; height: 100%; background: #76f9af; }
+.gf-icon img { image-rendering: pixelated; }
 .gf-icon:empty { display: none; }
 .gf-extra { display: flex; gap: 3px; margin-left: auto; }
 .gf-extra svg { display: block; width: 20px; height: 20px; }
@@ -1360,7 +1361,7 @@ html:has(.game-full), html:has(.game-full) body { overflow: hidden; overscroll-b
 .gf-best { font-size: .8rem; white-space: nowrap; }
 .gf-pause { width: 48px; min-height: 46px; padding: 0; display: grid; place-items: center; flex: none; background: var(--panel); }
 .gf-pause::before { content: ""; width: 14px; height: 16px; border: solid var(--ink); border-width: 0 5px; }
-.gf-stage { grid-area: stage; min-width: 0; min-height: 0; overflow: hidden; display: grid; place-items: center; }
+.gf-stage { grid-area: stage; min-width: 0; min-height: 0; overflow: hidden; display: grid; place-items: center; background: #245f3a; }
 .gf-stage canvas { display: block; image-rendering: pixelated; }
 .gf-pad {
   grid-area: pad; display: none; position: relative; place-items: center; box-shadow: inset 0 -6px #a49fb8;
@@ -1380,9 +1381,9 @@ html:has(.game-full.touch), html:has(.game-full.touch) body { background: #cdc8d
 .touch .gf-meter { height: 14px; border-width: 3px; background: #3a3650; }
 .game-full.touch button.gf-pause { width: 46px; min-height: 42px; margin-right: 3px; background: #3a3650; border-color: var(--ink); box-shadow: inset 0 4px #67618a, 0 0 0 3px #a49fb8; }
 .touch .gf-pause::before { border-color: #cdc8da; }
-/* Dark screen edge with a stepped pixel corner, then the lip around it. */
-.touch .gf-stage {
-  margin: 12px;
+/* Dark screen edge with a stepped pixel corner, then the lip, close around the game's canvas. */
+.touch .gf-stage { margin: 12px; overflow: visible; background: none; }
+.touch .gf-stage canvas {
   box-shadow: 0 0 0 4px var(--ink), 7px 0 var(--ink), -7px 0 var(--ink), 0 7px var(--ink), 0 -7px var(--ink),
     0 0 0 7px #a49fb8, 10px 0 #a49fb8, -10px 0 #a49fb8, 0 10px #a49fb8, 0 -10px #a49fb8;
 }

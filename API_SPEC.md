@@ -136,9 +136,9 @@ completed practice, like a mini-game score).
 
 ## Pet mini games
 
-Snack trail (`snack_trail`: a 16×12 garden on wide screens, 10 wide by 9 to 14 tall on
-upright ones, scaled to fit) and Castle crossing (`road_crossing`: 11 rows, 9 to 15 wide,
-three tries a round) are built. Paddle play is listed as coming soon.
+Snack trail (`snack_trail`: a garden shaped to the screen, about 130 cells inside one row of
+hedge), Castle crossing (`road_crossing`: 11 rows, 9 to 15 wide, three tries a round) and
+Paddle play (`paddle_play`: matches to 3 points against a cat, score = matches won) are built.
 Games play full screen inside `HH.gameFrame` (`static/gameframe.js`): the top bar, the
 handheld console look with its cross pad for touch, W A S D and arrow keys, and the menu before, between and during
 rounds. Its header comment lists what a new game gives it and gets back.

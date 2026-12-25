@@ -7,8 +7,9 @@ Rules (see the handoff section "Next feature: pet mini games"):
 - Castle crossing (id road_crossing, frogger style): the pet hops from the forest to a royal
   bed past coaches, hay wagons, baby dragons and wisps, and rides flying carpets over a moat.
   Three tries a round, and everything speeds up a little with each bed.
-- Every round ends with a friendly "Nap time!" card. Paddle play is listed as coming soon
-  until it is built.
+- Paddle play (pong style): the pet and a sleepy wizard cat bat magic yarn. First to 3 points
+  wins the match. Each win wakes the cat up a little; losing a match ends the round.
+- Every round ends with a friendly "Nap time!" card.
 - No punishment: a bad score never takes anything away. A round's
   tries cost nothing.
 - A recorded round counts as the pet's daily play (pets._care with PLAY_HAPPY / PLAY_BOND,
@@ -43,8 +44,8 @@ GAMES = [
         "goal": 3, "goal_text": "3 beds", "unit": "bed", "max_score": 999, "built": True,
     },
     {
-        "id": "paddle_play", "name": "Paddle play", "blurb": "Bat yarn with a sleepy cat.",
-        "goal": 1, "goal_text": "a win", "unit": "win", "max_score": 99, "built": False,
+        "id": "paddle_play", "name": "Paddle play", "blurb": "Bat magic yarn with a sleepy cat.",
+        "goal": 1, "goal_text": "a win", "unit": "win", "max_score": 99, "built": True,
     },
 ]
 GAME_BY_ID = {g["id"]: g for g in GAMES}
