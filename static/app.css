@@ -712,10 +712,13 @@ tr.put-away td:last-child { opacity: 1; }
   position: fixed; inset: 0; z-index: 40; height: 100vh; height: 100dvh; margin: 0; --sh: transparent;
   display: grid; gap: 0; background: var(--panel);
   grid-template: "head" auto "stage" minmax(0, 1fr) "side" auto "tools" auto / minmax(0, 1fr);
-  touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .studio button:hover:not(:disabled), .studio button:active:not(:disabled) { transform: none; box-shadow: none; }
 .studio button { box-shadow: none; }
+/* Every part refuses pinches, so the page can't zoom; long lists still scroll. */
+.studio * { touch-action: none; }
+.studio-tools, .studio-tools *, .studio-side, .studio-side *, .studio-popup, .studio-popup *, .studio-finish, .studio-finish * { touch-action: pan-y; }
 .studio-head { grid-area: head; display: flex; align-items: center; gap: .6rem; padding: .35rem .5rem; background: var(--c8); border-bottom: var(--border); font-family: var(--display); }
 .studio-x { width: 2.75rem; height: 2.5rem; padding: 0; border: 0; background: none; font-size: 1.2rem; }
 .studio-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

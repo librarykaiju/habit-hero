@@ -1718,11 +1718,14 @@
       let last = svg.getBoundingClientRect();
       const ro = new ResizeObserver(() => {
         if (!svg.isConnected || !E.st()) { ro.disconnect(); return; }
+        resized();
+      });
+      const resized = studioView.resized = () => {
         const v = E.st().view, r = svg.getBoundingClientRect();
         // Keep the middle of the picture in the middle when the screen turns.
         if (!v || v.fit) fit(); else setView({ k: v.k, x: v.x + (last.width - r.width) / 2 / v.k, y: v.y + (last.height - r.height) / 2 / v.k });
         last = r;
-      });
+      };
       ro.observe(svg);
     }
 
@@ -1916,11 +1919,26 @@
     // Keeps iPad Scribble and Safari's own page zoom from taking over the pen and pinches.
     ["touchstart", "touchmove", "gesturestart"].forEach((n) => svg.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
   }
+  // The studio zooms its own canvas, so the page around it must never zoom: a pinch
+  // on the toolbar would push the tools off the screen. If the page was already
+  // zoomed in when the studio opened, the studio is shrunk to match what is visible.
+  function fitStudio() {
+    const el = document.querySelector(".studio"), vv = window.visualViewport;
+    if (!el || !vv) return;
+    const zoomed = vv.scale > 1.01;
+    el.style.transformOrigin = zoomed ? "0 0" : "";
+    el.style.transform = zoomed ? `translate(${vv.offsetLeft}px, ${vv.offsetTop}px) scale(${1 / vv.scale})` : "";
+    if (studioView && studioView.resized) studioView.resized();
+  }
+  if (window.visualViewport) ["resize", "scroll"].forEach((n) => window.visualViewport.addEventListener(n, fitStudio));
+  document.addEventListener("wheel", (e) => { if (e.ctrlKey && openCanvas()) e.preventDefault(); }, { passive: false });
+  document.addEventListener("gesturestart", (e) => { if (openCanvas()) e.preventDefault(); }, { passive: false });
   function bindForge() {
     document.documentElement.classList.toggle("studio-on", !!document.querySelector(".studio"));
     bindPixelCanvas("forge-canvas", "forge");
     bindPixelCanvas("model-canvas", "model");
     bindPixelCanvas("furn-canvas", "furn");
+    fitStudio();
   }
   const openCanvas = () => document.querySelector(".studio .pixel-canvas");
   // Shortcuts in the studio, unless typing in a field.
