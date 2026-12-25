@@ -7,9 +7,10 @@ Rules (see the handoff section "Next feature: pet mini games"):
 - Castle crossing (id road_crossing, frogger style): the pet hops from the forest to a royal
   bed past coaches, hay wagons, baby dragons and wisps, and rides flying carpets over a moat.
   Three tries a round, and everything speeds up a little with each bed.
-- Paddle play (pong style): the pet and a sleepy wizard cat bat magic yarn. First to 3 points
-  wins the match. Each win wakes the cat up a little; losing a match ends the round.
-- Every round ends with a friendly "Nap time!" card.
+- Paddle play (pong style): the pet and a sleepy wizard cat bat magic yarn. A round is one
+  match, first to 3 points. Each win in a row wakes the cat up a little. Score = wins in a
+  row, or 0 for a lost match.
+- Every round ends with a friendly card ("Nap time!", or who won the match).
 - No punishment: a bad score never takes anything away. A round's
   tries cost nothing.
 - A recorded round counts as the pet's daily play (pets._care with PLAY_HAPPY / PLAY_BOND,

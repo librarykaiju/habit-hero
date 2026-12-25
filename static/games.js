@@ -2,6 +2,7 @@
 // A game is an entry in HH.petGames, keyed by its id in games.py (castle.js and paddle.js add more):
 //   icon()  barIcon()  label  how: { touch, keys }  goalNote  endSound
 //   words: { ready, waiting, counting, some, none }
+//   big(G)  title(G)  note(G)   optional: the menu's big line, its round-over title, and a last word
 //   setup(G)      once, when the game opens
 //   reset(G)      start a new round    layout(G)  the screen changed size    draw(G)
 //   tick(G, ms)   move the round on    dir(G, d)  a press on the pad or a direction key
@@ -461,7 +462,7 @@
   const playsLine = (G) => (G.playsLeft > 0 ? `${G.playsLeft} of ${G.perDay} plays left today.` : G.tired || TIRED);
 
   function showMenu(G, wait) {
-    const off = G.playsLeft <= 0, big = count(G.score, G.unit), words = G.kind.words;
+    const off = G.playsLeft <= 0, big = G.kind.big ? G.kind.big(G) : count(G.score, G.unit), words = G.kind.words;
     // Tired of this game, with rounds left in another one: the way out leads there.
     G.toPicker = off && !G.recording && (G.gi.list || []).some((g) => g.built && g.id !== G.id && playsLeft(G.gi, g) > 0);
     const exit = G.toPicker ? "Pick another game" : "";
@@ -479,9 +480,10 @@
         if (r && r.gold > 0) line = `Goal reached! +${r.gold} gold.`;
         else if (r && r.goal_met) line = G.gi.gold_on ? "Goal reached! Today's pet game gold is already in the bag." : "Goal reached!";
         else line = G.score > 0 ? words.some : words.none;
-        line = `${G.newBest ? "New best! " : ""}${line} ${playsLine(G)}`;
+        const note = G.kind.note ? G.kind.note(G) : "";
+        line = [G.newBest && "New best!", line, note, playsLine(G)].filter(Boolean).join(" ");
       }
-      G.frame.menu({ title: "Nap time!", big, text: line, go: "Play again", off: off || G.recording, wait, exit });
+      G.frame.menu({ title: G.kind.title ? G.kind.title(G) : "Nap time!", big, text: line, go: "Play again", off: off || G.recording, wait, exit });
     }
   }
 
