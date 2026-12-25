@@ -686,6 +686,28 @@ class TestPets(EngineCase):
         with self.assertRaises(PermissionError):
             heroes.reopen_bounty(self.conn, {"quest_id": q["id"]}, self.player())
 
+    def test_templates_stay_off_the_board_until_made_a_bounty(self):
+        q = heroes.save_quest(self.conn, {"title": "Vacuum", "diff": "easy", "repeats": 3, "template": True}, self.gm)
+        free = heroes.save_quest(self.conn, {"title": "Wash the car", "diff": "easy"}, self.gm)
+        row = lambda i: self.conn.execute("SELECT * FROM quests WHERE id=?", (i,)).fetchone()
+        # Older versions flagged templates as bounties on every start; a start now repairs that.
+        self.conn.execute("UPDATE quests SET bounty=1 WHERE id=?", (q["id"],))
+        heroes._migrate(self.conn)
+        self.assertEqual((row(q["id"])["bounty"], row(q["id"])["template"], row(q["id"])["repeats"]), (0, 1, 3))
+        self.assertEqual(row(free["id"])["bounty"], 1)
+        with self.assertRaises(ValueError):
+            heroes.do_quest(self.conn, {"quest_id": q["id"], "player_id": self.kid_id}, self.gm)
+        with self.assertRaises(PermissionError):
+            heroes.make_bounty(self.conn, {"quest_id": q["id"]}, self.player())
+        with self.assertRaises(ValueError):
+            heroes.make_bounty(self.conn, {"quest_id": free["id"]}, self.gm)
+        out = heroes.make_bounty(self.conn, {"quest_id": q["id"]}, self.gm)
+        self.assertEqual((out["bounty"], out["template"], out["assigned_to"], out["claimed_by"]), (1, 0, "[]", None))
+        heroes._migrate(self.conn)
+        self.assertEqual(row(q["id"])["bounty"], 1)
+        heroes.do_quest(self.conn, {"quest_id": q["id"], "player_id": self.kid_id}, self.gm)
+        self.assertEqual(heroes.bounty_claim(self.conn, q["id"])["player_id"], self.kid_id)
+
     def test_quests_earn_treats_hard_ones_two(self):
         easy = heroes.save_quest(self.conn, {"title": "Dishes", "diff": "easy"}, self.gm)
         hard = heroes.save_quest(self.conn, {"title": "Mow", "diff": "hard"}, self.gm)

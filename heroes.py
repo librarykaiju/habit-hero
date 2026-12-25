@@ -609,8 +609,9 @@ def _migrate(conn: sqlite3.Connection):
     _ensure_column(conn, "quests", "bounty_after_id", "INTEGER")
     # A quest with no one assigned is a bounty on the board. Recurring chores
     # that become bounties start fresh, so old completions don't claim them.
-    for q in conn.execute("SELECT id, assigned_to, repeats, bounty FROM quests").fetchall():
-        want = 0 if json.loads(q["assigned_to"] or "[]") else 1
+    # Templates are unassigned too, but stay off the board until a GM posts them.
+    for q in conn.execute("SELECT id, assigned_to, repeats, bounty, template FROM quests").fetchall():
+        want = 0 if q["template"] or json.loads(q["assigned_to"] or "[]") else 1
         if want != q["bounty"]:
             since = now_iso() if want and q["repeats"] > 1 else None
             conn.execute("UPDATE quests SET bounty=?, bounty_since=? WHERE id=?", (want, since, q["id"]))
@@ -2791,6 +2792,22 @@ def reopen_bounty(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) 
     return quest_with_claim(conn, conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
 
 
+def make_bounty(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> dict:
+    """GM: post an unassigned template on the bounty board, open to anyone.
+    It stops being a template, the same as when one is assigned to a hero."""
+    quest_id = int(data["quest_id"])
+    quest = conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone()
+    if not quest:
+        raise ValueError("Quest not found")
+    assert_gm_scope(conn, by_player, quest["party_id"])
+    if not quest["template"]:
+        raise ValueError("Only a template can be made into a bounty")
+    n = now_iso()
+    conn.execute("""UPDATE quests SET template=0, bounty=1, repeats=1, hidden=0, bounty_since=?,
+                    bounty_after_id=(SELECT COALESCE(MAX(id), 0) FROM ledger), updated=? WHERE id=?""", (n, n, quest_id))
+    return quest_with_claim(conn, conn.execute("SELECT * FROM quests WHERE id=?", (quest_id,)).fetchone())
+
+
 def reopen_due_bounties(conn: sqlite3.Connection, today: date | None = None):
     """Bounties set to reopen N days after a claim come back on their own."""
     today = today or date.today()
@@ -2831,7 +2848,7 @@ def do_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> di
         claim = bounty_claim(conn, quest_id)
         if claim:
             raise ValueError(f"{claim['player_name']} already claimed this bounty")
-    if done_this_week >= quest["repeats"]:
+    elif done_this_week >= quest["repeats"]:
         raise ValueError("Weekly repeats already completed")
 
     pending = entry_needs_approval(conn, by_player, player_id)
@@ -4342,6 +4359,8 @@ class Handler(SimpleHTTPRequestHandler):
             return hide_quest(conn, body, p)
         if path == "/api/quest/reopen":
             return reopen_bounty(conn, body, p)
+        if path == "/api/quest/bounty":
+            return make_bounty(conn, body, p)
 
         # Item library
         if path == "/api/items":

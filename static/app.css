@@ -346,6 +346,7 @@ button.link { border: 0; box-shadow: none; background: none; text-decoration: un
 
 /* tables */
 .table-wrap { overflow-x: auto; }
+.table-wrap .actions button { white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 th, td { text-align: left; padding: .4rem .5rem; border-bottom: 2px solid rgba(35, 33, 54, .15); vertical-align: middle; }
 th { font-family: var(--display); font-size: .78rem; color: var(--subheading); }

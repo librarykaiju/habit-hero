@@ -67,6 +67,7 @@ robe or plate; colors `hair, eyes, beard, skin, c1, c2` as `#rrggbb`. An empty
 - `POST /api/quest/undo` `{done_id}`
 - `POST /api/quest/delete` `{quest_id}` (game master)
 - Quests take `bounty: true` for a one-off job anyone can do: repeats becomes 1, it is open to everyone, and the first finished entry claims it (`claimed_by`, `claimed_on` in the payload). Undoing that entry reopens it.
+- `POST /api/quest/bounty` `{quest_id}` (game master). Posts an unassigned template on the bounty board, open to anyone. It becomes a one-off bounty and stops being a template.
 - `POST /api/quest/hide` `{quest_id, hidden}` (game master). Puts a seasonal quest away (`hidden: true`) or brings it back. A hidden quest keeps its history, leaves the bounty board and the dashboard, and cannot be completed.
 
 `diff` is `easy`, `medium`, `hard` or `epic`. `stat` is one of

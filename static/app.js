@@ -988,7 +988,7 @@
     const editing = quests.find((q) => q.id === state.edit.quest) || {};
     const sorted = quests.filter((q) => !q.hidden).concat(quests.filter((q) => q.hidden));
     const rows = sorted.map((q) => `<tr class="${q.hidden ? "put-away" : ""}"><td>${esc(q.title)}${q.hidden ? ` <span class="pill tag">put away</span>` : ""}${q.template ? ` <span class="pill tag">template</span>` : ""}</td><td>${esc(q.diff)}</td><td>${q.bounty ? (q.claimed_by ? `bounty, claimed by ${esc(q.claimed_by)}${q.reopen_days ? `, reopens every ${q.reopen_days} days` : ""}` : `bounty, open${q.reopen_days ? `, reopens ${q.reopen_days} days after a claim` : ""}`) : q.template ? `template, ${q.repeats}/wk` : `${q.repeats}/wk`}</td><td>${q.bounty ? "anyone" : q.template && !jsonList(q.assigned_to).length ? "nobody yet" : esc(assignedNames(q))}</td>
-      <td><div class="actions"><button class="small" data-act="edit" data-kind="quest" data-id="${q.id}">Edit</button>${q.bounty && q.claimed_by ? `<button class="small" data-act="bounty-reopen" data-id="${q.id}">Reopen</button>` : ""}<button class="small" data-act="quest-hide" data-id="${q.id}" data-hidden="${q.hidden ? 0 : 1}">${q.hidden ? "Bring back" : "Put away"}</button><button class="small danger" data-act="quest-delete" data-id="${q.id}">Delete</button></div></td></tr>`).join("");
+      <td><div class="actions"><button class="small" data-act="edit" data-kind="quest" data-id="${q.id}">Edit</button>${q.bounty && q.claimed_by ? `<button class="small" data-act="bounty-reopen" data-id="${q.id}">Reopen</button>` : ""}${q.template ? `<button class="small" data-act="quest-bounty" data-id="${q.id}">Make bounty</button>` : ""}<button class="small" data-act="quest-hide" data-id="${q.id}" data-hidden="${q.hidden ? 0 : 1}">${q.hidden ? "Bring back" : "Put away"}</button><button class="small danger" data-act="quest-delete" data-id="${q.id}">Delete</button></div></td></tr>`).join("");
     return panel("Quests", PILLS[3], "~/gm/quests.txt", `
       <form class="form" data-form="quest">
         <h4>${editing.id ? "Edit quest" : "Post a quest"}</h4>
@@ -999,7 +999,7 @@
         <div class="form-row"><label>Times a week</label><input type="number" name="repeats" min="1" max="21" value="${editing.repeats || 1}"><span class="muted small-text">assigned quests only</span></div>
         <div class="form-row"><label>Reopen after</label><input type="number" name="reopen_days" min="1" max="365" value="${editing.reopen_days || ""}" placeholder="never"><span class="muted small-text">days after it's claimed (bounties only)</span></div>
         ${partySelect("party_id", editing.party_id, true)}
-        <div class="form-row"><label>Template</label><label><input type="checkbox" name="template" ${editing.template ? "checked" : ""}> keep unassigned until I assign it to a hero</label></div>
+        <div class="form-row"><label>Template</label><label><input type="checkbox" name="template" ${editing.template ? "checked" : ""}> keep unassigned and off the bounty board until I assign it or press Make bounty</label></div>
         <fieldset><legend>For (tick no one to post it on the bounty board: one-off, first to finish claims it, unless it's a template)</legend>${playerChecks("assigned_to", jsonList(editing.assigned_to))}</fieldset>
         <div class="actions"><button class="primary" type="submit">Save quest</button>${editing.id ? `<button type="button" class="small ghost" data-act="edit" data-kind="quest" data-id="">Cancel</button>` : ""}</div>
       </form>
@@ -2685,6 +2685,7 @@
     "goal-no": (el) => act(() => api("POST", "/goal/notyet", { goal_id: +el.dataset.id }), "Goal set aside."),
     "goal-delete": (el) => confirm("Delete this goal?") && act(() => api("POST", "/goal/delete", { goal_id: +el.dataset.id }), "Goal deleted."),
     "bounty-reopen": (el) => act(() => api("POST", "/quest/reopen", { quest_id: +el.dataset.id }), "Back on the bounty board."),
+    "quest-bounty": (el) => act(() => api("POST", "/quest/bounty", { quest_id: +el.dataset.id }), "Posted on the bounty board."),
     "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
     "forge-paint": (el) => setPaint("forge", el.dataset.paint),
     "furn-paint": (el) => setPaint("furn", el.dataset.paint),
