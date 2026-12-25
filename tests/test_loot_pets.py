@@ -537,7 +537,7 @@ class TestRooms(EngineCase):
     def test_gm_furniture_draw_and_official_protection(self):
         import rooms
         data = {"name": "Test Lamp", "slot": "plant", "rarity": "common", "color": "#f9c076",
-                "accent": "#5d5878", "pixels": [[1, 1, "m"], [2, 2, "a"]]}
+                "accent": "#5d5878", "pixels": [[1, 1, "m"], [2, 2, "a"], [3, 2, "b"], [4, 2, "e"]]}
         item = rooms.save_custom_furniture(self.conn, data, self.gm)
         self.assertEqual((item["slot"], item["price"], item["official"]), ("plant", 20, 0))
         self.assertEqual((item["fw"], item["fh"], item["overhang"], item["canvas_w"], item["canvas_h"]),

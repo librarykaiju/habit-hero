@@ -523,7 +523,7 @@ class TestServer(unittest.TestCase):
         self.make_family()
         status, login = self.request("POST", "/api/login", {"name": "Kid", "pin": "1234"})
         kid_token = login["token"]
-        bell = [[x, 30, "m"] for x in range(5, 12)] + [[5, 29, "d"], [11, 29, "a"]]
+        bell = [[x, 30, "m"] for x in range(5, 12)] + [[5, 29, "d"], [11, 29, "a"], [6, 29, "b"], [10, 29, "e"]]
 
         # Any player can forge (and delete their own); pixels must stay on the grid.
         status, body = self.request("POST", "/api/items", {"name": "Dumbbell", "slot": "weapon", "pixels": bell}, token=kid_token)

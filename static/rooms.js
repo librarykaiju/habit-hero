@@ -39,7 +39,7 @@
 
   function palette(f) {
     const m = f.color || "#8f5a2f", a = f.accent || "#f9c076";
-    return { m, l: mix(m, "#ffffff", 0.4), d: mix(m, "#232136", 0.35), a, k: INK, w: "#fffcf6" };
+    return { m, l: mix(m, "#ffffff", 0.4), d: mix(m, "#232136", 0.35), a, b: mix(a, "#ffffff", 0.4), e: mix(a, "#232136", 0.35), k: INK, w: "#fffcf6" };
   }
 
   function typeOf(slot) {

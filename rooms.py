@@ -601,7 +601,7 @@ def _clean_pixels(raw, cw: int, ch: int) -> str:
             raise ValueError("Bad pixel")
         x, y, paint = cell
         if not (isinstance(x, int) and isinstance(y, int) and 0 <= x < cw and 0 <= y < ch
-                and paint in "mldakw"):
+                and paint in "mldabekw"):
             raise ValueError("Bad pixel")
         seen[(x, y)] = paint
     return json.dumps([[x, y, c] for (x, y), c in sorted(seen.items(), key=lambda kv: (kv[0][1], kv[0][0]))])

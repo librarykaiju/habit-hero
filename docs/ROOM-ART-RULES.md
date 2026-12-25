@@ -76,7 +76,7 @@ A piece further forward covers the overhang of the piece behind it.
 
 ## Colors and outlines
 
-- Keep the six paints (main, light, dark, accent, ink, white).
+- Keep the eight paints (main, light, dark, accent, light accent, dark accent, ink, white).
 - No black outlines on furniture. The outline is the piece's own dark shade, and
   the renderer does not add an ink outline to furniture.
 - Every floor piece except rugs gets a soft contact shadow: one row of a darker floor shade under its base, so it sits on the floor instead of hovering.
