@@ -898,19 +898,58 @@ body.fg-reading { overflow: hidden; overscroll-behavior: none; }
 .fg-nav { display: flex; align-items: center; gap: .8rem; --sh: rgb(0 0 0 / .55); }
 .fg-nav button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .fg-where { min-width: 11.5rem; text-align: center; color: var(--panel); font-family: var(--display); font-size: .85rem; }
-@media (min-width: 800px) {
-  .fg-overlay.shut .fg-book { transform: translateX(-25%); }
-  .fg-overlay .fg-right, .fg-overlay .fg-left { cursor: pointer; }
-}
-@media (max-width: 799.98px) {
-  .fg-left { display: none; }
-  .fg-right, .fg-leaf { left: 0; width: 100%; }
-  .fg-book { width: min(30rem, 100%); height: min(42rem, calc(100dvh - 5.5rem)); }
-  .fg-right { border-left-width: 3px; box-shadow: none; }
-  .fg-page { padding: 1.2rem 1.2rem 2.4rem; }
+.fg-overlay.shut .fg-book { transform: translateX(-25%); }
+.fg-overlay .fg-right, .fg-overlay .fg-left { cursor: pointer; }
+.fg-rings { display: none; }
+/* Upright phones: a notepad with rings across the middle that folds open from the top. */
+@media (max-width: 799.98px) and (max-aspect-ratio: 999/1000) {
+  .fg-overlay, .fg-overlay * { touch-action: none; }
+  .fg-overlay .fg-right, .fg-overlay .fg-left { cursor: auto; }
+  .fg-book { width: min(30rem, 100%); height: min(44rem, calc(100dvh - 5.5rem)); perspective: 1500px; }
+  .fg-side, .fg-leaf { left: 0; width: 100%; height: 50%; }
+  .fg-left { top: 0; border-right-width: 3px; box-shadow: 5px 5px 0 #1f4d3e; }
+  .fg-right, .fg-leaf { top: 50%; }
+  .fg-right { border-left-width: 3px; }
+  .fg-leaf { transform-origin: center top; }
+  .fg-back { transform: rotateX(180deg); }
+  .fg-overlay.shut .fg-book { transform: translateY(-25%); }
+  .fg-page { padding: 1.5rem 1.2rem 1.6rem; line-height: 1.4; }
+  .fg-left .fg-page, .fg-back .fg-page { padding: .9rem 1.2rem 1.4rem; background: linear-gradient(0deg, rgba(35, 33, 54, .16), transparent 2.1rem), #fdf6e3; }
+  .fg-lower.fg-page { background: linear-gradient(180deg, rgba(35, 33, 54, .16), transparent 2.1rem), #fdf6e3; }
+  .fg-upper.fg-pet { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .fg-upper h2 { margin-bottom: .3rem; }
+  .fg-upper.fg-pet h2 { width: 100%; margin: 0; text-align: center; }
+  .fg-upper .fg-runes.big { margin: .2rem auto 0; }
+  .fg-upper .fg-photo { margin: .5rem auto .6rem; }
+  .fg-upper .fg-photo > svg, .fg-upper .fg-photo > img { width: min(9.6rem, 21dvh); height: min(9.6rem, 21dvh); }
+  .fg-lower p { margin-bottom: .5rem; }
+  .fg-lower dl { margin-bottom: .4rem; }
+  .fg-lower .fg-runes { margin-bottom: .85rem; }
+  .fg-folio { left: auto; right: .9rem; bottom: .45rem; }
+  .fg-rings { position: absolute; z-index: 5; top: calc(50% - 13px); left: 1.1rem; right: 1.1rem; height: 26px; display: flex; justify-content: space-between; pointer-events: none; }
+  .fg-rings i { width: 9px; height: 100%; background: #cfd3dc; border: 2px solid var(--ink); }
+  .fg-closed { position: relative; width: min(100%, 17.5rem); height: 15.5rem; padding: 1.9rem .7rem .7rem; box-shadow: inset 0 1.1rem 0 #1f4d3e, 7px 7px 0 var(--sh); }
+  .fg-closed:hover:not(:disabled) { transform: translate(-1px, -2px); box-shadow: inset 0 1.1rem 0 #1f4d3e, 9px 10px 0 var(--sh); }
+  .fg-closed .fg-rings { top: -14px; }
+  .fg-desk { padding-top: 2rem; }
+  .fg-side .fg-cover, .fg-face .fg-cover { padding: 1.9rem .9rem .9rem; box-shadow: inset 0 1.25rem 0 #1f4d3e; }
+  .fg-cover .fg-title { max-width: 11em; }
+  .fg-overlay .fg-emblem svg { width: min(5.5rem, 13dvh); height: min(5.5rem, 13dvh); }
+  .fg-overlay .fg-title { font-size: 1.5rem; }
   .fg-nav { gap: .5rem; width: min(30rem, 100%); justify-content: space-between; }
   .fg-where { min-width: 0; }
-
+}
+/* Short phones: tighter pages so a whole entry still fits. */
+@media (max-width: 799.98px) and (max-aspect-ratio: 999/1000) and (max-height: 620px) {
+  .fg-overlay { gap: .7rem; padding: .5rem .6rem; }
+  .fg-book { height: calc(100dvh - 4.3rem); }
+  .fg-page { padding: 1.1rem 1rem .5rem; line-height: 1.32; }
+  .fg-left .fg-page, .fg-back .fg-page { padding: .6rem 1rem 1.1rem; }
+  .fg-upper .fg-photo > svg, .fg-upper .fg-photo > img { width: 18dvh; height: 18dvh; padding: .25rem; }
+  .fg-upper .fg-photo { margin: .4rem auto .3rem; }
+  .fg-page h2 { font-size: 1.2rem; }
+  .fg-caption { max-width: 12rem; }
+  .fg-lower p, .fg-lower dl { margin-bottom: .3rem; }
 }
 @media (prefers-reduced-motion: reduce) { .fg-book { transition: none; } }
 .pet-room { position: relative; height: 11rem; overflow: hidden; border: 2px solid var(--ink);

@@ -904,10 +904,11 @@
     }
 
     // The field guide is one book: page 1 is About pets, then a page per kind of pet (fieldguide.js).
-    const guide = HH.fieldGuideCard(c, mine, `
-      <p><strong>Hatching.</strong> Every hero starts with an egg. A week of habit days hatches it into the pet that matches the habits you did most. Each time a pet grows up, a new egg arrives for a kind you don't have yet; once you have all six, it becomes a Shimmer treat. Rare pets come from loot.</p>
-      <p><strong>Care.</strong> Treats fill Full, play fills Happy, and care builds Bond, which only goes up. Each habit day earns a treat, and quests earn one (two if hard). Rub off the mud splats each day to brush your pet (+${bondReward} Bond). Pets never get sick or run away.</p>
-      <p><strong>Tricks.</strong> Spend a treat to practice a trick once a day: copy the 3 moves to earn a practice star, and 3 stars learns the trick. Tap Show to watch a learned trick anytime. Tricks are just for fun.</p>`);
+    const guide = HH.fieldGuideCard(c, mine, [
+      `<p><strong>Hatching.</strong> Every hero starts with an egg. A week of habit days hatches it into the pet that matches the habits you did most. Each time a pet grows up, a new egg arrives for a kind you don't have yet; once you have all six, it becomes a Shimmer treat. Rare pets come from loot.</p>`,
+      `<p><strong>Care.</strong> Treats fill Full, play fills Happy, and care builds Bond, which only goes up. Each habit day earns a treat, and quests earn one (two if hard). Rub off the mud splats each day to brush your pet (+${bondReward} Bond). Pets never get sick or run away.</p>`,
+      `<p><strong>Tricks.</strong> Spend a treat to practice a trick once a day: copy the 3 moves to earn a practice star, and 3 stars learns the trick. Tap Show to watch a learned trick anytime. Tricks are just for fun.</p>`,
+    ]);
 
     // Tricks: only for the active, hatched pet. Desktop shows it under the field
     // guide in the right column; phones show it under the pet.
