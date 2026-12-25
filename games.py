@@ -8,7 +8,8 @@ Rules (see the handoff section "Next feature: pet mini games"):
   bed past coaches, hay wagons, baby dragons and wisps, and rides flying carpets over a moat.
   Three tries a round, and everything speeds up a little with each bed.
 - Paddle play (pong style): the pet and a sleepy wizard cat bat magic yarn. First to 3 points
-  wins the match. Each win wakes the cat up a little; losing a match ends the round.
+  wins the match. Each win wakes the cat up more; losing a match ends the round, and from 3
+  wins on the player may stop and keep them.
 - Every round ends with a friendly "Nap time!" card.
 - No punishment: a bad score never takes anything away. A round's
   tries cost nothing.
@@ -45,7 +46,7 @@ GAMES = [
     },
     {
         "id": "paddle_play", "name": "Paddle play", "blurb": "Bat magic yarn with a sleepy cat.",
-        "goal": 1, "goal_text": "a win", "unit": "win", "max_score": 99, "built": True,
+        "goal": 3, "goal_text": "3 wins in a row", "unit": "win", "max_score": 99, "built": True,
     },
 ]
 GAME_BY_ID = {g["id"]: g for g in GAMES}

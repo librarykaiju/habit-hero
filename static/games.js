@@ -1,13 +1,15 @@
 // Habit Hero pet mini games: the game picker, the rounds every game shares, and Snack trail.
 // A game is an entry in HH.petGames, keyed by its id in games.py (castle.js and paddle.js add more):
 //   icon()  barIcon()  label  how: { touch, keys }  goalNote  endSound
-//   words: { ready, waiting, counting, some, none }
+//   words: { ready, waiting, counting, some, none, rest }
+//   title(G)      optional: the menu title when a round is over (G.stopped: the player chose to stop)
 //   setup(G)      once, when the game opens
 //   reset(G)      start a new round    layout(G)  the screen changed size    draw(G)
 //   tick(G, ms)   move the round on    dir(G, d)  a press on the pad or a direction key
 //   hud(G)        optional: fill G.frame.extra
 // G has frame, score, goal, state and petImgs { happy, napping }; a game calls G.hud() when
-// the score changes and G.finish() when the round is over.
+// the score changes and G.finish() when the round is over. G.rest() stops at a good moment to
+// ask whether to go on; a game with words.rest can be stopped and saved once its goal is reached.
 //
 // Snack trail plays full screen inside HH.gameFrame (gameframe.js: top bar, thumb pad,
 // keys and menu). One canvas, drawn with letter-grid pixel art at a whole number of
@@ -460,12 +462,17 @@
 
   const playsLine = (G) => (G.playsLeft > 0 ? `${G.playsLeft} of ${G.perDay} plays left today.` : G.tired || TIRED);
 
+  // Paused with the goal reached, in a game that lets the player stop there and keep the score.
+  const canStop = (G) => G.state === "paused" && !!G.kind.words.rest && G.score >= G.goal;
+
   function showMenu(G, wait) {
     const off = G.playsLeft <= 0, big = count(G.score, G.unit), words = G.kind.words;
     // Tired of this game, with rounds left in another one: the way out leads there.
     G.toPicker = off && !G.recording && (G.gi.list || []).some((g) => g.built && g.id !== G.id && playsLeft(G.gi, g) > 0);
     const exit = G.toPicker ? "Pick another game" : "";
-    if (G.state === "paused") {
+    if (canStop(G)) {
+      G.frame.menu({ title: G.resting ? "You win!" : "Paused", big, text: words.rest, go: "Keep going", exit: "Stop here", wait });
+    } else if (G.state === "paused") {
       G.frame.menu({ title: "Paused", big, text: "Your pet is waiting.", go: "Keep going" });
     } else if (G.state === "ready") {
       const gold = goldLeft(G.gi) ? ` for +${G.gi.gold_reward || 2} gold` : "";
@@ -481,7 +488,7 @@
         else line = G.score > 0 ? words.some : words.none;
         line = `${G.newBest ? "New best! " : ""}${line} ${playsLine(G)}`;
       }
-      G.frame.menu({ title: "Nap time!", big, text: line, go: "Play again", off: off || G.recording, wait, exit });
+      G.frame.menu({ title: G.kind.title ? G.kind.title(G) : "Nap time!", big, text: line, go: "Play again", off: off || G.recording, wait, exit });
     }
   }
 
@@ -495,6 +502,7 @@
       if (audio()) { audio().start(); audio().play("start"); }
     }
     G.state = "running";
+    G.resting = false;
     G.lastTs = 0;
     G.frame.play();
   }
@@ -506,7 +514,17 @@
     showMenu(G);
   }
 
-  function endRound(G) {
+  // A breather the game asked for, such as between matches.
+  function rest(G) {
+    if (G.removed || G.state !== "running") return;
+    G.state = "paused";
+    G.resting = true;
+    if (audio()) audio().pause();
+    showMenu(G, true);
+  }
+
+  function endRound(G, stopped) {
+    G.stopped = !!stopped;
     if (audio()) { if (G.kind.endSound) audio().play(G.kind.endSound); audio().pause(); }
     G.state = "ended";
     G.recording = true;
@@ -592,14 +610,19 @@
       gi: pg, goal: meta.goal || 1, goalText: meta.goal_text || String(meta.goal || 1),
       playsLeft: 0, tired: "", perDay: pg.plays_per_day || 0, best: meta.best || 0,
       state: "ready", petImgs: {}, score: 0, lastTs: 0, raf: 0, toPicker: false,
-      recording: false, recordError: "", recordResult: null, newBest: false, removed: false,
+      recording: false, recordError: "", recordResult: null, newBest: false, removed: false, resting: false, stopped: false,
     };
     G.hud = () => updateHud(G);
     G.finish = () => endRound(G);
+    G.rest = () => rest(G);
     readGames(G);
     G.frame = HH.gameFrame.mount(document, {
       onDir: (dir) => kind.dir(G, dir), onGo: () => go(G), onPause: () => pause(G),
-      onExit: (back) => { const pick = G.toPicker && !back; exitGame(); if (pick) openPicker(); },
+      onExit: (back) => {
+        // Stop here saves the round; going Back from there saves it too, on the way out.
+        if (canStop(G)) { endRound(G, true); if (!back) return; }
+        const pick = G.toPicker && !back; exitGame(); if (pick) openPicker();
+      },
       // Between rounds the board may change shape with the screen; mid-round it only rescales.
       onLayout: () => { if (G.state === "ready") kind.reset(G); else kind.layout(G); },
       isRunning: () => G.state === "running",
