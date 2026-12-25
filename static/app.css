@@ -475,6 +475,8 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
   font-weight: 700;
   padding: 0 .25rem;
 }
+.shelf-pic { width: 3.75rem; }
+.shelf-pic svg { display: block; width: 3rem; height: 3rem; }
 .slot-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
 .slot {
   border: 2px dashed rgba(35, 33, 54, .4);

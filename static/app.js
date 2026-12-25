@@ -227,7 +227,7 @@
 
   function momentFor(ev) {
     const item = ev.item;
-    const art = item && HH.itemSvg ? HH.itemSvg(item) : "";
+    const art = item && HH.itemSvg ? (item.trophy ? HH.trophySvg(item) : HH.itemSvg(item)) : "";
     const who = ev.player_id && state.me && ev.player_id !== state.me.id ? `${nameOf(ev.player_id)}: ` : "";
     if (ev.type === "loot") {
       return { title: "Loot!", color: rarityColor(item.rarity), art, headline: who + item.name, sub: `${item.rarity} ${item.slot} from ${ev.from || "a lucky drop"}`, path: "~/loot/new_item.txt" };
