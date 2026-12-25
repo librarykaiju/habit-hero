@@ -88,6 +88,8 @@
 
   HH.gameAudio = {
     isOn,
+    // A game's own effects: addSounds((tone) => ({ hop: (t) => tone(660, t, 0.05) }))
+    addSounds(make) { Object.assign(SFX, make(tone)); },
     // Call from a tap (Start): unlocks sound on phones and starts the music.
     start() {
       if (!ensureCtx()) return;

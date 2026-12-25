@@ -1,8 +1,9 @@
 // Habit Hero pet mini games: the game picker and Snack trail (first game).
-// One canvas for Snack trail, drawn with letter-grid pixel art at 2x: the garden is
-// 16x12 cells on computers and tablets and 10x14 portrait cells on phones under
-// 600 px wide (hedge ring outside the playable grid). The pet head is the player's
-// real 16x18 sprite from HH.creatureSvg; each treat adds a 10x10 heart buddy to the line.
+// Snack trail plays full screen inside HH.gameFrame (gameframe.js: top bar, thumb pad,
+// keys and menu). One canvas, drawn with letter-grid pixel art at a whole number of
+// screen pixels: the garden is 16x12 cells on wide screens and 10 wide by 9 to 14 tall
+// on upright or squarish ones (hedge ring outside the playable grid). The pet head is the
+// player's real 16x18 sprite from HH.creatureSvg; each treat adds a 10x10 heart buddy.
 // Logic runs on a fixed step inside requestAnimationFrame; pause when the tab is hidden.
 (function () {
   "use strict";
@@ -80,21 +81,13 @@
     "...oddo...", "....oo....",
   ];
 
-  const PORTRAIT_MQ = "(max-width: 599px)";
-  const SCALE = 2;             // CSS px per art pixel (2x everywhere, phone included)
   const TILE = 16;             // art px per tile
   const BASE_STEP = 200;       // ms per step at the start of a round
   const MIN_STEP = 100;        // fastest step
   const STEP_GAIN = 15;        // ms shaved off every 5 treats
-  const POTS = { landscape: 3, portrait: 2 };
+  const HURRY = 2.5;           // how much faster a square finishes once a turn is waiting
   const DIR_VEC = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
   const OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };
-  const KEY_DIR = {
-    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
-    w: "up", s: "down", a: "left", d: "right", W: "up", S: "down", A: "left", D: "right",
-  };
-
-  function isPortrait() { return !!(window.matchMedia && window.matchMedia(PORTRAIT_MQ).matches); }
 
   // Letter grid -> horizontal colour runs [x, y, width, letter] so drawing is a few fillRects.
   function prep(rows) {
@@ -131,47 +124,48 @@
     }
   }
 
-  function paintGarden(ctx, cols, rows, pots, dpr) {
-    const cssW = (cols + 2) * TILE * SCALE, cssH = (rows + 2) * TILE * SCALE;
+  function paintGarden(ctx, cols, rows, pots, dpr, px) {
+    const cssW = (cols + 2) * TILE * px, cssH = (rows + 2) * TILE * px;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#aee59b";
     ctx.fillRect(0, 0, cssW, cssH);
     for (let ty = 0; ty < rows + 2; ty++) for (let tx = 0; tx < cols + 2; tx++) {
-      const ox = tx * TILE * SCALE, oy = ty * TILE * SCALE;
-      if (tx === 0 || ty === 0 || tx === cols + 1 || ty === rows + 1) drawRuns(ctx, HEDGE_ART, HEDGE_PALETTE, ox, oy, SCALE);
-      else drawRuns(ctx, GRASS_ART[(tx + 2 * ty) % 4 < 2 ? 0 : 1], GRASS_PALETTE, ox, oy, SCALE);
+      const ox = tx * TILE * px, oy = ty * TILE * px;
+      if (tx === 0 || ty === 0 || tx === cols + 1 || ty === rows + 1) drawRuns(ctx, HEDGE_ART, HEDGE_PALETTE, ox, oy, px);
+      else drawRuns(ctx, GRASS_ART[(tx + 2 * ty) % 4 < 2 ? 0 : 1], GRASS_PALETTE, ox, oy, px);
     }
     // soft inner shadow along the top and left just inside the hedge
-    const cell = TILE * SCALE;
+    const cell = TILE * px;
     ctx.fillStyle = "rgba(36, 95, 58, .18)";
-    ctx.fillRect(cell, cell, cols * cell, 6);
-    ctx.fillRect(cell, cell, 6, rows * cell);
+    ctx.fillRect(cell, cell, cols * cell, 3 * px);
+    ctx.fillRect(cell, cell, 3 * px, rows * cell);
     pots.forEach((p) => {
       const idx = p.kind === "gold" ? 1 : 0;
-      drawRuns(ctx, POT_ART[idx], POT_PALETTES[idx], (p.x + 1) * cell, (p.y + 1) * cell, SCALE);
+      drawRuns(ctx, POT_ART[idx], POT_PALETTES[idx], (p.x + 1) * cell, (p.y + 1) * cell, px);
     });
   }
 
   function loadPetImage(pet) {
     return new Promise((resolve) => {
       const img = new Image();
-      img.onload = () => {
-        // Bake the pet into a small canvas once: drawing an SVG image every step is slow on iPhones.
-        try {
-          const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-          const c = document.createElement("canvas");
-          c.width = 16 * SCALE * dpr; c.height = 18 * SCALE * dpr;
-          const x = c.getContext("2d");
-          x.imageSmoothingEnabled = false;
-          x.drawImage(img, 0, 0, c.width, c.height);
-          resolve(c);
-        } catch (e) { resolve(img); }
-      };
+      img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
       if (pet.drawing) img.src = pet.drawing;
       else img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(HH.creatureSvg(pet, { mood: "happy" }));
     });
+  }
+  // Bake the pet into a small canvas at its real size: drawing an SVG image every frame is slow on iPhones.
+  function bakePet(img, px, dpr) {
+    if (!img) return null;
+    try {
+      const c = document.createElement("canvas");
+      c.width = Math.round(16 * px * dpr); c.height = Math.round(18 * px * dpr);
+      const x = c.getContext("2d");
+      x.imageSmoothingEnabled = false;
+      x.drawImage(img, 0, 0, c.width, c.height);
+      return c;
+    } catch (e) { return img; }
   }
 
   function titleBar(name, color) {
@@ -239,7 +233,7 @@
     if (focus) focus.focus();
   }
 
-  // ---------------------------------------------------------------- game panel
+  // ---------------------------------------------------------------- game screen
 
   HH.renderPetGame = function (c, gameId) {
     const st = c.state, payload = st.payload || {}, me = st.me || {};
@@ -249,69 +243,20 @@
       return c.panel("Pet games", c.PILLS[3], "", `<p class="empty">That game isn't ready yet.</p>`);
     }
     const pet = (payload.pets || []).find((p) => p.player_id === me.id && p.active);
-    const petName = pet ? pet.name : "your pet";
-    const boneIcon = HH.pixels(TREATS.bone.rows, TREATS.bone.palette, "treat");
-    const goalText = meta.goal_text || "10 treats";
-    const gold = pg.gold_reward || 2;
-    const playsLeft = pg.plays_left || 0, perDay = pg.plays_per_day || 0;
-    const act = (a, cls, label) => `<button type="button" class="${cls}" data-snack-act="${a}">${label}</button>`;
-    return `<section class="panel game-panel" id="snack-trail">
-      <div class="panel-title" style="background:#76f9af"><span class="name">Snack trail</span><span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span></div>
-      <div class="panel-body game-body">
-        <div class="game-main">
-          <div class="game-phone-top">
-            <div class="game-score"><span class="game-score-icon">${boneIcon}</span><span class="n" data-snack-score>0</span><span class="l">treats</span></div>
-            <div class="game-phone-meta"><span>Goal ${c.esc(goalText)} · +${gold} gold</span><span>Best <span data-snack-best>${meta.best || 0}</span> · <span data-snack-plays>${playsLeft} of ${perDay}</span> plays left</span></div>
-          </div>
-          <div class="game-board-frame"><div class="game-board-wrap">
-            <canvas id="snack-canvas" aria-label="Snack trail garden"></canvas>
-            <div class="snack-overlay" id="snack-overlay" aria-live="polite"></div>
-          </div></div>
-          <div class="game-phone-controls">
-            <div class="dpad" aria-label="Turn">
-              <span></span><button type="button" aria-label="Up" data-snack-dir="up">▲</button><span></span>
-              <button type="button" aria-label="Left" data-snack-dir="left">◀</button><span class="dpad-mid">swipe<br>or tap</span><button type="button" aria-label="Right" data-snack-dir="right">▶</button>
-              <span></span><button type="button" aria-label="Down" data-snack-dir="down">▼</button><span></span>
-            </div>
-            <div class="actions game-actions-phone">${act("start", "primary", "Start")}${act("pause", "gold", "Pause")}${act("done", "ghost", "Done")}</div>
-          </div>
-          <div class="game-phone-audio">${audioButtons()}<p class="muted small-text game-credit">${MUSIC_CREDIT}</p></div>
-        </div>
-        <aside class="game-side">
-          <div class="game-score-row"><div class="game-score"><span class="n" data-snack-score>0</span><span class="l">treats</span></div><span class="game-score-icon" title="Treat">${boneIcon}</span></div>
-          <div class="game-goal">
-            <div class="game-goal-text"><span>Goal: ${c.esc(goalText)}</span><b>+${gold} gold</b></div>
-            <div class="bar" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" data-snack-bar><div class="fill" style="width:0%;background:#76f9af"></div></div>
-          </div>
-          <div class="game-stats">
-            <div><span>Pet</span><b>${c.esc(petName)}</b></div>
-            <div><span>Best</span><b><span data-snack-best>${meta.best || 0}</span> treats</b></div>
-            <div><span>Plays left today</span><b><span data-snack-plays>${playsLeft} of ${perDay}</span></b></div>
-          </div>
-          <div class="actions game-actions desktop-actions">${act("start", "primary", "Start")}${act("pause", "gold", "Pause")}${act("done", "ghost", "Done")}</div>
-          <div class="game-desktop-audio">${audioButtons()}</div>
-          <p class="muted small-text"><b>Turn:</b> <span class="game-key">←↑↓→</span> or <span class="game-key">W A S D</span>, or swipe the garden.</p>
-          <p class="muted small-text game-credit game-desktop-audio">${MUSIC_CREDIT}</p>
-          <p class="muted small-text">Eat a treat and a buddy joins your line. Every 5 treats ${c.esc(petName)} trots faster. Bump a hedge, a flowerpot or your own line and it's nap time!</p>
-        </aside>
-      </div>
-    </section>`;
+    return HH.gameFrame.html({
+      name: "Snack trail", label: "Snack trail garden",
+      icon: HH.pixels(TREATS.bone.rows, TREATS.bone.palette, "treats"),
+      pet: pet ? HH.creatureSvg(pet, { mood: "happy" }) : "",
+      how: {
+        touch: "Press the pad to turn. Keep your thumb down and slide to turn again. Watch out for the hedge, the flowerpots and your own line!",
+        keys: "Turn with W A S D or the arrow keys. Space pauses. Watch out for the hedge, the flowerpots and your own line!",
+      },
+    });
   };
 
   // ---------------------------------------------------------------- Snack trail engine
 
   const audio = () => HH.gameAudio || null; // static/audio.js (music + sound effects)
-  function audioButtons() {
-    const a = audio();
-    if (!a) return "";
-    const b = (kind, label) => {
-      const on = a.isOn(kind);
-      return `<button type="button" class="small ${on ? "" : "ghost"}" data-snack-audio="${kind}" aria-pressed="${on}">${label} ${on ? "on" : "off"}</button>`;
-    };
-    return `<div class="actions game-audio">${b("music", "Music")}${b("sounds", "Sounds")}</div>`;
-  }
-  const MUSIC_CREDIT = `Music: <a href="https://opengameart.org/content/peaceful-times" target="_blank" rel="noopener">“Peaceful Times”</a> by Marcelo Fernández, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC-BY 4.0</a>`;
-
   let game = null;
 
   function randCell(cols, rows, avoid) {
@@ -328,17 +273,19 @@
     G.treat = { x: cell.x, y: cell.y, kind: kinds[Math.floor(Math.random() * kinds.length)] };
   }
 
-  function paintBackground(G) {
-    const bg = document.createElement("canvas");
-    bg.width = Math.round(G.cssW * G.dpr);
-    bg.height = Math.round(G.cssH * G.dpr);
-    paintGarden(bg.getContext("2d"), G.cols, G.rows, G.pots, G.dpr);
-    G.bg = bg;
-  }
-
   function resetRound(G) {
-    const start = G.portrait ? { x: 3, y: 8 } : { x: 5, y: 6 };
+    const { width, height } = G.frame.size();
+    // Pick the garden for this screen: as wide as fits, then as many rows as fit.
+    G.cols = width < height * 1.15 ? 10 : 16;
+    G.rows = 12;
+    if (G.cols === 10) {
+      const px = scaleFor(G, 1);
+      G.rows = Math.max(9, Math.min(14, Math.floor(height / (px * TILE)) - 2));
+    }
+    const start = { x: G.cols === 10 ? 2 : 5, y: Math.floor(G.rows / 2) };
     G.snake = [start];
+    G.prev = [start];
+    G.eaten = null;
     G.dir = "right";
     G.queue = [];
     G.score = 0;
@@ -350,50 +297,71 @@
     const avoid = [start];
     for (let i = 1; i <= 4; i++) avoid.push({ x: start.x + i, y: start.y });
     G.pots = [];
-    const count = G.portrait ? POTS.portrait : POTS.landscape;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < (G.cols === 10 ? 2 : 3); i++) {
       const cell = randCell(G.cols, G.rows, avoid.concat(G.pots));
       if (!cell) break;
       G.pots.push({ x: cell.x, y: cell.y, kind: i % 2 === 0 ? "pink" : "gold" });
     }
     spawnTreat(G);
-    paintBackground(G);
+    layout(G);
   }
 
-  function layoutBoard(G) {
-    G.cols = G.portrait ? 10 : 16;
-    G.rows = G.portrait ? 14 : 12;
-    G.cssW = (G.cols + 2) * TILE * SCALE;
-    G.cssH = (G.rows + 2) * TILE * SCALE;
-    const c = G.canvas;
-    c.style.width = G.cssW + "px";
-    c.style.height = G.cssH + "px";
-    c.width = Math.round(G.cssW * G.dpr);
-    c.height = Math.round(G.cssH * G.dpr);
-    G.ctx.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
-    G.ctx.imageSmoothingEnabled = false;
+  // CSS px per art pixel, kept to whole screen pixels so the art stays crisp.
+  function scaleFor(G, rows) {
+    const { width, height, dpr } = G.frame.size();
+    return Math.max(1, Math.floor(Math.min(width / (G.cols + 2), height / (rows + 2)) / TILE * dpr)) / dpr;
+  }
+
+  function layout(G) {
+    const { dpr } = G.frame.size(), c = G.frame.canvas;
+    G.dpr = dpr;
+    G.px = scaleFor(G, G.rows);
+    const cell = TILE * G.px, w = (G.cols + 2) * cell, h = (G.rows + 2) * cell;
+    c.style.width = w + "px";
+    c.style.height = h + "px";
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    G.bg = document.createElement("canvas");
+    G.bg.width = c.width;
+    G.bg.height = c.height;
+    paintGarden(G.bg.getContext("2d"), G.cols, G.rows, G.pots, dpr, G.px);
+    G.pet = bakePet(G.petImg, G.px, dpr);
+    // The hedge carries on, in shade, to the edges of the screen.
+    const t = document.createElement("canvas");
+    t.width = t.height = Math.round(cell * dpr);
+    const x = t.getContext("2d");
+    x.scale(dpr, dpr);
+    drawRuns(x, HEDGE_ART, HEDGE_PALETTE, 0, 0, G.px);
+    x.fillStyle = "rgba(35, 33, 54, .28)";
+    x.fillRect(0, 0, cell, cell);
+    G.frame.stage.style.background = `url(${t.toDataURL()}) center / ${cell}px`;
+    draw(G);
   }
 
   function draw(G) {
     if (!G || G.removed) return;
-    const ctx = G.ctx, cell = TILE * SCALE;
-    ctx.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
+    const ctx = G.ctx, px = G.px, cell = TILE * px, dpr = G.dpr;
+    const part = G.state === "ended" ? 1 : Math.min(1, G.acc / G.stepMs);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, G.cssW, G.cssH);
-    if (G.bg) ctx.drawImage(G.bg, 0, 0, G.cssW, G.cssH);
-    if (G.treat) {
-      drawRuns(ctx, TREAT_ART[G.treat.kind], TREATS[G.treat.kind].palette,
-        (G.treat.x + 1) * cell + 2 * SCALE, (G.treat.y + 1) * cell + 2 * SCALE, SCALE);
-    }
+    ctx.drawImage(G.bg, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const treat = (t) => drawRuns(ctx, TREAT_ART[t.kind], TREATS[t.kind].palette, (t.x + 1) * cell + 2 * px, (t.y + 1) * cell + 2 * px, px);
+    if (G.treat) treat(G.treat);
+    if (G.eaten && part < 0.6) treat(G.eaten); // still there until the pet reaches it
+    // Everyone glides from their last square to this one instead of hopping.
+    const snap = (v) => Math.round(v * dpr) / dpr;
+    const at = (i) => {
+      const b = G.snake[i], a = G.prev[i] || b;
+      return [snap((a.x + (b.x - a.x) * part + 1) * cell), snap((a.y + (b.y - a.y) * part + 1) * cell)];
+    };
     for (let i = G.snake.length - 1; i >= 1; i--) {
-      const seg = G.snake[i];
-      drawRuns(ctx, HEART_ART, heartPalette(HEART_COLORS[(i - 1) % HEART_COLORS.length]),
-        (seg.x + 1) * cell + 3 * SCALE, (seg.y + 1) * cell + 3 * SCALE, SCALE);
+      const [x, y] = at(i);
+      drawRuns(ctx, HEART_ART, heartPalette(HEART_COLORS[(i - 1) % HEART_COLORS.length]), x + 3 * px, y + 3 * px, px);
     }
-    const head = G.snake[0];
-    if (!head) return;
-    if (G.petImg) ctx.drawImage(G.petImg, (head.x + 1) * cell, (head.y + 1) * cell - 2 * SCALE, 16 * SCALE, 18 * SCALE);
-    else drawRuns(ctx, HEART_ART, heartPalette(HEART_COLORS[1]), (head.x + 1) * cell + 3 * SCALE, (head.y + 1) * cell + 3 * SCALE, SCALE);
+    const [hx, hy] = at(0);
+    if (G.pet) ctx.drawImage(G.pet, hx, hy - 2 * px, 16 * px, 18 * px);
+    else drawRuns(ctx, HEART_ART, heartPalette(HEART_COLORS[1]), hx + 3 * px, hy + 3 * px, px);
   }
 
   function step(G) {
@@ -405,32 +373,32 @@
     const eating = !!(G.treat && G.treat.x === nx && G.treat.y === ny);
     const limit = eating ? G.snake.length : G.snake.length - 1;
     for (let i = 0; i < limit; i++) if (G.snake[i].x === nx && G.snake[i].y === ny) return endRound(G);
-    G.snake.unshift({ x: nx, y: ny });
-    if (!eating) {
-      G.snake.pop();
-    } else {
-      G.score += 1;
-      if (audio()) audio().play(G.score === G.goal ? "goal" : "eat");
-      G.stepMs = Math.max(MIN_STEP, BASE_STEP - STEP_GAIN * Math.floor(G.score / 5));
-      spawnTreat(G);
-      updateHud(G);
-    }
-    draw(G);
+    G.prev = G.snake;
+    G.snake = [{ x: nx, y: ny }].concat(G.snake);
+    G.eaten = null;
+    if (!eating) { G.snake.pop(); return; }
+    G.eaten = G.treat;
+    G.score += 1;
+    if (audio()) audio().play(G.score === G.goal ? "goal" : "eat");
+    G.stepMs = Math.max(MIN_STEP, BASE_STEP - STEP_GAIN * Math.floor(G.score / 5));
+    spawnTreat(G);
+    updateHud(G);
   }
 
   function frame(G, ts) {
     if (!G || G.removed) return;
+    if (!G.frame.canvas.isConnected) { teardown(); return; } // another page was opened over the game
     G.raf = requestAnimationFrame((t) => frame(G, t));
-    if (G.state !== "running") { G.lastTs = ts; return; }
-    if (!G.lastTs) G.lastTs = ts;
-    let dt = ts - G.lastTs;
+    if (G.state !== "running") { G.lastTs = 0; return; }
+    const dt = Math.min(100, G.lastTs ? ts - G.lastTs : 0);
     G.lastTs = ts;
-    if (dt > 250) dt = 250;
-    G.acc += dt;
+    // A waiting turn makes the pet finish its square sooner, so presses feel instant.
+    G.acc += dt * (G.queue.length ? HURRY : 1);
     while (G.acc >= G.stepMs && G.state === "running") {
       G.acc -= G.stepMs;
       step(G);
     }
+    if (G.state === "running") draw(G);
   }
 
   function turn(G, dir) {
@@ -442,99 +410,68 @@
   }
 
   function updateHud(G) {
-    if (!G || G.removed) return;
-    const root = G.root;
-    root.querySelectorAll("[data-snack-score]").forEach((el) => { el.textContent = String(G.score); });
-    root.querySelectorAll("[data-snack-best]").forEach((el) => { el.textContent = String(G.best); });
-    root.querySelectorAll("[data-snack-plays]").forEach((el) => { el.textContent = `${G.playsLeft} of ${G.perDay}`; });
-    const pct = Math.max(0, Math.min(100, Math.round(G.score / Math.max(1, G.goal) * 100)));
-    root.querySelectorAll("[data-snack-bar]").forEach((el) => {
-      el.setAttribute("aria-valuenow", String(pct));
-      const fill = el.querySelector(".fill");
-      if (fill) fill.style.width = pct + "%";
-    });
-    const running = G.state === "running", paused = G.state === "paused";
-    const finished = G.state === "ended";
-    root.querySelectorAll('[data-snack-act="start"]').forEach((b) => {
-      b.disabled = G.recording || !(G.state === "ready" || finished) || G.playsLeft <= 0;
-      b.textContent = finished ? "Play again" : "Start";
-    });
-    root.querySelectorAll('[data-snack-act="pause"]').forEach((b) => {
-      b.disabled = !(running || paused);
-      b.textContent = paused ? "Resume" : "Pause";
+    const reward = G.gi.gold_on === false ? "" : ` · +${G.gi.gold_reward || 2} gold`;
+    G.frame.hud({
+      score: G.score, best: G.best, pct: G.score / Math.max(1, G.goal) * 100,
+      goal: G.score >= G.goal ? "Goal reached!" : `Goal ${G.goal}${reward}`,
     });
   }
 
-  function updateOverlay(G) {
-    const box = document.getElementById("snack-overlay");
-    if (!box) return;
-    const esc = HH.esc;
-    if (G.state === "running") {
-      box.classList.add("hidden");
-      box.innerHTML = "";
-      return;
-    }
-    box.classList.remove("hidden");
-    if (G.state === "ready") {
-      box.innerHTML = G.playsLeft <= 0
-        ? `<div class="snack-card nap"><b class="snack-title">Nap time!</b><span class="snack-line tired">Your pet is tired, play again tomorrow.</span></div>`
-        : `<div class="snack-card"><b class="snack-title">Ready?</b>` +
-          `<span>Press <b>Start</b>. Turn with the arrow keys or W A S D, or swipe / tap the arrows.</span></div>`;
-    } else if (G.state === "paused") {
-      box.innerHTML = `<div class="snack-card"><b class="snack-title">Paused</b><span>Press <b>Resume</b> to keep going.</span></div>`;
+  const treats = (n) => `${n} ${n === 1 ? "treat" : "treats"}`;
+  const playsLine = (G) => (G.playsLeft > 0 ? `${G.playsLeft} of ${G.perDay} plays left today.` : "Your pet is tired, play again tomorrow.");
+
+  function showMenu(G, wait) {
+    const off = G.playsLeft <= 0;
+    if (G.state === "paused") {
+      G.frame.menu({ title: "Paused", big: treats(G.score), text: "Your pet is waiting.", go: "Keep going" });
+    } else if (G.state === "ready") {
+      G.frame.menu({ title: off ? "Nap time!" : "Snack trail", big: off ? "All played out" : "Ready?", text: off ? playsLine(G) : `Goal: ${G.goalText}. ${playsLine(G)}`, go: "Play", off });
     } else {
       const r = G.recordResult;
       let line;
       if (G.recording) line = "Counting your treats...";
       else if (G.recordError) line = G.recordError;
-      else if (r && r.gold > 0) line = `Goal reached! +${r.gold} gold.`;
-      else if (r && r.goal_met) line = G.gi.gold_on ? "Goal reached! Today's gold for Snack trail is already in the bag." : "Goal reached!";
-      else line = G.score > 0 ? "Every treat counts. Ready for another go?" : "Every trail starts with one step. Ready for another go?";
-      const tired = !G.recording && !G.recordError && G.playsLeft <= 0;
-      const treats = `${G.score} ${G.score === 1 ? "treat" : "treats"}`;
-      box.innerHTML = `<div class="snack-card nap"><b class="snack-title">Nap time!</b>` +
-        `<span class="snack-score">${esc(treats)}</span><span class="snack-line">${esc(line)}</span>` +
-        (tired ? `<span class="snack-line tired">Your pet is tired, play again tomorrow.</span>` : "") + `</div>`;
+      else {
+        if (r && r.gold > 0) line = `Goal reached! +${r.gold} gold.`;
+        else if (r && r.goal_met) line = G.gi.gold_on ? "Goal reached! Today's gold for Snack trail is already in the bag." : "Goal reached!";
+        else line = G.score > 0 ? "Every treat counts." : "Every trail starts with one step.";
+        line = `${G.newBest ? "New best! " : ""}${line} ${playsLine(G)}`;
+      }
+      G.frame.menu({ title: "Nap time!", big: treats(G.score), text: line, go: "Play again", off: off || G.recording, wait });
     }
   }
 
-  function startRound(G) {
-    if (!G || G.removed || G.recording) return;
-    if (G.state === "running" || G.state === "paused") return;
-    if (G.playsLeft <= 0) { updateOverlay(G); return; }
-    resetRound(G);
-    if (audio()) { audio().start(); audio().play("start"); }
-    G.state = "running";
-    updateHud(G);
-    updateOverlay(G);
-    draw(G);
-  }
-
-  function togglePause(G) {
-    if (!G || G.removed) return;
-    if (G.state === "running") {
-      G.state = "paused";
-      if (audio()) audio().pause();
-      updateHud(G);
-      updateOverlay(G);
-    } else if (G.state === "paused") {
+  function go(G) {
+    if (G.removed || G.recording || G.state === "running") return;
+    if (G.state === "paused") {
       if (audio()) audio().resume();
-      G.state = "running";
-      G.lastTs = 0;
+    } else {
+      if (G.playsLeft <= 0) return;
+      resetRound(G);
+      if (audio()) { audio().start(); audio().play("start"); }
       updateHud(G);
-      updateOverlay(G);
     }
+    G.state = "running";
+    G.lastTs = 0;
+    G.frame.play();
+  }
+
+  function pause(G) {
+    if (G.removed || G.state !== "running") return;
+    G.state = "paused";
+    if (audio()) audio().pause();
+    showMenu(G);
   }
 
   function endRound(G) {
-    if (audio()) audio().play("bump");
+    if (audio()) { audio().play("bump"); audio().pause(); }
     G.state = "ended";
     G.queue = [];
     G.recording = true;
     G.recordError = "";
-    updateHud(G);
-    updateOverlay(G);
+    G.newBest = G.score > G.best;
     draw(G);
+    showMenu(G, true);
     recordPlay(G);
   }
 
@@ -543,11 +480,9 @@
       const res = await HH.api("POST", "/game/play", { game: "snack_trail", score: G.score });
       G.recordResult = res;
       await HH.reloadPayload();
-      const st = HH._roomState().state;
-      const goldNum = document.querySelector(".game-head .pill.gold .num");
-      if (goldNum && st.me) goldNum.textContent = st.me.gold || 0;
       if (G.removed) {
-        // Done was pressed while the round was still saving: refresh the page it went back to.
+        // Back to pet was pressed while the round was still saving: refresh the page it went back to.
+        const st = HH._roomState().state;
         if (st.payload && st.tab === "pet" && !st.playGame) HH.rerender();
         return;
       }
@@ -563,148 +498,61 @@
       } catch (e) { /* keep the friendly message */ }
     } finally {
       if (!G.removed) {
-        if (G.recordError) G.recordResult = null;
+        if (G.recordError) { G.recordResult = null; G.newBest = false; }
         G.recording = false;
         updateHud(G);
-        updateOverlay(G);
-        draw(G);
+        showMenu(G);
       }
     }
   }
 
-  function exitGame(G) {
+  function exitGame() {
     teardown();
-    const st = HH._roomState().state;
-    st.playGame = null;
+    HH._roomState().state.playGame = null;
     HH.rerender();
+    window.scrollTo(0, 0);
   }
 
-  function teardown() {
+  function teardown(again) {
     const G = game;
     if (!G) return;
     if (audio()) audio().stop();
     G.removed = true;
     if (G.raf) cancelAnimationFrame(G.raf);
-    G.listeners.forEach(([t, type, fn, opts]) => { try { t.removeEventListener(type, fn, opts); } catch (e) { /* ignore */ } });
-    G.listeners = [];
-    if (G.mq && G.mqHandler) { try { G.mq.removeEventListener("change", G.mqHandler); } catch (e) { /* ignore */ } }
+    G.frame.destroy(again);
     game = null;
-  }
-
-  function bindInput(G) {
-    const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); G.listeners.push([target, type, fn, opts]); };
-    on(window, "keydown", (e) => {
-      if (G.removed) return;
-      const t = e.target;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-      const dir = KEY_DIR[e.key];
-      if (dir) {
-        if (G.state === "running") { e.preventDefault(); turn(G, dir); }
-        else if (e.key.indexOf("Arrow") === 0) e.preventDefault();
-        return;
-      }
-      if (e.key === " " || e.key === "Spacebar" || e.key === "p" || e.key === "P") {
-        if (t && t.tagName === "BUTTON") return;
-        e.preventDefault();
-        if (G.state === "running" || G.state === "paused") togglePause(G);
-        else startRound(G);
-      }
-    });
-    // Arrow buttons turn the moment they're pressed (a click only fires after the finger lifts).
-    on(G.root, "pointerdown", (e) => {
-      const dirBtn = e.target.closest("[data-snack-dir]");
-      if (dirBtn && G.root.contains(dirBtn)) { e.preventDefault(); turn(G, dirBtn.dataset.snackDir); }
-    });
-    on(G.root, "click", (e) => {
-      const audioBtn = e.target.closest("[data-snack-audio]");
-      if (audioBtn && G.root.contains(audioBtn) && audio()) {
-        e.preventDefault();
-        const kind = audioBtn.dataset.snackAudio;
-        const on = audio().toggle(kind, G.state === "running");
-        G.root.querySelectorAll(`[data-snack-audio="${kind}"]`).forEach((b) => {
-          b.setAttribute("aria-pressed", String(on));
-          b.classList.toggle("ghost", !on);
-          b.textContent = `${kind === "music" ? "Music" : "Sounds"} ${on ? "on" : "off"}`;
-        });
-        return;
-      }
-      const dirBtn = e.target.closest("[data-snack-dir]");
-      if (dirBtn && G.root.contains(dirBtn)) { e.preventDefault(); if (e.detail === 0) turn(G, dirBtn.dataset.snackDir); return; }
-      const actBtn = e.target.closest("[data-snack-act]");
-      if (!actBtn || !G.root.contains(actBtn) || actBtn.disabled) return;
-      e.preventDefault();
-      const a = actBtn.dataset.snackAct;
-      if (a === "start") startRound(G);
-      else if (a === "pause") togglePause(G);
-      else if (a === "done") exitGame(G);
-    });
-    let sx = 0, sy = 0, tracking = false;
-    on(G.canvas, "touchstart", (e) => {
-      const t = e.changedTouches[0];
-      sx = t.clientX; sy = t.clientY; tracking = true;
-    }, { passive: true });
-    // Turn as soon as the finger has moved far enough (no waiting for it to lift);
-    // keep tracking from there so one long swipe can turn again.
-    on(G.canvas, "touchmove", (e) => {
-      if (!tracking) return;
-      e.preventDefault();
-      const t = e.changedTouches[0];
-      const dx = t.clientX - sx, dy = t.clientY - sy;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < 14) return;
-      turn(G, Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
-      sx = t.clientX; sy = t.clientY;
-    }, { passive: false });
-    on(G.canvas, "touchend", () => { tracking = false; });
-    on(G.canvas, "touchcancel", () => { tracking = false; });
-    on(document, "visibilitychange", () => {
-      if (document.hidden && G.state === "running") {
-        G.state = "paused";
-        updateHud(G);
-        updateOverlay(G);
-      }
-    });
-    if (window.matchMedia) {
-      G.mq = window.matchMedia(PORTRAIT_MQ);
-      G.mqHandler = () => {
-        if (G.removed) return;
-        if (isPortrait() !== G.portrait) { teardown(); HH.rerender(); }
-      };
-      if (G.mq.addEventListener) G.mq.addEventListener("change", G.mqHandler);
-    }
   }
 
   HH.initGame = function (gameId) {
     if (gameId !== "snack_trail") return;
-    teardown();
-    const root = document.getElementById("snack-trail");
-    const canvas = document.getElementById("snack-canvas");
-    if (!root || !canvas) return;
+    teardown(true);
+    if (!document.querySelector(".game-full")) return;
     const st = HH._roomState().state;
     const payload = st.payload || {}, me = st.me || {};
     const pg = payload.games || {};
     const meta = (pg.list || []).find((g) => g.id === "snack_trail") || {};
     const pet = (payload.pets || []).find((p) => p.player_id === me.id && p.active);
     const G = {
-      root, canvas, ctx: canvas.getContext("2d"),
-      dpr: Math.max(1, Math.min(3, window.devicePixelRatio || 1)),
-      gi: pg, goal: meta.goal || 10,
+      gi: pg, goal: meta.goal || 10, goalText: meta.goal_text || "10 treats",
       playsLeft: pg.plays_left || 0, perDay: pg.plays_per_day || 0, best: meta.best || 0,
-      petImg: null, state: "ready", portrait: isPortrait(),
-      cols: 0, rows: 0, cssW: 0, cssH: 0, bg: null,
-      snake: [], dir: "right", queue: [], pots: [], treat: null,
+      state: "ready", petImg: null, pet: null, bg: null, dpr: 1, px: 2, cols: 0, rows: 0,
+      snake: [], prev: [], dir: "right", queue: [], pots: [], treat: null, eaten: null,
       score: 0, stepMs: BASE_STEP, acc: 0, lastTs: 0, raf: 0,
-      recording: false, recordError: "", recordResult: null,
-      listeners: [], mq: null, mqHandler: null, removed: false,
+      recording: false, recordError: "", recordResult: null, newBest: false, removed: false,
     };
+    G.frame = HH.gameFrame.mount(document, {
+      onDir: (dir) => turn(G, dir), onGo: () => go(G), onPause: () => pause(G), onExit: exitGame,
+      // Between rounds the garden may change shape with the screen; mid-round it only rescales.
+      onLayout: () => { if (G.state === "ready") resetRound(G); else layout(G); },
+      isRunning: () => G.state === "running",
+    });
+    G.ctx = G.frame.canvas.getContext("2d");
     game = G;
-    layoutBoard(G);
     resetRound(G);
     updateHud(G);
-    updateOverlay(G);
-    draw(G);
-    bindInput(G);
+    showMenu(G);
     G.raf = requestAnimationFrame((t) => frame(G, t));
-    if (pet) loadPetImage(pet).then((img) => { if (game === G) { G.petImg = img; draw(G); } });
+    if (pet) loadPetImage(pet).then((img) => { if (game === G) { G.petImg = img; layout(G); } });
   };
 
   // Read-only view of the mounted Snack trail state (handy for tests and debugging).
