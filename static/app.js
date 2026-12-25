@@ -48,7 +48,7 @@
     me: null,
     edit: {}, // which GM row is being edited, by kind
     menuOpen: false, // the folded menu on phones
-    playGame: null, // open pet mini game (full-width panel on the Pet tab)
+    playGame: null, // open pet mini game (full screen, from the Pet tab)
   };
   const root = document.getElementById("app") || document.getElementById("party");
   const HH = (window.HH = window.HH || {});
@@ -419,18 +419,9 @@
     if (needsCreator(me)) { root.innerHTML = renderCreator(); return; }
     // The drawing studio takes the whole screen.
     if (inStudio()) { root.innerHTML = renderTab("workshop"); bindForge(); return; }
-    // A pet mini game opens full width in a panel with Start, Pause and Done (games.js).
+    // A pet mini game takes the whole screen too (gameframe.js and games.js).
     if (state.tab === "pet" && state.playGame && HH.renderPetGame) {
-      const glp = levelProgress(me.xp);
-      root.innerHTML = `
-        <header class="app-header game-head">
-          <div class="brand"><span class="logo">${logoSvg()}</span> Habit Hero</div>
-          <div class="hero-chip">
-            <span class="pill hero">${esc(me.name)} · Lv <span class="num">${glp.level}</span></span>
-            <span class="pill gold"><span class="num">${me.gold || 0}</span> gold</span>
-          </div>
-        </header>
-        <div class="game-view">${HH.renderPetGame(ctx(), state.playGame)}</div>`;
+      root.innerHTML = HH.renderPetGame(ctx(), state.playGame);
       if (HH.initGame) HH.initGame(state.playGame);
       return;
     }
@@ -3327,7 +3318,7 @@
     if (freshening || state.view !== "app" || !state.token || !state.payload) return;
     // Don't wipe a half-filled form, a drawing, a pet game, a pet care session, an open field guide or a half-typed message.
     const msgDraft = document.querySelector('[data-form="message"] textarea');
-    if (!manual && (busyTyping() || state.tab === "workshop" || document.querySelector(".game-board-wrap") ||
+    if (!manual && (busyTyping() || state.tab === "workshop" || document.querySelector(".game-full") ||
         document.querySelector(".pet-stage.brushing, .train-dock, .fg-overlay") || (msgDraft && msgDraft.value.trim()))) return;
     freshening = true;
     try {

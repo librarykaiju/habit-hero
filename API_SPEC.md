@@ -136,9 +136,11 @@ completed practice, like a mini-game score).
 
 ## Pet mini games
 
-Snack trail is built first (16×12 garden on computers/tablets, 10×14 portrait garden
-on phones under 600 px, both drawn at 2×). Road crossing and Paddle play are listed
-as coming soon.
+Snack trail is built first (a 16×12 garden on wide screens, 10 wide by 9 to 14 tall on
+upright ones, scaled to fit). Road crossing and Paddle play are listed as coming soon.
+Games play full screen inside `HH.gameFrame` (`static/gameframe.js`): the top bar, the
+thumb pad for touch, W A S D and arrow keys, and the menu before, between and during
+rounds. Its header comment lists what a new game gives it and gets back.
 
 - `GET /api/payload` includes `games`: `{enabled, plays_per_day, plays_left,
   played_today, gold_on, gold_reward, list: [{id, name, blurb, goal, goal_text,
