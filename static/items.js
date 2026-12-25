@@ -96,13 +96,32 @@
   }
   HH.itemSvg = itemSvg;
 
+  // A habit trophy on its wooden stand, so it never looks like the same gear
+  // from loot. Only for pictures: on the hero a trophy looks like normal gear.
+  function trophySvg(item) {
+    const svg = itemSvg(item);
+    const size = +(/viewBox="0 0 (\d+)/.exec(svg) || [])[1];
+    if (!size) return svg;
+    // Drop the item until its lowest pixel touches the stand.
+    const bottom = Math.max(...[...svg.matchAll(/ y="(\d+)"/g)].map((m) => +m[1])) + 1;
+    const drop = ((size - bottom) * 12) / size;
+    const ink = "#232136";
+    const box = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+    const stand = box(3, 12, 12, 3, ink) + box(4, 13, 10, 1, "#a8743e")
+      + box(1, 14, 16, 4, ink) + box(2, 15, 14, 2, "#8f5a2f")
+      + box(6, 15, 6, 1, "#f8e08a") + box(6, 16, 6, 1, "#e9b82f");
+    return `<svg viewBox="0 0 18 18" shape-rendering="crispEdges" role="img" aria-label="${HH.esc ? HH.esc(`${item.name}, trophy`) : ""}" xmlns="http://www.w3.org/2000/svg">${stand}`
+      + `<svg x="3" y="${drop}" width="12" height="12" viewBox="0 0 ${size} ${size}">${svg.replace(/^<svg[^>]*>|<\/svg>$/g, "")}</svg></svg>`;
+  }
+  HH.trophySvg = trophySvg;
+
   // ------------------------------------------------------------------ Inventory tab
 
   const SLOT_LABELS = { head: "Head", body: "Body", weapon: "Weapon", offhand: "Off-hand", back: "Back", feet: "Feet", gloves: "Gloves" };
 
   function tile(c, i, opts) {
     return `<div class="item-tile rarity-${c.esc(i.rarity)} ${i.equipped ? "equipped" : ""}">
-      <div class="icon">${itemSvg(i)}</div>
+      <div class="icon">${i.trophy ? trophySvg(i) : itemSvg(i)}</div>
       <div class="nm">${c.esc(i.name)}</div>
       <div class="rar">${c.esc(i.rarity)} · ${c.esc(SLOT_LABELS[i.slot] || i.slot)}</div>
       ${opts && opts.actions ? opts.actions : ""}
@@ -120,6 +139,10 @@
     }).join("");
     const groups = [["Trophies", mine.filter((i) => i.source === "trophy")], ["Gear", mine.filter((i) => i.source !== "trophy")]];
     const trophies = (st.payload.trophies || []).filter((t) => t.player_id === me.id);
+    const shelfPic = (t) => {
+      const i = mine.find((x) => x.source === "trophy" && x.source_ref === t.habit_id);
+      return i ? trophySvg(i) : "";
+    };
     const bag = mine.length ? groups.filter(([, list]) => list.length).map(([label, list]) => `
       <div class="section-head"><h4>${label}</h4><span class="muted small-text">${c.plural(list.length, "item")}</span></div>
       <div class="item-grid">${list.map((i) => tile(c, i, {
@@ -131,8 +154,8 @@
       <div class="stack">
         ${c.panel("Equipped", c.PILLS[6], `~/heroes/${c.slug(me.name)}.gear`, `<div class="slot-grid">${slots}</div>
           <p class="muted small-text" style="margin-top:.6rem">Gear is just for looks. It never changes XP, gold or stats.</p>`)}
-        ${c.panel("Trophy shelf", c.PILLS[3], "~/trophies/shelf.txt", trophies.length ? `<div class="table-wrap"><table><thead><tr><th>Habit</th><th>Weeks</th><th>Tier</th></tr></thead><tbody>
-          ${trophies.map((t) => `<tr><td>${c.esc(t.habit)}</td><td class="num">${t.weeks}</td><td>${c.esc(t.material || "")}</td></tr>`).join("")}</tbody></table></div>
+        ${c.panel("Trophy shelf", c.PILLS[3], "~/trophies/shelf.txt", trophies.length ? `<div class="table-wrap"><table><thead><tr><th aria-label="Trophy"></th><th>Habit</th><th>Weeks</th><th>Tier</th></tr></thead><tbody>
+          ${trophies.map((t) => `<tr><td class="shelf-pic">${shelfPic(t)}</td><td>${c.esc(t.habit)}</td><td class="num">${t.weeks}</td><td>${c.esc(t.material || "")}</td></tr>`).join("")}</tbody></table></div>
           <p class="muted small-text">Trophies upgrade at 4, 10, 25 and 52 total weeks: leather, iron, gold, crystal, ember.</p>`
           : `<p class="empty">Reach a habit's weekly aim to earn its trophy.</p>`)}
       </div>
