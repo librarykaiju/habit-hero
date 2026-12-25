@@ -1,14 +1,16 @@
 """Habit Hero pet mini games: short arcade rounds starring the player's own pet.
 
 Rules (see the handoff section "Next feature: pet mini games"):
-- Snack trail is built first (snake style): the pet moves one cell per step on a garden
-  grid (16 x 12 on computers/tablets, 10 x 14 portrait on phones under 600 px, both
-  drawn at 2x), eats treats that appear one at a time, and each treat adds a buddy
-  heart to the line following it. Speed starts about 250 ms a step and rises a little
-  every 5 treats, never faster than 120 ms. Hitting a wall, a flowerpot or the line
-  ends the round with a friendly "Nap time!" card. Road crossing and Paddle play are
-  listed as coming soon until built.
-- No punishment: a bad score never takes anything away. No lives, no cost.
+- Snack trail (snake style): the pet eats treats that appear one at a time in a garden, and
+  each treat adds a buddy heart to the line following it. It speeds up a little every 5
+  treats. Hitting a wall, a flowerpot or the line ends the round.
+- Castle crossing (id road_crossing, frogger style): the pet hops from the forest to a royal
+  bed past coaches, hay wagons, baby dragons and wisps, and rides flying carpets over a moat.
+  Three tries a round, and everything speeds up a little with each bed.
+- Every round ends with a friendly "Nap time!" card. Paddle play is listed as coming soon
+  until it is built.
+- No punishment: a bad score never takes anything away. A round's
+  tries cost nothing.
 - A recorded round counts as the pet's daily play (pets._care with PLAY_HAPPY / PLAY_BOND,
   the same once-a-day rule as the Pat / Play button).
 - Small gold reward: reaching a game's goal score earns +2 gold, at most once a day across
@@ -37,8 +39,8 @@ GAMES = [
         "goal": 10, "goal_text": "10 treats", "unit": "treat", "max_score": 200, "built": True,
     },
     {
-        "id": "road_crossing", "name": "Road crossing", "blurb": "Hop past laundry and toys.",
-        "goal": 3, "goal_text": "3 beds", "unit": "bed", "max_score": 999, "built": False,
+        "id": "road_crossing", "name": "Castle crossing", "blurb": "Hop past dragons to the royal bed.",
+        "goal": 3, "goal_text": "3 beds", "unit": "bed", "max_score": 999, "built": True,
     },
     {
         "id": "paddle_play", "name": "Paddle play", "blurb": "Bat yarn with a sleepy cat.",

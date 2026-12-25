@@ -136,10 +136,11 @@ completed practice, like a mini-game score).
 
 ## Pet mini games
 
-Snack trail is built first (a 16×12 garden on wide screens, 10 wide by 9 to 14 tall on
-upright ones, scaled to fit). Road crossing and Paddle play are listed as coming soon.
+Snack trail (`snack_trail`: a 16×12 garden on wide screens, 10 wide by 9 to 14 tall on
+upright ones, scaled to fit) and Castle crossing (`road_crossing`: 11 rows, 9 to 15 wide,
+three tries a round) are built. Paddle play is listed as coming soon.
 Games play full screen inside `HH.gameFrame` (`static/gameframe.js`): the top bar, the
-thumb pad for touch, W A S D and arrow keys, and the menu before, between and during
+handheld console look with its cross pad for touch, W A S D and arrow keys, and the menu before, between and during
 rounds. Its header comment lists what a new game gives it and gets back.
 
 - `GET /api/payload` includes `games`: `{enabled, plays_per_day, plays_left,
@@ -148,7 +149,7 @@ rounds. Its header comment lists what a new game gives it and gets back.
   player only. Rounds are counted per game: each game's `plays_left` is its own, and the
   top-level `plays_left` and `played_today` add the games up. `gold_today` (also at the
   top level) is true once any game has paid today. `tired` is the line to show when a
-  game's rounds are used up, such as "Sproutle is tired of Snack trail today. Try Road
+  game's rounds are used up, such as "Sproutle is tired of Snack trail today. Try Castle
   crossing!", or `""`.
 - `POST /api/game/play` `{game, score}` validates the game (unknown or unbuilt games
   and scores that are not whole numbers in `0..max_score` are 400), enforces

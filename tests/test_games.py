@@ -9,7 +9,6 @@ import time
 import unittest
 import urllib.request
 from datetime import date, timedelta
-from unittest import mock
 from urllib.error import HTTPError
 
 import games
@@ -76,7 +75,7 @@ class TestSnackTrailRules(GamesCase):
         self.assertEqual(snack["goal"], 10)
         self.assertEqual(games.GAME_BY_ID["road_crossing"]["goal"], 3)
         self.assertEqual(games.GAME_BY_ID["paddle_play"]["goal"], 1)
-        self.assertFalse(games.GAME_BY_ID["road_crossing"]["built"])
+        self.assertTrue(games.GAME_BY_ID["road_crossing"]["built"])
         self.assertFalse(games.GAME_BY_ID["paddle_play"]["built"])
         # 9 treats: no gold. 10 treats: +2 gold.
         res = self.play(9, today=date(2026, 12, 22))
@@ -113,48 +112,47 @@ class TestSnackTrailRules(GamesCase):
         for i in range(5):
             res = self.play(i, today=day)
             self.assertEqual(res["plays_left"], 4 - i)
-        self.assertEqual(games.player_games(self.conn, self.kid, day)["plays_left"], 0)
+        self.assertEqual(games.player_games(self.conn, self.kid, day)["list"][0]["plays_left"], 0)
         with self.assertRaises(ValueError) as ctx:
             self.play(3, today=day)
-        self.assertIn("Sproutle is tired of Snack trail today. Play again tomorrow.", str(ctx.exception))
+        self.assertIn("Sproutle is tired of Snack trail today. Try Castle crossing!", str(ctx.exception))
         # a rejected extra play writes nothing
         self.assertEqual(len(self.ledger_rows()), 5)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM game_plays").fetchone()["c"], 5)
         # next day resets
-        self.assertEqual(games.player_games(self.conn, self.kid, day + timedelta(days=1))["plays_left"], 5)
+        self.assertEqual(games.player_games(self.conn, self.kid, day + timedelta(days=1))["list"][0]["plays_left"], 5)
         self.play(1, today=day + timedelta(days=1))
 
     def test_two_games_share_gold_but_not_rounds(self):
         day = date(2026, 12, 22)
-        with mock.patch.dict(games.GAME_BY_ID["road_crossing"], {"built": True}):
-            heroes.save_settings(self.conn, {"game_plays_per_day": 2}, self.gm)
-            # gold is paid once a day, whichever game reaches its goal first
-            self.assertEqual(self.play(12, today=day)["gold"], 2)
-            res = self.play(3, game="road_crossing", today=day)
-            self.assertTrue(res["goal_met"])
-            self.assertEqual(res["gold"], 0)
-            self.assertEqual(self.row(self.kid_id)["gold"], 2)
-            pg = games.player_games(self.conn, self.kid, day)
-            self.assertTrue(pg["gold_today"])
-            self.assertEqual([g["gold_today"] for g in pg["list"]], [True, True, True])
-            # rounds are counted per game, and a tired pet points to the other game
-            res = self.play(4, today=day)
-            self.assertEqual(res["plays_left"], 0)
-            self.assertEqual(res["tired"], "Sproutle is tired of Snack trail today. Try Road crossing!")
-            with self.assertRaises(ValueError) as ctx:
-                self.play(4, today=day)
-            self.assertEqual(str(ctx.exception), res["tired"])
-            pg = games.player_games(self.conn, self.kid, day)
-            self.assertEqual([g["plays_left"] for g in pg["list"]], [0, 1, 0])
-            self.assertEqual([bool(g["tired"]) for g in pg["list"]], [True, False, False])
-            self.assertEqual((pg["plays_left"], pg["played_today"]), (1, 3))
-            # both used up
-            res = self.play(1, game="road_crossing", today=day)
-            self.assertEqual(res["tired"], "Sproutle is tired of games today. Play again tomorrow.")
-            # a new day pays again, and the other game can be the one that earns it
-            res = self.play(3, game="road_crossing", today=day + timedelta(days=1))
-            self.assertEqual(res["gold"], 2)
-            self.assertEqual(res["tired"], "")
+        heroes.save_settings(self.conn, {"game_plays_per_day": 2}, self.gm)
+        # gold is paid once a day, whichever game reaches its goal first
+        self.assertEqual(self.play(12, today=day)["gold"], 2)
+        res = self.play(3, game="road_crossing", today=day)
+        self.assertTrue(res["goal_met"])
+        self.assertEqual(res["gold"], 0)
+        self.assertEqual(self.row(self.kid_id)["gold"], 2)
+        pg = games.player_games(self.conn, self.kid, day)
+        self.assertTrue(pg["gold_today"])
+        self.assertEqual([g["gold_today"] for g in pg["list"]], [True, True, True])
+        # rounds are counted per game, and a tired pet points to the other game
+        res = self.play(4, today=day)
+        self.assertEqual(res["plays_left"], 0)
+        self.assertEqual(res["tired"], "Sproutle is tired of Snack trail today. Try Castle crossing!")
+        with self.assertRaises(ValueError) as ctx:
+            self.play(4, today=day)
+        self.assertEqual(str(ctx.exception), res["tired"])
+        pg = games.player_games(self.conn, self.kid, day)
+        self.assertEqual([g["plays_left"] for g in pg["list"]], [0, 1, 0])
+        self.assertEqual([bool(g["tired"]) for g in pg["list"]], [True, False, False])
+        self.assertEqual((pg["plays_left"], pg["played_today"]), (1, 3))
+        # both used up
+        res = self.play(1, game="road_crossing", today=day)
+        self.assertEqual(res["tired"], "Sproutle is tired of games today. Play again tomorrow.")
+        # a new day pays again, and the other game can be the one that earns it
+        res = self.play(3, game="road_crossing", today=day + timedelta(days=1))
+        self.assertEqual(res["gold"], 2)
+        self.assertEqual(res["tired"], "")
 
     def test_games_per_day_setting_and_off(self):
         heroes.save_settings(self.conn, {"game_plays_per_day": 2}, self.gm)
@@ -227,7 +225,7 @@ class TestSnackTrailRules(GamesCase):
             with self.assertRaises(ValueError):
                 games.record_play(self.conn, self.kid, bad, 5)
         with self.assertRaises(ValueError):
-            self.play(5, game="road_crossing")  # coming soon
+            self.play(5, game="paddle_play")  # coming soon
         for bad_score in (-1, -50, 201, 999999, 1.5, "1.5", "abc", "", None, True, False, [], {}):
             with self.assertRaises(ValueError, msg=f"score {bad_score!r}"):
                 self.play(bad_score)
@@ -247,11 +245,12 @@ class TestSnackTrailRules(GamesCase):
         self.assertEqual(snack["best"], 14)
         self.assertEqual(snack["goal"], 10)
         self.assertTrue(snack["built"])
-        self.assertEqual([g["built"] for g in pg["list"]], [True, False, False])
+        self.assertEqual([g["built"] for g in pg["list"]], [True, True, False])
         self.assertEqual(pg["gold_reward"], 2)
         self.assertTrue(snack["gold_today"])
         self.assertEqual(pg["plays_per_day"], 5)
-        self.assertEqual(pg["plays_left"], 2)
+        self.assertEqual(snack["plays_left"], 2)
+        self.assertEqual(pg["plays_left"], 7)  # both built games together
         # another kid sees none of those plays
         n = heroes.now_iso()
         other = self.conn.execute(
@@ -260,7 +259,7 @@ class TestSnackTrailRules(GamesCase):
         heroes.backfill_player_extras(self.conn)
         other_row = self.row(other)
         og = games.player_games(self.conn, other_row, day)
-        self.assertEqual(og["plays_left"], 5)
+        self.assertEqual([g["plays_left"] for g in og["list"]], [5, 5, 0])
         self.assertEqual(og["played_today"], 0)
         self.assertEqual(next(g for g in og["list"] if g["id"] == "snack_trail")["best"], 0)
         # the payload includes games for the signed-in player
@@ -363,7 +362,7 @@ class TestGamesApi(unittest.TestCase):
         self.assertEqual(payload["me"]["gold"], 2)
         snack = next(g for g in payload["games"]["list"] if g["id"] == "snack_trail")
         self.assertEqual(snack["best"], 12)
-        self.assertEqual(payload["games"]["plays_left"], 4)
+        self.assertEqual(snack["plays_left"], 4)
         self.assertTrue(payload["games"]["enabled"])
         game_rows = [l for l in payload["ledger"] if l["kind"] == "game"]
         self.assertEqual(len(game_rows), 1)
@@ -379,13 +378,13 @@ class TestGamesApi(unittest.TestCase):
         self.assertEqual(payload["me"]["gold"], 2)
         snack = next(g for g in payload["games"]["list"] if g["id"] == "snack_trail")
         self.assertEqual(snack["best"], 15)
-        self.assertEqual(payload["games"]["plays_left"], 3)
+        self.assertEqual(snack["plays_left"], 3)
 
     def test_play_endpoint_rejects_bad_input_and_respects_caps_and_settings(self):
         token, pid = self.bootstrap()
         with heroes._db_lock, heroes._conn() as conn:
             conn.execute("UPDATE pets SET line='sproutle', stage='grown', name='Sproutle' WHERE player_id=?", (pid,))
-        for body in ({"game": "nope", "score": 1}, {"game": "road_crossing", "score": 3},
+        for body in ({"game": "nope", "score": 1}, {"game": "paddle_play", "score": 1},
                      {"game": "snack_trail", "score": -1}, {"game": "snack_trail", "score": 100000},
                      {"game": "snack_trail", "score": 1.5}, {"game": "snack_trail", "score": "abc"},
                      {"game": "snack_trail"}):

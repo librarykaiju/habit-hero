@@ -1,7 +1,9 @@
 // Habit Hero game frame: the full-screen shell every pet mini game plays in.
 // It owns the top bar, the free area for the game's canvas, the thumb pad, the
 // keys, and the menu before, between and during rounds. Rules, drawing and
-// scoring stay in each game (Snack trail is in games.js).
+// scoring stay in each game (games.js runs the rounds, castle.js is Castle crossing).
+// On touch screens the frame looks like a handheld console: a gray shell, a dark
+// screen edge and a cross pad. Every game gets that look from here.
 //
 //   root.innerHTML = HH.gameFrame.html({ name, icon, pet, how: { touch, keys }, extra, label })
 //   const f = HH.gameFrame.mount(root, { onDir, onGo, onPause, onExit, onLayout, isRunning })
@@ -9,7 +11,7 @@
 //                   Repeats are passed on, so a game that wants them ignored does it itself.
 //     onGo()        Play, Play again or Keep going (also Space and Enter)
 //     onPause()     the pause button, Space, P, Escape, Back, or the app going to the background
-//     onExit()      Back to pet
+//     onExit(back)  Back to pet; back is true for the browser's Back or an edge swipe
 //     onLayout()    the free area changed size: read f.size() and redraw
 //     isRunning()   true while a round is being played
 //   f.canvas  f.stage  f.extra  f.size()  f.hud({ score, pct, goal, best })
@@ -22,15 +24,20 @@
     w: "up", s: "down", a: "left", d: "right",
   };
   const MUSIC_CREDIT = `Music: <a href="https://opengameart.org/content/peaceful-times" target="_blank" rel="noopener">“Peaceful Times”</a> by Marcelo Fernández, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC-BY 4.0</a>`;
+  const SHELL = "#cdc8da"; // the console's gray, also in app.css
   const MASH_MS = 500; // thumbs are still busy when a round ends: ignore Play again this long
   const audio = () => HH.gameAudio || null;
 
-  const wedge = (dir, shape, arrow) => `<g data-pad="${dir}"><path d="${shape}"/><path class="arrow" d="${arrow}"/></g>`;
-  const PAD = `<svg viewBox="0 0 300 190" aria-hidden="true">
-    ${wedge("up", "M8 3H292L172 80H128Z", "M150 22l20 26h-40z")}
-    ${wedge("down", "M8 187H292L172 110H128Z", "M150 168l20-26h-40z")}
-    ${wedge("left", "M3 8V182L122 105V85Z", "M24 95l28-21v42z")}
-    ${wedge("right", "M297 8V182L178 105V85Z", "M276 95l-28-21v42z")}</svg>`;
+  // The cross pad: each arm lights up while it is pressed.
+  const PAD = `<svg viewBox="0 0 200 200" aria-hidden="true">
+    <path fill="#a49fb8" d="M62 0H138V6H144V56H194V62H200V138H194V144H144V194H138V200H62V194H56V144H6V138H0V62H6V56H56V6H62Z"/>
+    <path fill="#232136" d="M66 6H134V10H138V62H190V66H194V134H190V138H138V190H134V194H66V190H62V138H10V134H6V66H10V62H62V10H66Z"/>
+    <g data-pad="up"><rect x="68" y="12" width="64" height="56" fill="#3a3650"/><rect class="hi" x="68" y="12" width="64" height="5" fill="#67618a"/><rect class="lit" x="68" y="12" width="64" height="56" fill="#76f9af"/><g fill="#cdc8da"><rect x="94" y="28" width="12" height="6"/><rect x="88" y="34" width="24" height="6"/><rect x="82" y="40" width="36" height="6"/></g></g>
+    <g data-pad="down"><rect x="68" y="132" width="64" height="56" fill="#3a3650"/><rect class="lit" x="68" y="132" width="64" height="56" fill="#76f9af"/><g fill="#cdc8da"><rect x="82" y="154" width="36" height="6"/><rect x="88" y="160" width="24" height="6"/><rect x="94" y="166" width="12" height="6"/></g></g>
+    <g data-pad="left"><rect x="12" y="68" width="56" height="64" fill="#3a3650"/><rect class="hi" x="12" y="68" width="56" height="5" fill="#67618a"/><rect class="lit" x="12" y="68" width="56" height="64" fill="#76f9af"/><g fill="#cdc8da"><rect x="28" y="94" width="6" height="12"/><rect x="34" y="88" width="6" height="24"/><rect x="40" y="82" width="6" height="36"/></g></g>
+    <g data-pad="right"><rect x="132" y="68" width="56" height="64" fill="#3a3650"/><rect class="hi" x="132" y="68" width="56" height="5" fill="#67618a"/><rect class="lit" x="132" y="68" width="56" height="64" fill="#76f9af"/><g fill="#cdc8da"><rect x="154" y="82" width="6" height="36"/><rect x="160" y="88" width="6" height="24"/><rect x="166" y="94" width="6" height="12"/></g></g>
+    <rect x="68" y="68" width="64" height="64" fill="#3a3650"/><path fill="#2b2840" d="M88 82H112V88H118V112H112V118H88V112H82V88H88Z"/><rect x="88" y="112" width="24" height="6" fill="#67618a"/></svg>
+    <span class="gf-deco gf-name" aria-hidden="true">HABIT HERO<i></i></span><span class="gf-deco gf-led" aria-hidden="true">ON</span><span class="gf-deco gf-grille" aria-hidden="true"></span>`;
 
   function html(o) {
     const esc = HH.esc;
@@ -104,6 +111,7 @@
         if (dead) return;
         dead = true;
         off.forEach((fn) => fn());
+        if (tint) tint.content = tintWas;
         if (!again && history.state && history.state.game && !root.dataset.back) history.back();
       },
     };
@@ -112,9 +120,14 @@
       if (touch === v) return;
       touch = v;
       root.classList.toggle("touch", v);
+      setTint();
       on.onLayout();
     }
     root.classList.toggle("touch", touch);
+    // The phone's own status bar takes the shell's gray too, where the browser allows it.
+    const tint = document.querySelector('meta[name="theme-color"]'), tintWas = tint && tint.content;
+    const setTint = () => { if (tint) tint.content = touch ? SHELL : tintWas; };
+    setTint();
     // The last thing used decides: a finger brings the pad up, a direction key puts it away.
     listen(root, "pointerdown", (e) => { if (e.pointerType === "touch") setTouch(true); }, true);
 
@@ -182,7 +195,7 @@
       if (b.dataset.gfAudio) { audio().toggle(b.dataset.gfAudio, on.isRunning()); showAudio(); }
       else if (b === go) start();
       else if (b.classList.contains("gf-pause")) on.onPause();
-      else if (b.classList.contains("gf-exit")) on.onExit();
+      else if (b.classList.contains("gf-exit")) on.onExit(false);
     });
 
     // ---- nothing in here scrolls or zooms the page (the menu may scroll on tiny screens)
@@ -195,7 +208,7 @@
       if (history.state && history.state.game) return;
       if (on.isRunning()) { history.pushState({ game: 1 }, ""); on.onPause(); return; }
       root.dataset.back = "1";
-      on.onExit();
+      on.onExit(true);
     });
     listen(document, "visibilitychange", () => { if (document.hidden && on.isRunning()) on.onPause(); });
     listen(window, "resize", () => on.onLayout());

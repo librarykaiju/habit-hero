@@ -1353,21 +1353,45 @@ html:has(.game-full), html:has(.game-full) body { overflow: hidden; overscroll-b
 .gf-goal > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gf-meter { height: 12px; margin-top: 2px; border: 2px solid var(--ink); background: #fff; }
 .gf-meter i { display: block; width: 0; height: 100%; background: #76f9af; }
-.gf-extra { margin-left: auto; }
+.gf-icon:empty { display: none; }
+.gf-extra { display: flex; gap: 3px; margin-left: auto; }
+.gf-extra svg { display: block; width: 20px; height: 20px; }
+.gf-extra .off { opacity: .2; }
 .gf-best { font-size: .8rem; white-space: nowrap; }
 .gf-pause { width: 48px; min-height: 46px; padding: 0; display: grid; place-items: center; flex: none; background: var(--panel); }
 .gf-pause::before { content: ""; width: 14px; height: 16px; border: solid var(--ink); border-width: 0 5px; }
 .gf-stage { grid-area: stage; min-width: 0; min-height: 0; overflow: hidden; display: grid; place-items: center; }
 .gf-stage canvas { display: block; image-rendering: pixelated; }
 .gf-pad {
-  grid-area: pad; display: none; place-items: center; background: var(--paper); border-top: var(--border);
-  padding: .6rem calc(.6rem + env(safe-area-inset-right)) calc(.9rem + env(safe-area-inset-bottom)) .6rem;
+  grid-area: pad; display: none; position: relative; place-items: center; box-shadow: inset 0 -6px #a49fb8;
+  padding: .4rem calc(.6rem + env(safe-area-inset-right)) calc(.7rem + env(safe-area-inset-bottom)) .6rem;
 }
 .touch .gf-pad { display: grid; }
-.gf-pad svg { display: block; width: min(100%, 19rem); height: auto; max-height: 24vh; overflow: visible; }
-.gf-pad path { fill: var(--panel); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
-.gf-pad .on path:first-child { fill: #76f9af; }
-.gf-pad path.arrow { fill: var(--ink); stroke: none; }
+.gf-pad svg { display: block; width: auto; max-width: 100%; height: min(24vh, 13rem); overflow: visible; shape-rendering: crispEdges; }
+.gf-pad .lit { opacity: 0; }
+.gf-pad .on { transform: translateY(2px); }
+.gf-pad .on .lit { opacity: 1; }
+.gf-pad .on .hi { opacity: 0; }
+.gf-pad .on g { fill: var(--ink); }
+/* The handheld console: on touch screens every game sits in a gray shell. */
+html:has(.game-full.touch), html:has(.game-full.touch) body { background: #cdc8da; }
+.game-full.touch { background: #cdc8da; }
+.touch .gf-bar { background: none; border: 0; box-shadow: inset 0 5px #ebe8f2; padding-top: calc(.7rem + env(safe-area-inset-top)); }
+.touch .gf-meter { height: 14px; border-width: 3px; background: #3a3650; }
+.game-full.touch button.gf-pause { width: 46px; min-height: 42px; margin-right: 3px; background: #3a3650; border-color: var(--ink); box-shadow: inset 0 4px #67618a, 0 0 0 3px #a49fb8; }
+.touch .gf-pause::before { border-color: #cdc8da; }
+/* Dark screen edge with a stepped pixel corner, then the lip around it. */
+.touch .gf-stage {
+  margin: 12px;
+  box-shadow: 0 0 0 4px var(--ink), 7px 0 var(--ink), -7px 0 var(--ink), 0 7px var(--ink), 0 -7px var(--ink),
+    0 0 0 7px #a49fb8, 10px 0 #a49fb8, -10px 0 #a49fb8, 0 10px #a49fb8, 0 -10px #a49fb8;
+}
+.gf-deco { position: absolute; pointer-events: none; font: 700 13px/1.2 var(--display); color: #4d4866; }
+.gf-name { left: 14px; top: 18px; }
+.gf-name i { display: block; width: 62px; height: 5px; margin-top: 5px; background: #f976e4; box-shadow: 0 8px #f9c076, 0 16px #76d4f9; }
+.gf-led { right: 16px; top: 20px; display: flex; align-items: center; gap: 6px; }
+.gf-led::before { content: ""; box-sizing: content-box; width: 12px; height: 12px; border: 3px solid var(--ink); background: #f9566f; }
+.gf-grille { right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); width: 54px; height: 44px; background: repeating-linear-gradient(90deg, #6a6485 0 6px, transparent 6px 12px); transform: skewX(-18deg); }
 .gf-menu {
   position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; background: rgb(35 33 54 / .5);
   padding: calc(.8rem + env(safe-area-inset-top)) .8rem calc(.8rem + env(safe-area-inset-bottom));
@@ -1397,12 +1421,12 @@ html:has(.game-full), html:has(.game-full) body { overflow: hidden; overscroll-b
   .gf-pet svg, .gf-pet img { width: 44px; height: 50px; }
   .gf-body .gf-go { min-height: 46px; }
 }
-/* On its side, the pad moves to the right, down where the thumb is. */
+/* On its side, the pad moves to the right, like a console held in two hands. */
 @media (orientation: landscape) {
   .touch .gf-play { grid-template: "bar bar" auto "stage pad" minmax(0, 1fr) / minmax(0, 1fr) clamp(11rem, 26vw, 18rem); }
-  .touch .gf-pad { align-items: end; padding-bottom: 12vh; border-top: 0; border-left: var(--border); }
-  .touch .gf-pad svg { max-height: none; }
+  .touch .gf-pad svg { width: min(100%, 13rem); height: auto; }
 }
+@media (orientation: landscape) and (max-height: 520px) { .gf-deco { display: none; } }
 
 /* Play button picker (games.js) */
 .picker-backdrop .game-picker-modal { width: min(29rem, 100%); }
@@ -1417,7 +1441,7 @@ html:has(.game-full), html:has(.game-full) body { overflow: hidden; overscroll-b
 }
 .picker-card.on { background: #e9fce9; }
 .picker-icon { width: 40px; height: 40px; flex: 0 0 auto; border: 2px solid var(--ink); background: #aee59b; display: grid; place-items: center; overflow: hidden; }
-.picker-icon svg { width: 100%; height: 100%; display: block; }
+.picker-icon svg, .picker-icon img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
 .picker-icon.soon { background: var(--paper); }
 .picker-q { font-family: var(--display); font-weight: 700; color: var(--muted); }
 .picker-info { display: grid; flex: 1 1 0; min-width: 0; gap: .05rem; }
