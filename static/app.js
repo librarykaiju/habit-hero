@@ -1335,6 +1335,7 @@
     oval: `<ellipse cx="12" cy="12" rx="8.5" ry="7"/>`,
     pick: `<path d="M11 8l5 5"/><path d="M13.8 7.2l2.7-2.7a2.1 2.1 0 0 1 3 3l-2.7 2.7"/><path d="M12.5 9.5L6 16l-1 3 3-1 6.5-6.5"/>`,
     shapes: `<path d="M4 14L14 4"/><rect x="10" y="11" width="10" height="9"/>`,
+    move: `<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>`,
     more: `<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>`,
     mirror: `<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9.5 6 3.5 18h6z"/><path d="M14.5 6l6 12h-6z"/>`,
     filled: `<rect x="4" y="5" width="16" height="14" rx="1" fill="currentColor" fill-opacity=".45"/>`,
@@ -1352,7 +1353,7 @@
     const pref = (key, label, on, cls) => `<button type="button" class="small pref ${cls || ""} ${on ? "primary" : ""}" data-act="studio-pref" data-pref="${key}" aria-pressed="${on}">${label}</button>`;
     const mirror = () => toggle("mirror", "Mirror", "Mirror left and right (M)", !!st.mirror);
     const grid = () => toggle("grid", "Grid", "Grid (G)", st.grid !== false);
-    return `<form class="form studio ${localStorage.getItem(LEFTY_KEY) ? "lefty" : ""}" data-form="${form}" data-ed="${ed}" role="dialog" aria-modal="true" aria-label="Drawing studio">
+    return `<form class="form studio ${localStorage.getItem(LEFTY_KEY) ? "lefty" : ""} ${finePoint() ? "fine" : ""}" data-using="${tool}" data-form="${form}" data-ed="${ed}" role="dialog" aria-modal="true" aria-label="Drawing studio">
       <header class="studio-head">
         <button type="button" class="studio-x" data-act="studio-close" title="Close. Your drawing is kept." aria-label="Close the studio">✕</button>
         <b class="studio-name">${esc(st.name || o.title)}</b>
@@ -1364,8 +1365,8 @@
         <div class="tools-main">
           ${tool1("pen", "Pencil", "Pencil (B)")}${tool1("erase", "Eraser", "Eraser (E)")}${tool1("fill", "Fill", "Fill (F)")}
           ${tbtn("studio-pop", shape ? tool : "shapes", "Shapes", "Lines, boxes and ovals", shape, 'data-pop="shapes"')}
-          ${tool1("pick", "Dropper", "Dropper (I)")}
-          <div class="wide-only">${mirror()}${grid()}</div>
+          ${tool1("move", "Move", "Move part of the drawing (V)")}
+          <div class="wide-only">${tool1("pick", "Dropper", "Dropper (I)")}${mirror()}${grid()}</div>
           ${tbtn("studio-pop", "more", "More", "More tools and settings", null, 'data-pop="more"')}
         </div>
       </aside>
@@ -1377,21 +1378,29 @@
           <path class="mirror-line" d="M${(o.w || 34) / 2} 0V${o.h || 42}"/>
           <rect class="canvas-edge" x="0" y="0" width="${o.w || 34}" height="${o.h || 42}"/>
           <rect class="canvas-hover" id="studio-hover" width="1" height="1" visibility="hidden"/>
+          <rect class="canvas-sel" id="studio-sel" visibility="hidden"/>
+          <g class="canvas-cross" id="studio-cross"><path class="halo" d="M0 0h1v1h-1zM.5 -2.5V-.5M.5 1.5V3.5M-2.5 .5H-.5M1.5 .5H3.5"/><path d="M0 0h1v1h-1zM.5 -2.5V-.5M.5 1.5V3.5M-2.5 .5H-.5M1.5 .5H3.5"/></g>
         </svg>
         <button type="button" class="studio-mini" data-act="studio-mini" title="Shrink or grow the preview" aria-label="Preview. Tap to shrink or grow.">${o.mini}</button>
         <div class="studio-zoom" role="group" aria-label="Zoom">
           <button type="button" data-act="studio-zoom" data-dir="out" aria-label="Zoom out">−</button><button type="button" data-act="studio-zoom" data-dir="fit" id="studio-zoom-label" title="Fit the whole drawing">Fit</button><button type="button" data-act="studio-zoom" data-dir="in" aria-label="Zoom in">+</button>
         </div>
+        <div class="sel-bar" role="group" aria-label="Move a piece">
+          <span class="sel-hint">Drag a box around a part, or tap it.</span><button type="button" class="sel-hint" data-act="sel-all">Select all</button>
+          <button type="button" class="sel-act" data-act="sel-flip">Flip</button><button type="button" class="sel-act" data-act="sel-copy">Copy</button><button type="button" class="sel-act" data-act="sel-delete">Delete</button><button type="button" class="sel-act primary" data-act="sel-place">Place</button>
+        </div>
+        <button type="button" class="fine-draw ${o.corner ? "raised" : ""}" id="fine-draw">${fineLabel(tool)}</button>
         ${o.corner ? `<div class="studio-corner">${o.corner}</div>` : ""}
         <div class="studio-popup" data-popup="shapes" hidden>
           <div class="pop-tools">${tool1("line", "Line", "Line (L)")}${tool1("box", "Box", "Box (R)")}${tool1("oval", "Oval", "Oval (O)")}${toggle("filled", "Filled", "Filled boxes and ovals", !!st.filled)}</div>
           <p class="small-text keys-only">Hold Shift for straight lines and even shapes.</p>
         </div>
         <div class="studio-popup" data-popup="more" hidden>
-          <div class="pop-tools">${mirror()}${grid()}${tbtn(`${ed}-clear`, "clear", "Clear", "Clear the drawing")}</div>
+          <div class="pop-tools">${tool1("pick", "Dropper", "Dropper (I)")}${mirror()}${grid()}${tbtn(`${ed}-clear`, "clear", "Clear", "Clear the drawing")}</div>
           ${o.more || ""}
-          <div class="pop-prefs">${pref("finger", "Draw with finger", fingerDraws())}${pref("lefty", "Tools on the right", !!localStorage.getItem(LEFTY_KEY), "wide-only")}</div>
-          <p class="small-text">Two fingers zoom and slide. Tap with two fingers to undo, three to redo.</p>
+          <div class="pop-prefs">${pref("fine", "Fine point", finePoint())}${pref("finger", "Draw with finger", fingerDraws())}${pref("lefty", "Tools on the right", !!localStorage.getItem(LEFTY_KEY), "wide-only")}</div>
+          <p class="small-text fine-help">Fine point: slide a finger anywhere to steer the crosshair, then tap or hold the round button.</p>
+          <p class="small-text">Pause at the end of a line to straighten it. Two fingers zoom and slide. Tap with two fingers to undo, three to redo.</p>
         </div>
         ${o.colorFields ? `<div class="studio-popup right" data-popup="colors" hidden>${o.colorFields}</div>` : ""}
       </div>
@@ -1429,7 +1438,10 @@
 
   // ---- opening and closing. The studio is a history entry, so a phone's Back
   // button or edge swipe closes it instead of leaving the app.
-  const STUDIO_KEY = "habit_hero_studio", FINGER_KEY = "habit_hero_finger_draw", LEFTY_KEY = "habit_hero_lefty", PEN_KEY = "habit_hero_pen_seen";
+  const STUDIO_KEY = "habit_hero_studio", FINGER_KEY = "habit_hero_finger_draw", LEFTY_KEY = "habit_hero_lefty", PEN_KEY = "habit_hero_pen_seen", FINE_KEY = "habit_hero_fine_point";
+  // The round button does whatever the current tool does, so it says so.
+  const fineLabel = (tool) => { const l = { erase: "Erase", fill: "Fill", pick: "Pick", move: "Grab" }[tool]; return `${icon(l ? tool : "pen")}<span>${l || "Draw"}</span>`; };
+  const finePoint = () => !!localStorage.getItem(FINE_KEY);
   const SHAPE_TOOLS = ["line", "box", "oval"];
   const edNow = () => (state.workshop === "look" ? "model" : state.workshop === "furniture" ? "furn" : "forge");
   const inStudio = () => state.tab === "workshop" && !!state.studioOpen;
@@ -1559,6 +1571,9 @@
     const s = EDITORS[ed].st();
     if (tool === "pick" && s.tool !== "pick") s.lastTool = s.tool || "pen";
     s.tool = tool;
+    if (tool !== "move") dropSel(ed);
+    const form = document.querySelector(".studio");
+    if (form) { form.dataset.using = tool; document.getElementById("fine-draw").innerHTML = fineLabel(tool); }
     document.querySelectorAll(`[data-act=draw-tool][data-ed=${ed}]`).forEach((b) => { b.classList.toggle("on", b.dataset.tool === tool); b.setAttribute("aria-pressed", b.dataset.tool === tool); });
     document.querySelectorAll(`[data-act=${ed}-paint]`).forEach((b) => b.classList.toggle("on", tool !== "erase" && b.dataset.paint === s.paint));
     const sb = document.querySelector('[data-act=studio-pop][data-pop=shapes]'), shape = SHAPE_TOOLS.includes(tool);
@@ -1659,13 +1674,71 @@
     s[to] = (s[to] || []).concat([snapshot(ed)]);
     const snap = from.pop();
     E.layers.forEach((k) => { s[k] = snap[k]; });
+    dropSel(ed);
     E.refresh();
   }
   function setPaint(ed, paint) {
     const s = EDITORS[ed].st();
     s.paint = paint;
-    if (!s.tool || s.tool === "erase" || s.tool === "pick") s.tool = s.tool === "pick" ? s.lastTool || "pen" : "pen";
+    if (!s.tool || ["erase", "pick", "move"].includes(s.tool)) s.tool = s.tool === "pick" ? s.lastTool || "pen" : "pen";
     setTool(ed, s.tool);
+  }
+
+  // ---- moving a piece. The layer is always "everything else" plus the piece at its
+  // new spot, so drafts and previews stay right and nothing under it is lost until
+  // the piece is put down. sel = { cells: [[x, y, paint]], base, dx, dy }.
+  const edLayer = (ed) => { const E = EDITORS[ed]; return E.layers.length > 1 ? E.st().layer : E.layers[0]; };
+  const edSize = (ed) => { const E = EDITORS[ed]; return [typeof E.w === "function" ? E.w() : E.w, typeof E.h === "function" ? E.h() : E.h]; };
+  function selBox(sel) {
+    const xs = sel.cells.map((c) => c[0] + sel.dx), ys = sel.cells.map((c) => c[1] + sel.dy);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x + 1, h: Math.max(...ys) - y + 1 };
+  }
+  function showSel(ed, band) {
+    const sel = state[ed] && state[ed].sel, el = document.getElementById("studio-sel"), form = document.querySelector(".studio");
+    if (!el) return;
+    const b = band || (sel && selBox(sel));
+    el.setAttribute("visibility", b ? "visible" : "hidden");
+    if (b) Object.entries({ x: b.x, y: b.y, width: b.w, height: b.h }).forEach(([k, v]) => el.setAttribute(k, v));
+    form.classList.toggle("has-sel", !!sel);
+  }
+  function dropSel(ed) { if (state[ed]) { state[ed].sel = null; showSel(ed); } }
+  function pickUp(ed, cells) {
+    const s = state[ed];
+    if (!cells.length) { dropSel(ed); return; }
+    const base = new Map(s[edLayer(ed)]);
+    cells.forEach(([x, y]) => base.delete(`${x},${y}`));
+    s.sel = { cells, base, dx: 0, dy: 0 };
+    showSel(ed);
+  }
+  function placeSel(ed) {
+    const s = state[ed], [w, h] = edSize(ed), map = new Map(s.sel.base);
+    s.sel.cells.forEach(([cx, cy, p]) => {
+      const x = cx + s.sel.dx, y = cy + s.sel.dy;
+      if (x >= 0 && y >= 0 && x < w && y < h) map.set(`${x},${y}`, p);
+    });
+    s[edLayer(ed)] = map;
+    showSel(ed);
+  }
+  function changeSel(ed, what, dx, dy) {
+    const s = state[ed], sel = s && s.sel;
+    if (!sel) return;
+    // Holding an arrow key is one undo step, not one for every square.
+    if (what !== "nudge" || !sel.nudged) remember(ed);
+    sel.nudged = what === "nudge";
+    if (what === "nudge") { sel.dx += dx; sel.dy += dy; }
+    if (what === "flip") {
+      const xs = sel.cells.map((c) => c[0]), ends = Math.min(...xs) + Math.max(...xs);
+      sel.cells = sel.cells.map(([x, y, p]) => [ends - x, y, p]);
+    }
+    if (what === "copy") {
+      const [w, h] = edSize(ed), b = selBox(sel);
+      sel.base = new Map(s[edLayer(ed)]);
+      sel.dx += b.x + b.w + 2 <= w ? 2 : -2;
+      sel.dy += b.y + b.h + 2 <= h ? 2 : -2;
+    }
+    if (what === "delete") { s[edLayer(ed)] = sel.base; dropSel(ed); } else placeSel(ed);
+    EDITORS[ed].refresh();
   }
 
   // ---- who may draw. Once this device has seen a pen, fingers only move the
@@ -1729,7 +1802,7 @@
       ro.observe(svg);
     }
 
-    const cellAt = (e) => { const p = local(e), v = E.st().view; return [Math.floor(v.x + p.x / v.k), Math.floor(v.y + p.y / v.k)]; };
+    const cellAt = (e) => { if (e.cell) return e.cell; const p = local(e), v = E.st().view; return [Math.floor(v.x + p.x / v.k), Math.floor(v.y + p.y / v.k)]; };
     const onCanvas = ([x, y]) => { const [w, h] = dims(); return x >= 0 && y >= 0 && x < w && y < h; };
     const plot = (cells, pts, s, tool, mirror) => {
       const [EW, EH] = dims();
@@ -1771,6 +1844,8 @@
     }
     function startStroke(e, erase) {
       const s = E.st(), tool = erase ? "erase" : s.tool || "pen", c = cellAt(e), touch = e.pointerType === "touch";
+      if (tool === "move") { startMove(e, c, touch); return; }
+      dropSel(ed);
       if (tool === "fill" || tool === "pick") {
         // A finger may be the first half of a pinch, so it fills when it lifts.
         if (touch) stroke = { id: e.pointerId, touch, tool, start: c, last: c, tap: true, t: Date.now() };
@@ -1779,17 +1854,101 @@
       }
       const redo = s.redo;
       remember(ed);
-      stroke = { id: e.pointerId, touch, tool, start: c, last: c, base: new Map(E.cells(s)), redo, t: Date.now() };
+      stroke = { id: e.pointerId, touch, tool, start: c, last: c, base: new Map(E.cells(s)), redo, t: Date.now(), path: [c], mouse: e.pointerType === "mouse" };
       moveStroke(e);
     }
+    // Move: a drag on the piece slides it, a drag anywhere else boxes a new one, and
+    // a tap picks up everything joined to that square.
+    function startMove(e, c, touch) {
+      const s = E.st(), b = s.sel && selBox(s.sel);
+      const on = b && c[0] >= b.x && c[1] >= b.y && c[0] < b.x + b.w && c[1] < b.y + b.h;
+      if (!on) dropSel(ed);
+      stroke = { id: e.pointerId, touch, tool: "move", start: c, last: c, t: Date.now(), slide: on ? { dx: s.sel.dx, dy: s.sel.dy, saved: false } : null };
+    }
+    const bandBox = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]) + 1, h: Math.abs(a[1] - b[1]) + 1 });
+    function movePiece(c) {
+      const s = E.st(), sl = stroke.slide;
+      stroke.last = c;
+      if (!sl) { showSel(ed, bandBox(stroke.start, c)); return; }
+      const dx = sl.dx + c[0] - stroke.start[0], dy = sl.dy + c[1] - stroke.start[1];
+      if (dx === s.sel.dx && dy === s.sel.dy) return;
+      if (!sl.saved) { sl.saved = true; sl.redo = s.redo; remember(ed); }
+      s.sel.nudged = false;
+      s.sel.dx = dx; s.sel.dy = dy;
+      placeSel(ed);
+      paintSoon();
+    }
+    function endPiece(k, undoIt) {
+      const s = E.st();
+      if (k.slide) {
+        if (undoIt) { s.sel.dx = k.slide.dx; s.sel.dy = k.slide.dy; placeSel(ed); }
+        if (k.slide.saved && s.sel.dx === k.slide.dx && s.sel.dy === k.slide.dy) { s.undo.pop(); s.redo = k.slide.redo; }
+        E.refresh();
+        return;
+      }
+      if (undoIt) { showSel(ed); return; }
+      const all = cellsOf(E.cells(s)), b = bandBox(k.start, k.last);
+      pickUp(ed, b.w * b.h === 1 ? joined(E.cells(s), k.start) : all.filter(([x, y]) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h));
+    }
+    function joined(cells, c) {
+      const seen = new Set(), out = [], todo = [c];
+      while (todo.length) {
+        const [x, y] = todo.pop(), k = `${x},${y}`;
+        if (seen.has(k) || !cells.has(k)) continue;
+        seen.add(k); out.push([x, y, cells.get(k)]);
+        for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) todo.push([x + i, y + j]);
+      }
+      return out;
+    }
+
+    // Hold to straighten: pausing at the end of a nearly straight pen or finger line
+    // snaps it. Curves and scribbles are left alone. (With a mouse, use Shift.)
+    let holdTimer = null, holdAt = null;
+    function watchHold(e) {
+      if (!stroke || stroke.mouse || !["pen", "erase"].includes(stroke.tool)) return;
+      const p = e.cell ? { x: e.cell[0] * 9, y: e.cell[1] * 9 } : local(e);
+      if (holdAt && Math.hypot(p.x - holdAt.x, p.y - holdAt.y) < 5) return;
+      holdAt = p;
+      clearTimeout(holdTimer);
+      const k = stroke;
+      holdTimer = setTimeout(() => { if (stroke === k && !k.straight && nearlyStraight(k)) { k.straight = true; straighten(); } }, 550);
+    }
+    function stopHold() { clearTimeout(holdTimer); holdAt = null; }
+    function nearlyStraight(k) {
+      const [ax, ay] = k.start, dx = k.last[0] - ax, dy = k.last[1] - ay, len = Math.hypot(dx, dy);
+      if (len < 4) return false;
+      let far = 0, walked = 0;
+      k.path.forEach(([x, y], i) => {
+        far = Math.max(far, Math.abs((x - ax) * dy - (y - ay) * dx) / len);
+        if (i) walked += Math.hypot(x - k.path[i - 1][0], y - k.path[i - 1][1]);
+      });
+      return far <= Math.max(1.6, len * 0.12) && walked <= len * 1.5;
+    }
+    function straighten() {
+      const s = E.st(), [ax, ay] = stroke.start;
+      let [x, y] = stroke.last;
+      const dx = x - ax, dy = y - ay, w = Math.abs(dx), h = Math.abs(dy);
+      // Close to level, upright or diagonal counts as exactly that.
+      if (h <= Math.max(1, w * 0.12)) y = ay;
+      else if (w <= Math.max(1, h * 0.12)) x = ax;
+      else if (Math.abs(w - h) <= Math.max(1, Math.max(w, h) * 0.12)) { const d = Math.max(w, h); x = ax + Math.sign(dx) * d; y = ay + Math.sign(dy) * d; }
+      s[layerKey(s)] = new Map(stroke.base);
+      plot(E.cells(s), linePts(ax, ay, x, y), s, stroke.tool, s.mirror);
+      paintSoon();
+    }
+
     function moveStroke(e) {
       const s = E.st(), tool = stroke.tool;
+      if (tool === "move") { movePiece(cellAt(e)); return; }
+      watchHold(e);
+      if (stroke.straight) { stroke.last = cellAt(e); straighten(); return; }
       if (stroke.tap) { stroke.last = cellAt(e); return; }
       if (tool === "pen" || tool === "erase") {
         const steps = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
         (steps.length ? steps : [e]).forEach((step) => {
           const c = cellAt(step);
           plot(E.cells(s), linePts(stroke.last[0], stroke.last[1], c[0], c[1]), s, tool, s.mirror);
+          if (c[0] !== stroke.last[0] || c[1] !== stroke.last[1]) stroke.path.push(c);
           stroke.last = c;
         });
       } else {
@@ -1804,6 +1963,8 @@
     function endStroke() {
       const s = E.st(), k = stroke;
       stroke = null;
+      stopHold();
+      if (k.tool === "move") { endPiece(k); return; }
       if (k.tap) { tapTool(k.tool, k.last); return; }
       if (same(k.base, E.cells(s))) { s.undo.pop(); s.redo = k.redo; } // nothing changed: no empty undo step
       E.refresh();
@@ -1811,12 +1972,60 @@
     function dropStroke() {
       const s = E.st(), k = stroke;
       stroke = null;
+      stopHold();
+      if (k.tool === "move") { endPiece(k, true); return; }
       if (k.tap) return;
       s[layerKey(s)] = k.base;
       s.undo.pop();
       s.redo = k.redo;
       E.refresh();
     }
+
+    // ---- fine point: a finger anywhere steers a crosshair, like a trackpad, and the
+    // Draw button works the current tool there. The finger never covers the square.
+    const cross = document.getElementById("studio-cross"), drawBtn = document.getElementById("fine-draw");
+    let aim = null, steer = null; // aim: exact crosshair spot in squares
+    const aimCell = () => [Math.floor(aim.x), Math.floor(aim.y)];
+    const fineEvent = () => ({ cell: aimCell(), pointerId: "fine", pointerType: "fine", shiftKey: false });
+    const viewSize = () => { const r = svg.getBoundingClientRect(), v = E.st().view; return [r.width / v.k, r.height / v.k]; };
+    function showCross() {
+      const [w, h] = dims(), v = E.st().view, [vw, vh] = viewSize();
+      if (!aim || aim.x < v.x || aim.y < v.y || aim.x >= v.x + vw || aim.y >= v.y + vh) aim = { x: v.x + vw / 2, y: v.y + vh / 2 };
+      aim.x = Math.max(0, Math.min(w - 0.01, aim.x)); aim.y = Math.max(0, Math.min(h - 0.01, aim.y));
+      const [x, y] = aimCell();
+      cross.setAttribute("transform", `translate(${x} ${y})`);
+    }
+    function steerTo(p) {
+      const v = E.st().view, now = performance.now(), dx = p.x - steer.x, dy = p.y - steer.y;
+      // Slow slides are finer than the finger, quick ones cover more ground.
+      const speed = Math.hypot(dx, dy) / Math.max(1, now - steer.t), gain = Math.max(0.5, Math.min(1.4, 0.5 + speed * 0.7));
+      steer.far += Math.hypot(dx, dy);
+      steer.x = p.x; steer.y = p.y; steer.t = now;
+      if (steer.far < 6) return; // still a tap
+      const [w, h] = dims(), [vw, vh] = viewSize(), edge = Math.min(2, vw / 4);
+      aim.x = Math.max(0, Math.min(w - 0.01, aim.x + dx * gain / v.k)); aim.y = Math.max(0, Math.min(h - 0.01, aim.y + dy * gain / v.k));
+      // Zoomed in, the picture follows the crosshair past the edge of the screen.
+      const nx = Math.min(Math.max(v.x, aim.x + edge - vw), aim.x - edge), ny = Math.min(Math.max(v.y, aim.y + edge - vh), aim.y - edge);
+      if (!v.fit && (nx !== v.x || ny !== v.y)) setView({ k: v.k, x: nx, y: ny });
+      showCross();
+      if (stroke && stroke.id === "fine") moveStroke(fineEvent());
+    }
+    studioView.cross = showCross;
+    showCross();
+    drawBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      closePopups();
+      if (stroke) return;
+      try { drawBtn.setPointerCapture(e.pointerId); } catch (err) { /* already lifted */ }
+      drawBtn.classList.add("down");
+      showCross();
+      startStroke(fineEvent(), false);
+    });
+    ["pointerup", "pointercancel"].forEach((n) => drawBtn.addEventListener(n, () => {
+      drawBtn.classList.remove("down");
+      if (stroke && stroke.id === "fine") endStroke();
+    }));
+    drawBtn.addEventListener("contextmenu", (e) => e.preventDefault());
 
     // ---- fingers: two zoom and slide, a quick two-finger tap undoes, three redoes
     const touches = new Map(); // id -> { x, y, off } (off: resting while the pen is in use)
@@ -1843,13 +2052,16 @@
       hover.setAttribute("visibility", "hidden");
       try { svg.setPointerCapture(e.pointerId); } catch (err) { /* already lifted */ }
       if (e.pointerType === "touch") {
-        const penBusy = (stroke && !stroke.touch) || Date.now() - lastPen < 500;
+        const penBusy = (stroke && !stroke.touch && stroke.id !== "fine") || Date.now() - lastPen < 500;
         touches.set(e.pointerId, { ...local(e), off: penBusy });
         if (penBusy) return;
         const n = live().length;
+        if (n === 1 && finePoint()) { steer = { id: e.pointerId, ...local(e), t: performance.now(), t0: Date.now(), far: 0 }; return; }
         if (n === 1 && fingerDraws()) { startStroke(e, false); return; }
-        let t0 = Date.now();
-        if (stroke) {
+        let t0 = steer ? steer.t0 : Date.now();
+        steer = null;
+        if (stroke && stroke.id === "fine") endStroke();
+        else if (stroke) {
           t0 = stroke.t;
           // A second finger right after the first was a pinch all along: take the mark back.
           if (Date.now() - stroke.t < 300) dropStroke(); else endStroke();
@@ -1868,6 +2080,7 @@
         }
         // The hand landed before the pen: undo whatever it did.
         if (stroke && stroke.touch) dropStroke();
+        steer = null;
         if (gesture) { setView(gesture.start); gesture = null; }
         touches.forEach((t) => { t.off = true; });
       }
@@ -1882,6 +2095,7 @@
         const t = touches.get(e.pointerId);
         Object.assign(t, local(e));
         if (gesture && !t.off) { moveGesture(); return; }
+        if (steer && steer.id === e.pointerId) { steerTo(t); return; }
       }
       if (slide && slide.id === e.pointerId) {
         const p = local(e), v = slide.v;
@@ -1901,10 +2115,17 @@
       touches.delete(e.pointerId);
       if (slide && slide.id === e.pointerId) { slide = null; svg.classList.remove("sliding"); }
       if (stroke && stroke.id === e.pointerId) { if (e.type === "pointercancel" && stroke.tap) stroke = null; else endStroke(); }
+      if (steer && steer.id === e.pointerId) {
+        // A tap sends the crosshair there.
+        if (steer.far < 6 && e.type === "pointerup" && !stroke) { const p = local(e), v = E.st().view; aim = { x: v.x + p.x / v.k, y: v.y + p.y / v.k }; showCross(); }
+        steer = null;
+        return;
+      }
       if (!gesture || !t || t.off) return;
       if (live().length) { rebase(); return; }
       const g = gesture;
       gesture = null;
+      if (finePoint()) showCross();
       if (e.type === "pointerup" && !g.moved && Date.now() - g.t < 400 && (g.max === 2 || g.max === 3)) stepHistory(ed, g.max === 2);
     };
     svg.addEventListener("pointerup", lift);
@@ -1917,6 +2138,7 @@
       zoomAt(Math.exp(-e.deltaY * lines * (e.ctrlKey ? 0.01 : 0.002)), p.x, p.y);
     }, { passive: false });
     // Keeps iPad Scribble and Safari's own page zoom from taking over the pen and pinches.
+    dropSel(ed); // a redrawn studio starts with nothing picked up
     ["touchstart", "touchmove", "gesturestart"].forEach((n) => svg.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
   }
   // The studio zooms its own canvas, so the page around it must never zoom: a pinch
@@ -1950,14 +2172,18 @@
       if (document.querySelector(".modal-backdrop")) return;
       if (document.querySelector(".studio-popup:not([hidden])")) closePopups();
       else if (form.classList.contains("finishing")) form.classList.remove("finishing");
+      else if (state[ed].sel) dropSel(ed);
       else closeStudio();
       return;
     }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || form.classList.contains("finishing")) return;
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      const keyTool = { b: "pen", e: "erase", l: "line", r: "box", o: "oval", f: "fill", i: "pick" }[k];
+      const keyTool = { b: "pen", e: "erase", l: "line", r: "box", o: "oval", f: "fill", i: "pick", v: "move" }[k];
       if (keyTool) { setTool(ed, keyTool); return; }
       if (k === "m" || k === "g") { toggleOpt(ed, k === "m" ? "mirror" : "grid"); return; }
+      const step = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+      if (state[ed].sel && step) { e.preventDefault(); changeSel(ed, "nudge", step[0], step[1]); return; }
+      if (state[ed].sel && (k === "delete" || k === "backspace")) { e.preventDefault(); changeSel(ed, "delete"); return; }
       if (k === "+" || k === "=") { studioView.zoom(1.5); return; }
       if (k === "-") { studioView.zoom(1 / 1.5); return; }
       if (k === "0") { studioView.fit(); return; }
@@ -2350,9 +2576,22 @@
       closePopups();
       if (show) p.hidden = false;
     },
+    "sel-all": () => { const ed = edNow(); pickUp(ed, cellsOf(state[ed][edLayer(ed)])); },
+    "sel-flip": () => changeSel(edNow(), "flip"),
+    "sel-copy": () => changeSel(edNow(), "copy"),
+    "sel-delete": () => changeSel(edNow(), "delete"),
+    "sel-place": () => dropSel(edNow()),
     "studio-mini": (el) => el.classList.toggle("tiny"),
     "studio-zoom": (el) => { if (el.dataset.dir === "fit") studioView.fit(); else studioView.zoom(el.dataset.dir === "in" ? 1.5 : 1 / 1.5); },
     "studio-pref": (el) => {
+      if (el.dataset.pref === "fine") {
+        if (finePoint()) localStorage.removeItem(FINE_KEY); else localStorage.setItem(FINE_KEY, "1");
+        el.classList.toggle("primary", finePoint());
+        el.setAttribute("aria-pressed", finePoint());
+        el.closest(".studio").classList.toggle("fine", finePoint());
+        if (finePoint()) { closePopups(); studioView.cross(); }
+        return;
+      }
       if (el.dataset.pref === "finger") localStorage.setItem(FINGER_KEY, fingerDraws() ? "no" : "yes");
       else if (localStorage.getItem(LEFTY_KEY)) localStorage.removeItem(LEFTY_KEY); else localStorage.setItem(LEFTY_KEY, "1");
       const on = el.dataset.pref === "finger" ? fingerDraws() : !!localStorage.getItem(LEFTY_KEY);
@@ -2406,7 +2645,7 @@
     "quest-hide": (el) => act(() => api("POST", "/quest/hide", { quest_id: +el.dataset.id, hidden: el.dataset.hidden === "1" }), el.dataset.hidden === "1" ? "Quest put away. Bring it back any time." : "Quest is back on the board."),
     "forge-paint": (el) => setPaint("forge", el.dataset.paint),
     "furn-paint": (el) => setPaint("furn", el.dataset.paint),
-    "furn-clear": () => { remember("furn"); state.furn.px = new Map(); refreshFurn(); },
+    "furn-clear": () => { dropSel("furn"); remember("furn"); state.furn.px = new Map(); refreshFurn(); },
     "furniture-delete": (el) => confirm("Delete this furniture from the library?") && act(() => api("POST", "/furniture/delete", { id: +el.dataset.id }), "Furniture deleted."),
     "submit-furniture": (el) => {
       const item = (state.payload.furniture || []).find((i) => i.id === +el.dataset.id);
@@ -2426,7 +2665,7 @@
     "shop-section": (el) => { state.shopSection = el.dataset.tab; localStorage.setItem("habit_hero_shop_section", el.dataset.tab); render(); },
     "gm-section": (el) => { state.gmSection = el.dataset.tab; localStorage.setItem("habit_hero_gm_section", el.dataset.tab); render(); window.scrollTo({ top: 0 }); },
     "model-paint": (el) => setPaint("model", el.dataset.paint),
-    "model-clear": () => { remember("model"); state.model[state.model.layer] = new Map(); refreshModel(); },
+    "model-clear": () => { dropSel("model"); remember("model"); state.model[state.model.layer] = new Map(); refreshModel(); },
     "look-delete": (el) => confirm("Delete this look?") && act(() => api("POST", "/looks/delete", { id: +el.dataset.id }), "Deleted."),
     "submit-look": (el) => {
       const look = (state.payload.custom_looks || []).find((c) => c.id === +el.dataset.id);
@@ -2434,7 +2673,7 @@
     },
     "forge-model": (el) => { state.forgeModel = el.dataset.model; localStorage.setItem("habit_hero_forge_model", el.dataset.model); render(); },
     "forge-template": (el) => applyTemplate(el.dataset.key),
-    "forge-clear": () => { remember("forge"); state.forge.px = new Map(); refreshForge(); },
+    "forge-clear": () => { dropSel("forge"); remember("forge"); state.forge.px = new Map(); refreshForge(); },
     "item-delete": (el) => confirm("Delete this item from the library?") && act(() => api("POST", "/items/delete", { id: +el.dataset.id }), "Item deleted."),
     "submit-item": (el) => {
       const item = (state.payload.custom_items || []).find((i) => i.id === +el.dataset.id);
@@ -2614,7 +2853,7 @@
       const m = state.model, n = e.target.name;
       if (n === "kind") { state.model = { ...m, kind: e.target.value, paint: e.target.value === "race" ? "s" : "h", layer: "front" }; markDraft("model"); render(); return; }
       if (n === "name") { m.name = e.target.value; studioName(m.name); }
-      if (n === "layer") m.layer = e.target.value;
+      if (n === "layer") { m.layer = e.target.value; dropSel("model"); }
       if (n === "accent") m.accent = e.target.value;
       if (n === "short" || n === "noEars") m[n] = e.target.checked;
       if (e.target.dataset.model === "mirror") m.mirror = e.target.checked;
