@@ -401,6 +401,9 @@
     if (HH.petCareLeave) HH.petCareLeave();
     // This device stops getting the old player's alerts.
     if (HH.pushLeave) HH.pushLeave(false);
+    flushDrafts();
+    if (state.studioOpen) leaveStudio();
+    Object.keys(EDITORS).forEach((ed) => { state[ed] = null; });
     state.token = null;
     state.payload = null;
     state.me = null;
@@ -414,6 +417,8 @@
     if (!state.payload) return;
     const me = state.me;
     if (needsCreator(me)) { root.innerHTML = renderCreator(); return; }
+    // The drawing studio takes the whole screen.
+    if (inStudio()) { root.innerHTML = renderTab("workshop"); bindForge(); return; }
     // A pet mini game opens full width in a panel with Start, Pause and Done (games.js).
     if (state.tab === "pet" && state.playGame && HH.renderPetGame) {
       const glp = levelProgress(me.xp);
@@ -1076,6 +1081,7 @@
     const editing = items.find((i) => i.id === state.edit.item);
     const f = state.forge;
     if (!f || (editing && f.id !== editing.id) || (!editing && f.id)) {
+      flushDrafts();
       state.forge = {
         id: editing ? editing.id : null,
         name: editing ? editing.name : "", slot: editing ? editing.slot : "head", rarity: editing ? editing.rarity : "common",
@@ -1083,6 +1089,7 @@
         px: new Map(((editing && editing.pixels) || []).map(([x, y, p]) => [`${x},${y}`, p])),
         paint: "m", mirror: true,
       };
+      withDraft("forge", state.forge);
     }
     return state.forge;
   }
@@ -1105,7 +1112,7 @@
   }
   function forgeLayer(f) {
     const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
-    return forgePixels(f).map(([x, y, p]) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${pal[p]}"/>`).join("");
+    return pixelPaths(f.px, pal);
   }
   function forgePreviews(f) {
     if (!HH.avatarSvg) return "";
@@ -1117,10 +1124,12 @@
     ];
     return looks.map(([look, label]) => `<figure>${HH.avatarSvg(look, { gear: [item], color: heroColor(state.me), label })}<figcaption>${esc(label)}</figcaption></figure>`).join("");
   }
+  const forgeMini = (f) => HH.avatarSvg(state.me.look, { gear: [forgeItem(f)], color: heroColor(state.me), label: "Preview" });
   function refreshForge() {
-    const f = state.forge, layer = document.getElementById("forge-px"), prev = document.getElementById("forge-previews");
-    if (layer) layer.innerHTML = forgeLayer(f);
-    if (prev) prev.innerHTML = forgePreviews(f);
+    const layer = document.getElementById("forge-px");
+    if (layer) layer.innerHTML = forgeLayer(state.forge);
+    previewSoon("forge");
+    markDraft("forge");
   }
 
   // Ready-made weapon shapes to start a drawing from (templates.js).
@@ -1129,7 +1138,7 @@
     if (!list.length || !HH.itemSvg) return "";
     return `<details class="template-picker" ${f.slot === "weapon" || !f.px.size ? "open" : ""}><summary>Start from a weapon template</summary>
       <div class="template-grid">${list.map((t) => `<button type="button" class="template-btn" data-act="forge-template" data-key="${esc(t.key)}"><span class="icon">${HH.itemSvg({ slot: t.slot, pixels: t.pixels, color: f.color, accent: f.accent })}</span><span>${esc(t.name)}</span></button>`).join("")}</div>
-      <p class="muted small-text">Pick a shape, then redraw it any way you like. It replaces the drawing on the canvas, and Undo brings the old one back.</p>
+      <p class="muted small-text">Pick a shape, then redraw it any way you like. It replaces the drawing you have open, and Undo brings the old one back.</p>
     </details>`;
   }
   function applyTemplate(key) {
@@ -1139,7 +1148,8 @@
     f.px = new Map(t.pixels.map(([x, y, p]) => [`${x},${y}`, p]));
     f.slot = t.slot;
     f.mirror = false; // weapons sit in one hand, so mirroring would draw a second one
-    render();
+    markDraft("forge");
+    openStudio();
   }
 
   // ------------------------------------------------------------------ furniture forge (canvases sized per slot)
@@ -1164,11 +1174,14 @@
     return { fw: t.fw, fh: t.fh, overhang: t.overhang, cw: t.fw * 16, ch: t.fh * 16 + t.overhang };
   }
 
+  const furnLabel = (f) => (FURN_TYPES[f.slot] || { label: "Furniture" }).label;
+
   function furnState() {
     const items = state.payload.furniture || [];
     const editing = items.find((i) => i.id === state.edit.furniture);
     const f = state.furn;
     if (!f || (editing && f.id !== editing.id) || (!editing && f.id)) {
+      flushDrafts();
       const slot = editing && FURN_TYPES[editing.slot] ? editing.slot : (editing ? "bed" : "bed");
       state.furn = {
         id: editing ? editing.id : null,
@@ -1178,12 +1191,13 @@
         px: new Map(((editing && editing.pixels) || []).map(([x, y, p]) => [`${x},${y}`, p])),
         paint: "m", mirror: true,
       };
+      withDraft("furn", state.furn);
     }
     return state.furn;
   }
   function furnLayer(f) {
     const pal = HH.forgePalette ? HH.forgePalette(f.color, f.accent) : {};
-    return forgePixels(f).map(([x, y, p]) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${pal[p]}"/>`).join("");
+    return pixelPaths(f.px, pal);
   }
   function furnPreview(f) { return { name: f.name || "Furniture", pixels: forgePixels(f), color: f.color, accent: f.accent, slot: f.slot }; }
   function furnBackdrop(f) {
@@ -1200,10 +1214,12 @@
     }
     return out;
   }
+  const furnMini = (f) => (HH.furnIcon ? HH.furnIcon(furnPreview(f)) : "");
   function refreshFurn() {
-    const f = state.furn, layer = document.getElementById("furn-px"), prev = document.getElementById("furn-preview");
-    if (layer) layer.innerHTML = furnLayer(f);
-    if (prev) prev.innerHTML = HH.furnIcon ? HH.furnIcon(furnPreview(f)) : "";
+    const layer = document.getElementById("furn-px");
+    if (layer) layer.innerHTML = furnLayer(state.furn);
+    previewSoon("furn");
+    markDraft("furn");
   }
 
   function gmFurniture() {
@@ -1224,22 +1240,28 @@
     const mine = items.filter((i) => !i.official);
     const list = mine.length ? `<div class="item-grid">${mine.map((i) => tile(i, false)).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
     const officialList = official.length ? `<div class="item-grid">${official.map((i) => tile(i, true)).join("")}</div>` : `<p class="empty">No official furniture yet.</p>`;
-    return panel("Workshop", PILLS[7], "", `${workshopTabs()}
-      ${studio("furn", "furniture", {
-        w: m.cw, h: m.ch,
-        style: `aspect-ratio:${m.cw} / ${m.ch};max-width:${Math.min(448, Math.max(240, m.cw * 8))}px`,
+    if (inStudio()) {
+      return studio("furn", "furniture", {
+        w: m.cw, h: m.ch, mini: furnMini(f),
+        more: `<p class="small-text">${`Canvas ${m.cw} x ${m.ch} px (${m.fw} x ${m.fh} tile footprint${m.overhang ? ` + ${m.overhang} px overhang` : ", no overhang"}). Cyan outline marks the footprint area${m.overhang ? "; the orange hatched band is the overhang above it" : ""}.`}</p>`,
         paints: FORGE_PAINTS.map(([p, label]) => [p, label, pal[p]]),
         canvas: `${furnBackdrop(f)}<g id="furn-px">${furnLayer(f)}</g>`,
         colorFields: `<div class="studio-colors"><label>Main <input type="color" name="color" value="${esc(f.color)}"></label><label>Accent <input type="color" name="accent" value="${esc(f.accent)}"></label></div>`,
         settings: `
           <div class="form-row"><label>Name</label><input name="name" required maxlength="40" value="${esc(f.name)}" placeholder="Bookshelf"></div>
-          <div class="form-row"><label>Goes in</label><select name="slot">${options(FURN_SLOTS, f.slot)}</select></div>
           <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, f.rarity)}</select></div>
           ${state.me.is_gm ? `<div class="form-row"><label>Price</label><input type="number" name="price" min="0" value="${esc(f.price)}" placeholder="${FURN_PRICES[f.rarity] || 20}"> <span>gold</span></div>` : ""}`,
-        title: f.id ? "Edit furniture" : "New furniture",
-        previews: `<div id="furn-preview" class="furn-preview">${HH.furnIcon ? HH.furnIcon(furnPreview(f)) : ""}</div>`,
-        note: `Canvas ${m.cw} x ${m.ch} px (${m.fw} x ${m.fh} tile footprint${m.overhang ? ` + ${m.overhang} px overhang` : ", no overhang"}). Cyan outline marks the footprint area${m.overhang ? "; the orange hatched band is the overhang above it" : ""}.`,
-        save: f.id ? "Save furniture" : "Add furniture", cancelKind: f.id ? "furniture" : "",
+        title: "New furniture", finishTitle: `Finish your ${furnLabel(f).toLowerCase()}`,
+        previews: `<div class="furn-preview">${furnMini(f)}</div>`,
+        note: "It goes to the Furniture shop, ready for any room.",
+        save: f.id ? "Save furniture" : "Add furniture",
+      });
+    }
+    return panel("Workshop", PILLS[7], "", `${workshopTabs()}
+      ${launcher("furn", "furniture", {
+        title: "New furniture", hint: "Pick what you're making, then draw it.",
+        pic: f.px.size ? furnMini(f) : icon("pen"),
+        fields: `<div class="form-row"><label>Goes in</label><select name="slot">${options(FURN_SLOTS, f.slot)}</select></div>`,
       })}
       <h4 style="margin-top:1.5rem">${state.me.is_gm ? "Your furniture" : "Party furniture"}</h4>
       ${list}
@@ -1266,22 +1288,28 @@
       </div>`;
     const list = mine.length ? `<div class="item-grid">${mine.map((i) => tile(i, false)).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
     const officialList = official.length ? `<div class="item-grid">${official.map((i) => tile(i, true)).join("")}</div>` : `<p class="empty">No official designs loaded yet.</p>`;
-    return panel("Workshop", PILLS[7], "~/gm/workshop.txt", `${workshopTabs()}
-      ${templatePicker(f)}
-      ${studio("forge", "item", {
+    if (inStudio()) {
+      return studio("forge", "item", {
         paints: FORGE_PAINTS.map(([p, label]) => [p, label, pal[p]]),
-        above: forgeModelSwitch(),
-        canvas: `<g opacity=".35">${forgeGhost()}</g><g id="forge-px">${forgeLayer(f)}</g>`,
+        more: forgeModelSwitch(), mini: forgeMini(f),
+        canvas: `<g opacity=".35">${placed(forgeGhost())}</g><g id="forge-px">${forgeLayer(f)}</g>`,
         colorFields: `<div class="studio-colors"><label>Main <input type="color" name="color" value="${esc(f.color)}"></label><label>Accent <input type="color" name="accent" value="${esc(f.accent)}"></label></div>`,
         settings: `
           <div class="form-row"><label>Name</label><input name="name" required maxlength="40" value="${esc(f.name)}" placeholder="Dumbbell"></div>
           <div class="form-row"><label>Worn on</label><select name="slot">${options(ITEM_SLOTS, f.slot)}</select></div>
           <div class="form-row"><label>Rarity</label><select name="rarity">${options(RARITIES, f.rarity)}</select></div>`,
-        title: f.id ? "Edit gear" : "New gear",
-        previews: `<div id="forge-previews" class="forge-previews">${forgePreviews(f)}</div>`,
-        note: "Draw on the faded figure. Worn gear gets an ink outline and fits every race. As a trophy, Main turns into leather, iron, gold, crystal or flame as the weeks add up.",
-        save: f.id ? "Save gear" : "Forge it", cancelKind: f.id ? "item" : "",
+        title: "New gear", finishTitle: "Finish your gear",
+        previews: `<div class="forge-previews">${forgePreviews(f)}</div>`,
+        note: "Worn gear gets an ink outline and fits every race. As a trophy, Main turns into leather, iron, gold, crystal or flame as the weeks add up.",
+        save: f.id ? "Save gear" : "Forge it",
+      });
+    }
+    return panel("Workshop", PILLS[7], "~/gm/workshop.txt", `${workshopTabs()}
+      ${launcher("forge", "item", {
+        title: "New gear", hint: "Draw hats, armor, weapons and more for any hero to wear.",
+        pic: f.px.size ? HH.itemSvg(forgeItem(f)) : icon("pen"),
       })}
+      ${templatePicker(f)}
       <h4 style="margin-top:1.5rem">${state.me.is_gm ? "Your gear" : "Party gear"}</h4>
       ${list}
       <h4 style="margin-top:1.5rem">Official designs</h4>
@@ -1294,8 +1322,8 @@
       </form>` : ""}`);
   }
 
-  // A Pixels-style editor: tools on the left, the canvas in the middle,
-  // colors, settings and previews on the right.
+  // The drawing studio fills the screen: tools and colors sit under the thumb on
+  // phones and down the sides on tablets and computers. Name and save come after Done.
   const ICONS = {
     undo: `<path d="M9 14 4 9l5-5"/><path d="M4 9h14v11"/>`,
     redo: `<path d="m15 14 5-5-5-5"/><path d="M20 9H6v11"/>`,
@@ -1306,47 +1334,209 @@
     box: `<rect x="4" y="5" width="16" height="14" rx="1"/>`,
     oval: `<ellipse cx="12" cy="12" rx="8.5" ry="7"/>`,
     pick: `<path d="M11 8l5 5"/><path d="M13.8 7.2l2.7-2.7a2.1 2.1 0 0 1 3 3l-2.7 2.7"/><path d="M12.5 9.5L6 16l-1 3 3-1 6.5-6.5"/>`,
+    shapes: `<path d="M4 14L14 4"/><rect x="10" y="11" width="10" height="9"/>`,
+    more: `<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>`,
     mirror: `<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9.5 6 3.5 18h6z"/><path d="M14.5 6l6 12h-6z"/>`,
     filled: `<rect x="4" y="5" width="16" height="14" rx="1" fill="currentColor" fill-opacity=".45"/>`,
     grid: `<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>`,
     clear: `<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6 7l1 13h10l1-13"/>`,
   };
   const icon = (n) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ""}</svg>`;
-  const TOOL_LIST = [["pen", "Pencil (B)"], ["erase", "Eraser (E)"], ["line", "Line (L)"], ["box", "Box (R)"], ["oval", "Oval (O)"], ["fill", "Fill (F)"], ["pick", "Dropper (I)"]];
 
   function studio(ed, form, o) {
     const st = EDITORS[ed].st(), tool = st.tool || "pen";
-    const gw = o.w || 34, gh = o.h || 42;
-    const tbtn = (act, name, title, on, extra) => `<button type="button" class="tool-btn ${on ? "on" : ""}" data-act="${act}" data-ed="${ed}" ${extra || ""} title="${esc(title)}" aria-label="${esc(title)}" aria-pressed="${!!on}">${icon(name)}</button>`;
-    return `<form class="form studio" data-form="${form}">
+    const shape = SHAPE_TOOLS.includes(tool);
+    const tbtn = (act, name, label, title, on, extra) => `<button type="button" class="tool-btn ${on ? "on" : ""}" data-act="${act}" data-ed="${ed}" ${extra || ""} title="${esc(title)}" aria-label="${esc(title)}"${on == null ? "" : ` aria-pressed="${!!on}"`}>${icon(name)}<span>${esc(label)}</span></button>`;
+    const tool1 = (t, label, title) => tbtn("draw-tool", t, label, title, t === tool, `data-tool="${t}"`);
+    const toggle = (opt, label, title, on) => tbtn("draw-toggle", opt, label, title, on, `data-opt="${opt}"`);
+    const pref = (key, label, on, cls) => `<button type="button" class="small pref ${cls || ""} ${on ? "primary" : ""}" data-act="studio-pref" data-pref="${key}" aria-pressed="${on}">${label}</button>`;
+    const mirror = () => toggle("mirror", "Mirror", "Mirror left and right (M)", !!st.mirror);
+    const grid = () => toggle("grid", "Grid", "Grid (G)", st.grid !== false);
+    return `<form class="form studio ${localStorage.getItem(LEFTY_KEY) ? "lefty" : ""}" data-form="${form}" data-ed="${ed}" role="dialog" aria-modal="true" aria-label="Drawing studio">
+      <header class="studio-head">
+        <button type="button" class="studio-x" data-act="studio-close" title="Close. Your drawing is kept." aria-label="Close the studio">✕</button>
+        <b class="studio-name">${esc(st.name || o.title)}</b>
+        <span class="studio-draft" id="studio-draft" role="status">${st.draft ? "Draft saved" : ""}</span>
+        <button type="button" class="primary" data-act="studio-done">Done</button>
+      </header>
       <aside class="studio-tools" aria-label="Tools">
-        <div class="tool-grid">${tbtn("draw-undo", "undo", "Undo (Ctrl+Z)")}${tbtn("draw-redo", "redo", "Redo (Ctrl+Y)")}</div>
-        <div class="tool-grid">${TOOL_LIST.map(([t, title]) => tbtn("draw-tool", t, title, t === tool, `data-tool="${t}"`)).join("")}</div>
-        <div class="tool-grid">
-          ${tbtn("draw-toggle", "mirror", "Mirror left and right (M)", st.mirror, 'data-opt="mirror"')}
-          ${tbtn("draw-toggle", "filled", "Filled boxes and ovals", st.filled, 'data-opt="filled"')}
-          ${tbtn("draw-toggle", "grid", "Grid (G)", st.grid !== false, 'data-opt="grid"')}
-          ${tbtn(`${ed}-clear`, "clear", "Clear the drawing")}
+        <div class="tools-undo">${tbtn("draw-undo", "undo", "Undo", "Undo (Ctrl+Z)")}${tbtn("draw-redo", "redo", "Redo", "Redo (Ctrl+Y)")}</div>
+        <div class="tools-main">
+          ${tool1("pen", "Pencil", "Pencil (B)")}${tool1("erase", "Eraser", "Eraser (E)")}${tool1("fill", "Fill", "Fill (F)")}
+          ${tbtn("studio-pop", shape ? tool : "shapes", "Shapes", "Lines, boxes and ovals", shape, 'data-pop="shapes"')}
+          ${tool1("pick", "Dropper", "Dropper (I)")}
+          <div class="wide-only">${mirror()}${grid()}</div>
+          ${tbtn("studio-pop", "more", "More", "More tools and settings", null, 'data-pop="more"')}
         </div>
       </aside>
       <div class="studio-stage">
-        ${o.above || ""}
-        <svg id="${ed}-canvas" class="pixel-canvas ${st.grid === false ? "no-grid" : ""}" viewBox="0 0 ${gw} ${gh}"${o.style ? ` style="${esc(o.style)}"` : ""} shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
-          ${o.canvas}<g class="forge-grid">${gridLines(gw, gh)}</g>
+        <svg id="${ed}-canvas" class="pixel-canvas ${st.grid === false ? "no-grid" : ""} ${st.mirror ? "" : "no-mirror"}" preserveAspectRatio="none" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" aria-label="Drawing canvas">
+          <rect class="canvas-paper" x="0" y="0" width="${o.w || 34}" height="${o.h || 42}"/>
+          ${o.canvas}
+          <path class="forge-grid" d="${gridPath(o.w || 34, o.h || 42)}"/>
+          <path class="mirror-line" d="M${(o.w || 34) / 2} 0V${o.h || 42}"/>
+          <rect class="canvas-edge" x="0" y="0" width="${o.w || 34}" height="${o.h || 42}"/>
+          <rect class="canvas-hover" id="studio-hover" width="1" height="1" visibility="hidden"/>
         </svg>
-        <p class="muted small-text">Hold Shift for straight lines and even shapes.</p>
+        <button type="button" class="studio-mini" data-act="studio-mini" title="Shrink or grow the preview" aria-label="Preview. Tap to shrink or grow.">${o.mini}</button>
+        <div class="studio-zoom" role="group" aria-label="Zoom">
+          <button type="button" data-act="studio-zoom" data-dir="out" aria-label="Zoom out">−</button><button type="button" data-act="studio-zoom" data-dir="fit" id="studio-zoom-label" title="Fit the whole drawing">Fit</button><button type="button" data-act="studio-zoom" data-dir="in" aria-label="Zoom in">+</button>
+        </div>
+        ${o.corner ? `<div class="studio-corner">${o.corner}</div>` : ""}
+        <div class="studio-popup" data-popup="shapes" hidden>
+          <div class="pop-tools">${tool1("line", "Line", "Line (L)")}${tool1("box", "Box", "Box (R)")}${tool1("oval", "Oval", "Oval (O)")}${toggle("filled", "Filled", "Filled boxes and ovals", !!st.filled)}</div>
+          <p class="small-text keys-only">Hold Shift for straight lines and even shapes.</p>
+        </div>
+        <div class="studio-popup" data-popup="more" hidden>
+          <div class="pop-tools">${mirror()}${grid()}${tbtn(`${ed}-clear`, "clear", "Clear", "Clear the drawing")}</div>
+          ${o.more || ""}
+          <div class="pop-prefs">${pref("finger", "Draw with finger", fingerDraws())}${pref("lefty", "Tools on the right", !!localStorage.getItem(LEFTY_KEY), "wide-only")}</div>
+          <p class="small-text">Two fingers zoom and slide. Tap with two fingers to undo, three to redo.</p>
+        </div>
+        ${o.colorFields ? `<div class="studio-popup right" data-popup="colors" hidden>${o.colorFields}</div>` : ""}
       </div>
-      <aside class="studio-panel">
-        <section class="studio-card"><h5>Colors</h5>
-          <div class="palette">${o.paints.map(([p, label, color]) => `<button type="button" class="pal ${st.paint === p && tool !== "erase" ? "on" : ""}" data-act="${ed}-paint" data-paint="${p}" title="${esc(label)}"><span class="chip" style="background:${color}"></span><span>${esc(label)}</span></button>`).join("")}</div>
-          ${o.colorFields || ""}
-        </section>
-        <section class="studio-card"><h5>${esc(o.title)}</h5>${o.settings}</section>
-        <section class="studio-card"><h5>Preview</h5>${o.previews}<p class="muted small-text">${esc(o.note)}</p></section>
-        <div class="actions"><button class="primary" type="submit">${esc(o.save)}</button>${o.cancelKind ? `<button type="button" class="small ghost" data-act="edit" data-kind="${o.cancelKind}" data-id="">Cancel</button>` : ""}</div>
+      <aside class="studio-side" aria-label="Colors">
+        <div class="palette">${o.paints.map(([p, label, color]) => `<button type="button" class="pal ${st.paint === p && tool !== "erase" ? "on" : ""}" data-act="${ed}-paint" data-paint="${p}" title="${esc(label)}"><span class="chip" style="background:${color}"></span><span>${esc(label)}</span></button>`).join("")}
+          ${o.colorFields ? `<button type="button" class="pal pal-edit" data-act="studio-pop" data-pop="colors" title="Change the colors"><span class="chip"></span><span>Change</span></button>` : ""}</div>
+        <div class="studio-looks">${o.previews}</div>
       </aside>
+      <section class="studio-finish" aria-label="Finish">
+        <div class="finish-card">
+          <h4>${esc(o.finishTitle)}</h4>
+          ${o.previews}
+          ${o.settings}
+          <p class="muted small-text">${esc(o.note)}</p>
+          <div class="actions"><button class="primary" type="submit">${esc(o.save)}</button><button type="button" class="ghost" data-act="studio-back">Back to drawing</button></div>
+        </div>
+      </section>
     </form>`;
   }
+
+  // What the Workshop page shows for the drawing on the table: a picture and a way in.
+  function launcher(ed, form, o) {
+    const s = EDITORS[ed].st(), drawn = EDITORS[ed].layers.some((k) => s[k].size);
+    const label = drawn ? (s.id && !s.draft ? "Open in the studio" : "Keep drawing") : "Start drawing";
+    return `<div class="studio-launch" data-form="${form}">
+      <button type="button" class="launch-pic" data-act="studio-open" aria-label="${label}">${o.pic}</button>
+      <div class="launch-text">
+        <h4>${esc(s.id ? `Editing ${s.name}` : s.name || o.title)}</h4>
+        <p class="muted small-text">${s.draft ? "Not finished yet. Your drawing is kept on this device until you save it." : esc(o.hint)}</p>
+        ${o.fields || ""}
+        <div class="actions"><button type="button" class="primary" data-act="studio-open">${label}</button>${s.draft || s.id ? `<button type="button" class="small ghost" data-act="studio-discard" data-ed="${ed}">${s.draft ? (s.id ? "Undo my changes" : "Throw away") : "Cancel"}</button>` : ""}</div>
+      </div>
+    </div>`;
+  }
+
+  // ---- opening and closing. The studio is a history entry, so a phone's Back
+  // button or edge swipe closes it instead of leaving the app.
+  const STUDIO_KEY = "habit_hero_studio", FINGER_KEY = "habit_hero_finger_draw", LEFTY_KEY = "habit_hero_lefty", PEN_KEY = "habit_hero_pen_seen";
+  const SHAPE_TOOLS = ["line", "box", "oval"];
+  const edNow = () => (state.workshop === "look" ? "model" : state.workshop === "furniture" ? "furn" : "forge");
+  const inStudio = () => state.tab === "workshop" && !!state.studioOpen;
+  let pageScroll = 0;
+  function openStudio() {
+    if (!inStudio()) pageScroll = window.scrollY;
+    state.studioOpen = true;
+    const ed = edNow();
+    try { sessionStorage.setItem(STUDIO_KEY, JSON.stringify({ workshop: state.workshop || "gear", id: EDITORS[ed].st() ? EDITORS[ed].st().id : null })); } catch (e) { /* private mode */ }
+    if (!(history.state && history.state.studio)) history.pushState({ studio: 1 }, "");
+    render();
+  }
+  function leaveStudio() {
+    state.studioOpen = false;
+    try { sessionStorage.removeItem(STUDIO_KEY); } catch (e) { /* private mode */ }
+    if (history.state && history.state.studio) history.back();
+  }
+  function closeStudio() {
+    flushDrafts();
+    leaveStudio();
+    render();
+    window.scrollTo(0, pageScroll);
+  }
+  window.addEventListener("popstate", () => { if (inStudio() && !(history.state && history.state.studio)) closeStudio(); });
+  // Tablets drop pages they need the memory for: come back to the same drawing.
+  function restoreStudio() {
+    let was = null;
+    try { was = JSON.parse(sessionStorage.getItem(STUDIO_KEY) || "null"); } catch (e) { /* ignore */ }
+    if (!was || state.tab !== "workshop") return;
+    state.workshop = was.workshop;
+    const E = EDITORS[edNow()];
+    if (was.id && !E.items().some((i) => i.id === was.id)) return;
+    state.edit[E.form] = was.id || null;
+    state.studioOpen = true;
+    if (!(history.state && history.state.studio)) history.pushState({ studio: 1 }, "");
+  }
+
+  // ---- drafts: every change is kept on this device until the design is saved.
+  let draftTimer = null, draftEd = null;
+  const draftKey = (ed, id) => `habit_hero_draft_${state.me.id}_${ed}_${id || "new"}`;
+  function withDraft(ed, s) {
+    try {
+      const d = JSON.parse(localStorage.getItem(draftKey(ed, s.id)) || "null");
+      if (!d) return s;
+      const E = EDITORS[ed];
+      E.keep.forEach((k) => { if (d[k] !== undefined) s[k] = d[k]; });
+      E.layers.forEach((k) => { if (Array.isArray(d[k])) s[k] = new Map(d[k]); });
+      s.draft = true;
+    } catch (e) { /* unreadable draft: start from the saved design */ }
+    return s;
+  }
+  function markDraft(ed) {
+    draftEd = ed;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(flushDrafts, 400);
+  }
+  function flushDrafts() {
+    clearTimeout(draftTimer);
+    const ed = draftEd, s = ed && state[ed];
+    draftEd = null;
+    if (!s || !state.me) return;
+    const E = EDITORS[ed], label = document.getElementById("studio-draft");
+    if (!s.id && !s.name && !E.layers.some((k) => s[k].size)) { dropDraft(ed, null); s.draft = false; if (label) label.textContent = ""; return; }
+    s.draft = true;
+    const d = {};
+    E.keep.forEach((k) => { d[k] = s[k]; });
+    E.layers.forEach((k) => { d[k] = [...s[k]]; });
+    let ok = true;
+    try { localStorage.setItem(draftKey(ed, s.id), JSON.stringify(d)); } catch (e) { ok = false; }
+    if (label) label.textContent = ok ? "Draft saved" : "Draft not saved";
+  }
+  function dropDraft(ed, id) {
+    if (draftEd === ed) { clearTimeout(draftTimer); draftEd = null; }
+    try { localStorage.removeItem(draftKey(ed, id)); } catch (e) { /* ignore */ }
+  }
+  function hasDraft(ed, id) { try { return !!localStorage.getItem(draftKey(ed, id)); } catch (e) { return false; } }
+  // After a save: the draft has done its job.
+  function finishDesign(ed, r) {
+    dropDraft(ed, state[ed].id);
+    state[ed] = null;
+    state.edit[EDITORS[ed].form] = null;
+    leaveStudio();
+    return r;
+  }
+  window.addEventListener("pagehide", () => flushDrafts());
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushDrafts(); });
+
+  // ---- previews are slower to draw than the canvas, so they follow a moment later.
+  let previewTimer = null;
+  function previewSoon(ed) {
+    if (previewTimer) return;
+    previewTimer = setTimeout(() => { previewTimer = null; if (state[ed]) EDITORS[ed].preview(state[ed]); }, 120);
+  }
+  function fillPreviews(html) {
+    document.querySelectorAll(".studio .forge-previews, .studio .furn-preview").forEach((el) => { if (el.offsetParent) el.innerHTML = html; });
+  }
+  function studioName(name) { const el = document.querySelector(".studio-name"); if (el && name) el.textContent = name; }
+  function fillMini(html) { const el = document.querySelector(".studio-mini"); if (el) el.innerHTML = html; }
+
+  // Same-colored squares are joined into one path per paint, which keeps big rugs quick.
+  function pixelPaths(map, pal) {
+    const d = {};
+    map.forEach((p, k) => { const i = k.indexOf(","); d[p] = (d[p] || "") + `M${k.slice(0, i)} ${k.slice(i + 1)}h1v1h-1z`; });
+    return Object.keys(d).map((p) => (pal[p] ? `<path d="${d[p]}" fill="${pal[p]}"/>` : "")).join("");
+  }
+  // The figure under the drawing needs its own size now that the canvas can zoom.
+  function placed(svg) { return svg.replace("<svg", '<svg x="0" y="0" width="34" height="42"'); }
 
   // Everyone can draw in the Workshop. Game masters manage every design;
   // other players edit and delete only their own.
@@ -1356,7 +1546,7 @@
       const by = (state.payload.players || []).find((p) => p.id === i.created_by);
       return by ? `<div class="actions"><span class="pill tag">by ${esc(by.name)}</span></div>` : "";
     }
-    return `<div class="actions"><button class="small" data-act="edit" data-kind="${kind}" data-id="${i.id}">Edit</button>${me.is_gm ? `<button class="small" data-act="submit-${kind}" data-id="${i.id}">Submit as official</button>` : ""}<button class="small danger" data-act="${kind}-delete" data-id="${i.id}">Delete</button></div>`;
+    return `<div class="actions"><button class="small" data-act="edit" data-kind="${kind}" data-id="${i.id}">${hasDraft(edOf(kind), i.id) ? "Keep drawing" : "Edit"}</button>${me.is_gm ? `<button class="small" data-act="submit-${kind}" data-id="${i.id}">Submit as official</button>` : ""}<button class="small danger" data-act="${kind}-delete" data-id="${i.id}">Delete</button></div>`;
   }
 
   function workshopTabs() {
@@ -1371,14 +1561,16 @@
     s.tool = tool;
     document.querySelectorAll(`[data-act=draw-tool][data-ed=${ed}]`).forEach((b) => { b.classList.toggle("on", b.dataset.tool === tool); b.setAttribute("aria-pressed", b.dataset.tool === tool); });
     document.querySelectorAll(`[data-act=${ed}-paint]`).forEach((b) => b.classList.toggle("on", tool !== "erase" && b.dataset.paint === s.paint));
+    const sb = document.querySelector('[data-act=studio-pop][data-pop=shapes]'), shape = SHAPE_TOOLS.includes(tool);
+    if (sb) { sb.classList.toggle("on", shape); sb.setAttribute("aria-pressed", shape); sb.querySelector("svg").outerHTML = icon(shape ? tool : "shapes"); }
   }
   function toggleOpt(ed, opt) {
     const s = EDITORS[ed].st();
     s[opt] = opt === "grid" ? s.grid === false : !s[opt];
     const on = opt === "grid" ? s.grid !== false : s[opt];
-    const b = document.querySelector(`[data-act=draw-toggle][data-ed=${ed}][data-opt=${opt}]`);
-    if (b) { b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
-    if (opt === "grid") { const c = document.getElementById(`${ed}-canvas`); if (c) c.classList.toggle("no-grid", !on); }
+    document.querySelectorAll(`[data-act=draw-toggle][data-ed=${ed}][data-opt=${opt}]`).forEach((b) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    const c = document.getElementById(`${ed}-canvas`);
+    if (c && opt !== "filled") c.classList.toggle(`no-${opt}`, !on);
   }
 
   // Shapes on the 34x42 grid (the same maths as the Pixels editor).
@@ -1436,10 +1628,23 @@
   }
 
   const EDITORS = {
-    forge: { st: () => state.forge, layers: ["px"], cells: (f) => f.px, refresh: () => refreshForge(), w: 34, h: 42 },
-    model: { st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], refresh: () => refreshModel(), w: 34, h: 42 },
-    furn: { st: () => state.furn, layers: ["px"], cells: (f) => f.px, refresh: () => refreshFurn(), w: () => furnDims(state.furn).cw, h: () => furnDims(state.furn).ch },
+    forge: {
+      form: "item", items: () => state.payload.custom_items || [], keep: ["name", "slot", "rarity", "color", "accent"],
+      st: () => state.forge, layers: ["px"], cells: (f) => f.px, refresh: () => refreshForge(), w: 34, h: 42,
+      preview: (f) => { fillMini(forgeMini(f)); fillPreviews(forgePreviews(f)); },
+    },
+    model: {
+      form: "look", items: () => state.payload.custom_looks || [], keep: ["kind", "name", "skins", "accent", "short", "noEars"],
+      st: () => state.model, layers: ["front", "back"], cells: (m) => m[m.layer], refresh: () => refreshModel(), w: 34, h: 42,
+      preview: (m) => { fillMini(modelMini(m)); fillPreviews(modelPreviews(m)); },
+    },
+    furn: {
+      form: "furniture", items: () => state.payload.furniture || [], keep: ["name", "slot", "rarity", "price", "color", "accent"],
+      st: () => state.furn, layers: ["px"], cells: (f) => f.px, refresh: () => refreshFurn(), w: () => furnDims(state.furn).cw, h: () => furnDims(state.furn).ch,
+      preview: (f) => { fillMini(furnMini(f)); fillPreviews(furnMini(f)); },
+    },
   };
+  const edOf = (form) => Object.keys(EDITORS).find((k) => EDITORS[k].form === form);
   function snapshot(ed) { const E = EDITORS[ed], s = E.st(); return Object.fromEntries(E.layers.map((k) => [k, new Map(s[k])])); }
   function remember(ed) {
     const s = EDITORS[ed].st();
@@ -1463,6 +1668,15 @@
     setTool(ed, s.tool);
   }
 
+  // ---- who may draw. Once this device has seen a pen, fingers only move the
+  // drawing, so a resting palm leaves no marks. "Draw with finger" overrides that.
+  function fingerDraws() {
+    const pref = localStorage.getItem(FINGER_KEY);
+    return pref ? pref === "yes" : !localStorage.getItem(PEN_KEY);
+  }
+  function closePopups() { document.querySelectorAll(".studio-popup").forEach((p) => { p.hidden = true; }); }
+
+  let studioView = null; // { zoom(factor), fit() } for the open canvas
   // Draw on a pixel canvas with a mouse, pen or finger.
   function bindPixelCanvas(id, ed) {
     const svg = document.getElementById(id);
@@ -1473,96 +1687,281 @@
       typeof E.w === "function" ? E.w() : (E.w || 34),
       typeof E.h === "function" ? E.h() : (E.h || 42),
     ];
-    let drag = null; // { start, base } while a stroke or shape is being drawn
-    const cellAt = (e, clamp) => {
-      const [EW, EH] = dims();
-      const r = svg.getBoundingClientRect();
-      let x = Math.floor((e.clientX - r.left) / r.width * EW), y = Math.floor((e.clientY - r.top) / r.height * EH);
-      if (clamp) { x = Math.max(0, Math.min(EW - 1, x)); y = Math.max(0, Math.min(EH - 1, y)); }
-      return x >= 0 && y >= 0 && x < EW && y < EH ? [x, y] : null;
+    const layerKey = (s) => (E.layers.length > 1 ? s.layer : E.layers[0]);
+    const hover = document.getElementById("studio-hover"), zoomLabel = document.getElementById("studio-zoom-label");
+
+    // The view: k screen pixels per square, with square (x, y) at the canvas's top left.
+    const fitScale = () => { const [w, h] = dims(), r = svg.getBoundingClientRect(); return Math.max(1, Math.min(r.width / (w + 1), r.height / (h + 1))); };
+    const maxScale = () => Math.max(56, fitScale() * 2);
+    function setView(v) {
+      const s = E.st(), [w, h] = dims(), r = svg.getBoundingClientRect(), fit = fitScale();
+      if (!r.width || !r.height) return;
+      const k = Math.max(fit, Math.min(maxScale(), v.k)), vw = r.width / k, vh = r.height / k;
+      const atFit = k <= fit * 1.01;
+      // Fitted drawings stay centered; zoomed ones can slide until an edge reaches the middle.
+      const x = atFit ? (w - vw) / 2 : Math.max(-vw / 2, Math.min(w - vw / 2, v.x));
+      const y = atFit ? (h - vh) / 2 : Math.max(-vh / 2, Math.min(h - vh / 2, v.y));
+      s.view = { k, x, y, fit: atFit };
+      svg.setAttribute("viewBox", `${x} ${y} ${vw} ${vh}`);
+      if (zoomLabel) zoomLabel.textContent = atFit ? "Fit" : `${Math.round(k / fit * 10) / 10}x`;
+    }
+    const zoomAt = (factor, px, py) => {
+      const v = E.st().view, k = Math.max(fitScale(), Math.min(maxScale(), v.k * factor));
+      setView({ k, x: v.x + px / v.k - px / k, y: v.y + py / v.k - py / k });
     };
-    const plot = (cells, pts, s) => {
+    const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const fit = () => setView({ k: 0, x: 0, y: 0 });
+    const old = E.st().view;
+    if (old && !old.fit) setView(old); else fit();
+    studioView = { fit, zoom: (f) => { const r = svg.getBoundingClientRect(); zoomAt(f, r.width / 2, r.height / 2); } };
+    if (window.ResizeObserver) {
+      let last = svg.getBoundingClientRect();
+      const ro = new ResizeObserver(() => {
+        if (!svg.isConnected || !E.st()) { ro.disconnect(); return; }
+        const v = E.st().view, r = svg.getBoundingClientRect();
+        // Keep the middle of the picture in the middle when the screen turns.
+        if (!v || v.fit) fit(); else setView({ k: v.k, x: v.x + (last.width - r.width) / 2 / v.k, y: v.y + (last.height - r.height) / 2 / v.k });
+        last = r;
+      });
+      ro.observe(svg);
+    }
+
+    const cellAt = (e) => { const p = local(e), v = E.st().view; return [Math.floor(v.x + p.x / v.k), Math.floor(v.y + p.y / v.k)]; };
+    const onCanvas = ([x, y]) => { const [w, h] = dims(); return x >= 0 && y >= 0 && x < w && y < h; };
+    const plot = (cells, pts, s, tool, mirror) => {
       const [EW, EH] = dims();
-      const all = s.mirror ? pts.concat(pts.map(([x, y]) => [EW - 1 - x, y])) : pts;
+      const all = mirror ? pts.concat(pts.map(([x, y]) => [EW - 1 - x, y])) : pts;
       all.forEach(([x, y]) => {
         if (x < 0 || y < 0 || x >= EW || y >= EH) return;
-        if (s.paint && s.tool !== "erase") cells.set(`${x},${y}`, s.paint); else cells.delete(`${x},${y}`);
+        if (s.paint && tool !== "erase") cells.set(`${x},${y}`, s.paint); else cells.delete(`${x},${y}`);
       });
     };
     const shapePts = (tool, a, b, filled) =>
       tool === "line" ? linePts(a[0], a[1], b[0], b[1]) : tool === "box" ? boxPts(a[0], a[1], b[0], b[1], filled) : ovalPts(a[0], a[1], b[0], b[1], filled);
-    const move = (e) => {
-      if (!drag) return;
-      const s = E.st(), tool = s.tool || "pen";
-      const c = cellAt(e, tool !== "pen" && tool !== "erase");
-      if (!c) return;
-      if (tool === "pen" || tool === "erase") {
-        plot(E.cells(s), linePts(drag.last[0], drag.last[1], c[0], c[1]), s);
-        drag.last = c;
-      } else {
-        // Shapes redraw from the stroke's starting picture each move.
-        const layer = E.layers.length > 1 ? s.layer : "px";
-        s[layer] = new Map(drag.base);
-        const end = e.shiftKey ? constrain(tool, drag.start, c) : c;
-        plot(E.cells(s), shapePts(tool, drag.start, end, !!s.filled), s);
-      }
-      E.refresh();
+
+    let paintAsked = false;
+    const paintSoon = () => {
+      if (paintAsked) return;
+      paintAsked = true;
+      requestAnimationFrame(() => { paintAsked = false; if (E.st()) E.refresh(); });
     };
-    svg.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      const s = E.st(), tool = s.tool || "pen", c = cellAt(e);
-      if (!c) return;
-      const key = `${c[0]},${c[1]}`;
+
+    // ---- strokes
+    let stroke = null; // { id, touch, tool, start, last, base, redo, t }
+    const same = (a, b) => a.size === b.size && [...a].every(([k, p]) => b.get(k) === p);
+    function tapTool(tool, c) {
+      const s = E.st();
+      if (!onCanvas(c)) return;
       if (tool === "pick") {
+        const key = `${c[0]},${c[1]}`;
         const found = E.cells(s).get(key) || E.layers.map((k) => s[k].get(key)).find(Boolean);
         if (found) setPaint(ed, found); else setTool(ed, "erase");
         return;
       }
+      const [EW, EH] = dims(), cells = E.cells(s), mx = EW - 1 - c[0];
+      if (cells.get(`${c[0]},${c[1]}`) === s.paint && (!s.mirror || cells.get(`${mx},${c[1]}`) === s.paint)) return;
       remember(ed);
-      if (tool === "fill") {
-        const [EW, EH] = dims();
-        const cells = E.cells(s), mirror = [EW - 1 - c[0], c[1]];
-        const pts = floodPts(cells, c[0], c[1], EW, EH);
-        plot(cells, pts, { ...s, mirror: false });
-        if (s.mirror && !pts.some(([x, y]) => x === mirror[0] && y === mirror[1])) plot(cells, floodPts(cells, mirror[0], mirror[1], EW, EH), { ...s, mirror: false });
-        E.refresh();
+      const pts = floodPts(cells, c[0], c[1], EW, EH);
+      plot(cells, pts, s, tool, false);
+      if (s.mirror && !pts.some(([x, y]) => x === mx && y === c[1])) plot(cells, floodPts(cells, mx, c[1], EW, EH), s, tool, false);
+      E.refresh();
+    }
+    function startStroke(e, erase) {
+      const s = E.st(), tool = erase ? "erase" : s.tool || "pen", c = cellAt(e), touch = e.pointerType === "touch";
+      if (tool === "fill" || tool === "pick") {
+        // A finger may be the first half of a pinch, so it fills when it lifts.
+        if (touch) stroke = { id: e.pointerId, touch, tool, start: c, last: c, tap: true, t: Date.now() };
+        else tapTool(tool, c);
         return;
       }
-      drag = { start: c, last: c, base: new Map(E.cells(s)) };
-      svg.setPointerCapture(e.pointerId);
-      if (tool === "pen" || tool === "erase") { plot(E.cells(s), [c], s); E.refresh(); } else move(e);
+      const redo = s.redo;
+      remember(ed);
+      stroke = { id: e.pointerId, touch, tool, start: c, last: c, base: new Map(E.cells(s)), redo, t: Date.now() };
+      moveStroke(e);
+    }
+    function moveStroke(e) {
+      const s = E.st(), tool = stroke.tool;
+      if (stroke.tap) { stroke.last = cellAt(e); return; }
+      if (tool === "pen" || tool === "erase") {
+        const steps = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+        (steps.length ? steps : [e]).forEach((step) => {
+          const c = cellAt(step);
+          plot(E.cells(s), linePts(stroke.last[0], stroke.last[1], c[0], c[1]), s, tool, s.mirror);
+          stroke.last = c;
+        });
+      } else {
+        // Shapes redraw from the stroke's starting picture each move.
+        const c = cellAt(e);
+        s[layerKey(s)] = new Map(stroke.base);
+        plot(E.cells(s), shapePts(tool, stroke.start, e.shiftKey ? constrain(tool, stroke.start, c) : c, !!s.filled), s, tool, s.mirror);
+        stroke.last = c;
+      }
+      paintSoon();
+    }
+    function endStroke() {
+      const s = E.st(), k = stroke;
+      stroke = null;
+      if (k.tap) { tapTool(k.tool, k.last); return; }
+      if (same(k.base, E.cells(s))) { s.undo.pop(); s.redo = k.redo; } // nothing changed: no empty undo step
+      E.refresh();
+    }
+    function dropStroke() {
+      const s = E.st(), k = stroke;
+      stroke = null;
+      if (k.tap) return;
+      s[layerKey(s)] = k.base;
+      s.undo.pop();
+      s.redo = k.redo;
+      E.refresh();
+    }
+
+    // ---- fingers: two zoom and slide, a quick two-finger tap undoes, three redoes
+    const touches = new Map(); // id -> { x, y, off } (off: resting while the pen is in use)
+    let gesture = null, slide = null, lastPen = 0;
+    const live = () => [...touches.values()].filter((t) => !t.off);
+    const middle = (pts) => ({ x: pts.reduce((n, p) => n + p.x, 0) / pts.length, y: pts.reduce((n, p) => n + p.y, 0) / pts.length });
+    const spread = (pts) => (pts.length < 2 ? 0 : Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+    function rebase() {
+      const pts = live();
+      gesture.from = middle(pts); gesture.gap = spread(pts); gesture.v = { ...E.st().view }; gesture.max = Math.max(gesture.max, pts.length);
+    }
+    function moveGesture() {
+      const pts = live(), c = middle(pts), gap = spread(pts), v = gesture.v;
+      if (!gesture.moved && Math.hypot(c.x - gesture.from.x, c.y - gesture.from.y) < 10 && Math.abs(gap - gesture.gap) < 14) return;
+      gesture.moved = true;
+      const k = Math.max(fitScale(), Math.min(maxScale(), gesture.gap && gap ? v.k * gap / gesture.gap : v.k));
+      setView({ k, x: v.x + gesture.from.x / v.k - c.x / k, y: v.y + gesture.from.y / v.k - c.y / k });
+    }
+
+    svg.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      closePopups();
+      hover.setAttribute("visibility", "hidden");
+      try { svg.setPointerCapture(e.pointerId); } catch (err) { /* already lifted */ }
+      if (e.pointerType === "touch") {
+        const penBusy = (stroke && !stroke.touch) || Date.now() - lastPen < 500;
+        touches.set(e.pointerId, { ...local(e), off: penBusy });
+        if (penBusy) return;
+        const n = live().length;
+        if (n === 1 && fingerDraws()) { startStroke(e, false); return; }
+        let t0 = Date.now();
+        if (stroke) {
+          t0 = stroke.t;
+          // A second finger right after the first was a pinch all along: take the mark back.
+          if (Date.now() - stroke.t < 300) dropStroke(); else endStroke();
+        }
+        if (!gesture) gesture = { start: { ...E.st().view }, t: t0, max: 0, moved: false };
+        rebase();
+        return;
+      }
+      if (e.pointerType === "pen") {
+        lastPen = Date.now();
+        if (!localStorage.getItem(PEN_KEY)) {
+          localStorage.setItem(PEN_KEY, "1");
+          const b = document.querySelector('[data-pref="finger"]');
+          if (b) { b.classList.toggle("primary", fingerDraws()); b.setAttribute("aria-pressed", fingerDraws()); }
+          if (!fingerDraws()) flash("Pen found. Fingers now move the drawing. You can change that under More.");
+        }
+        // The hand landed before the pen: undo whatever it did.
+        if (stroke && stroke.touch) dropStroke();
+        if (gesture) { setView(gesture.start); gesture = null; }
+        touches.forEach((t) => { t.off = true; });
+      }
+      if (stroke) return;
+      if (e.button === 1 || svg.dataset.space) { slide = { id: e.pointerId, from: local(e), v: { ...E.st().view } }; svg.classList.add("sliding"); return; }
+      // Right button, a pen's side button, or the eraser end of the pen.
+      startStroke(e, e.button === 2 || e.button === 5 || !!(e.buttons & 32));
     });
-    svg.addEventListener("pointermove", move);
-    const stop = () => { drag = null; };
-    svg.addEventListener("pointerup", stop);
-    svg.addEventListener("pointercancel", stop);
+    svg.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "pen") lastPen = Date.now();
+      if (touches.has(e.pointerId)) {
+        const t = touches.get(e.pointerId);
+        Object.assign(t, local(e));
+        if (gesture && !t.off) { moveGesture(); return; }
+      }
+      if (slide && slide.id === e.pointerId) {
+        const p = local(e), v = slide.v;
+        setView({ k: v.k, x: v.x + (slide.from.x - p.x) / v.k, y: v.y + (slide.from.y - p.y) / v.k });
+        return;
+      }
+      if (stroke && stroke.id === e.pointerId) { moveStroke(e); return; }
+      if (e.pointerType !== "touch" && !stroke) {
+        const c = cellAt(e);
+        hover.setAttribute("visibility", onCanvas(c) ? "visible" : "hidden");
+        hover.setAttribute("x", c[0]); hover.setAttribute("y", c[1]);
+      }
+    });
+    const lift = (e) => {
+      if (e.pointerType === "pen") lastPen = Date.now();
+      const t = touches.get(e.pointerId);
+      touches.delete(e.pointerId);
+      if (slide && slide.id === e.pointerId) { slide = null; svg.classList.remove("sliding"); }
+      if (stroke && stroke.id === e.pointerId) { if (e.type === "pointercancel" && stroke.tap) stroke = null; else endStroke(); }
+      if (!gesture || !t || t.off) return;
+      if (live().length) { rebase(); return; }
+      const g = gesture;
+      gesture = null;
+      if (e.type === "pointerup" && !g.moved && Date.now() - g.t < 400 && (g.max === 2 || g.max === 3)) stepHistory(ed, g.max === 2);
+    };
+    svg.addEventListener("pointerup", lift);
+    svg.addEventListener("pointercancel", lift);
+    svg.addEventListener("pointerleave", () => hover.setAttribute("visibility", "hidden"));
+    svg.addEventListener("contextmenu", (e) => e.preventDefault());
+    svg.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const p = local(e), lines = e.deltaMode === 1 ? 30 : 1;
+      zoomAt(Math.exp(-e.deltaY * lines * (e.ctrlKey ? 0.01 : 0.002)), p.x, p.y);
+    }, { passive: false });
+    // Keeps iPad Scribble and Safari's own page zoom from taking over the pen and pinches.
+    ["touchstart", "touchmove", "gesturestart"].forEach((n) => svg.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
   }
   function bindForge() {
+    document.documentElement.classList.toggle("studio-on", !!document.querySelector(".studio"));
     bindPixelCanvas("forge-canvas", "forge");
     bindPixelCanvas("model-canvas", "model");
     bindPixelCanvas("furn-canvas", "furn");
   }
-  // Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) in the workshop, unless typing in a field.
+  const openCanvas = () => document.querySelector(".studio .pixel-canvas");
+  // Shortcuts in the studio, unless typing in a field.
   document.addEventListener("keydown", (e) => {
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    const ed = document.getElementById("forge-canvas") ? "forge" : document.getElementById("model-canvas") ? "model" : document.getElementById("furn-canvas") ? "furn" : null;
-    const k = e.key.toLowerCase();
-    if (ed && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const svg = openCanvas();
+    if (!svg) return;
+    const form = svg.closest(".studio"), ed = form.dataset.ed, k = e.key.toLowerCase();
+    if (k === "escape") {
+      if (document.querySelector(".modal-backdrop")) return;
+      if (document.querySelector(".studio-popup:not([hidden])")) closePopups();
+      else if (form.classList.contains("finishing")) form.classList.remove("finishing");
+      else closeStudio();
+      return;
+    }
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || form.classList.contains("finishing")) return;
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
       const keyTool = { b: "pen", e: "erase", l: "line", r: "box", o: "oval", f: "fill", i: "pick" }[k];
       if (keyTool) { setTool(ed, keyTool); return; }
       if (k === "m" || k === "g") { toggleOpt(ed, k === "m" ? "mirror" : "grid"); return; }
+      if (k === "+" || k === "=") { studioView.zoom(1.5); return; }
+      if (k === "-") { studioView.zoom(1 / 1.5); return; }
+      if (k === "0") { studioView.fit(); return; }
+      // Space slides the drawing, but still presses a button reached with Tab.
+      if (k === " " && !(e.target.matches("button") && e.target.matches(":focus-visible"))) { e.preventDefault(); svg.dataset.space = "1"; return; }
     }
-    if (!(e.ctrlKey || e.metaKey)) return;
-    if (!ed || (k !== "z" && k !== "y")) return;
+    if (!(e.ctrlKey || e.metaKey) || (k !== "z" && k !== "y")) return;
     e.preventDefault();
     stepHistory(ed, k === "z" && !e.shiftKey);
   });
-  function gridLines(w, h) {
-    const gw = w || 34, gh = h || 42;
-    let grid = "";
-    for (let x = 1; x < gw; x++) grid += `<line x1="${x}" y1="0" x2="${x}" y2="${gh}"/>`;
-    for (let y = 1; y < gh; y++) grid += `<line x1="0" y1="${y}" x2="${gw}" y2="${y}"/>`;
-    return grid;
+  document.addEventListener("keyup", (e) => {
+    const svg = openCanvas();
+    if (e.key !== " " || !svg || !svg.dataset.space) return;
+    e.preventDefault();
+    delete svg.dataset.space;
+  });
+  window.addEventListener("blur", () => { const svg = openCanvas(); if (svg) delete svg.dataset.space; });
+  function gridPath(w, h) {
+    let d = "";
+    for (let x = 1; x < w; x++) d += `M${x} 0V${h}`;
+    for (let y = 1; y < h; y++) d += `M0 ${y}H${w}`;
+    return d;
   }
   const cellsOf = (map) => [...map].map(([k, p]) => { const [x, y] = k.split(",").map(Number); return [x, y, p]; });
 
@@ -1580,6 +1979,7 @@
     const editing = list.find((c) => c.id === state.edit.look);
     const m = state.model;
     if (!m || (editing && m.id !== editing.id) || (!editing && m.id)) {
+      flushDrafts();
       const d = (editing && editing.data) || {};
       const kind = editing ? editing.kind : (m && !m.id ? m.kind : "hair");
       state.model = {
@@ -1589,6 +1989,8 @@
         skins: d.skins || ["#b8e0c8", "#8fc9a4", "#6aa882", "#4f8a66", "#356b4c"], accent: d.accent || "#f9a9c0",
         short: !!d.short, noEars: !!d.noEars, layer: "front", paint: kind === "race" ? "s" : "h", mirror: true,
       };
+      withDraft("model", state.model);
+      state.model.paint = state.model.kind === "race" ? "s" : "h";
     }
     return state.model;
   }
@@ -1617,7 +2019,7 @@
   }
   function modelLayer(m, which) {
     const pal = HH.lookPalette(m.kind, modelBaseLook(m), { accent: m.accent });
-    return cellsOf(m[which]).map(([x, y, p]) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${pal[p]}"/>`).join("");
+    return pixelPaths(m[which], pal);
   }
   function modelPreviews(m) {
     const key = { hair: "hairStyle", beard: "beardStyle", race: "race" }[m.kind];
@@ -1631,13 +2033,15 @@
       return `<figure>${HH.avatarSvg(look, { color: heroColor(state.me), label })}<figcaption>${esc(label)}</figcaption></figure>`;
     }).join(""));
   }
+  const modelMini = (m) => (modelPreviews(m).match(/<svg[\s\S]*?<\/svg>/) || [""])[0];
   function refreshModel(full) {
     const m = state.model;
-    if (full) { const g = document.getElementById("model-ghost"); if (g) g.innerHTML = modelGhost(m); }
-    const fr = document.getElementById("model-front"), bk = document.getElementById("model-back"), pv = document.getElementById("model-previews");
+    if (full) { const g = document.getElementById("model-ghost"); if (g) g.innerHTML = placed(modelGhost(m)); }
+    const fr = document.getElementById("model-front"), bk = document.getElementById("model-back");
     if (fr) { fr.innerHTML = modelLayer(m, "front"); fr.setAttribute("opacity", m.layer === "front" ? "1" : ".45"); }
     if (bk) { bk.innerHTML = modelLayer(m, "back"); bk.setAttribute("opacity", m.layer === "back" ? "1" : ".45"); }
-    if (pv) pv.innerHTML = modelPreviews(m);
+    previewSoon("model");
+    markDraft("model");
   }
 
   function gmModeler() {
@@ -1662,25 +2066,31 @@
     const officialRows = officialLooks.length ? `<div class="item-grid">${officialLooks.map((c) => lookTile(c, true)).join("")}</div>` : `<p class="empty">No official designs loaded yet.</p>`;
     const hint = m.kind === "race" ? "Skin paint follows whichever skin a hero picks, so draw horns, snouts or big ears in Skin, Light and Dark."
       : `${m.kind === "beard" ? "Beard" : "Hair"} paint follows each hero's chosen ${m.kind === "beard" ? "beard" : "hair"} color.`;
-    return panel("Workshop", PILLS[7], "~/gm/workshop.txt", `${workshopTabs()}
-      ${studio("model", "look", {
+    if (inStudio()) {
+      return studio("model", "look", {
+        mini: modelMini(m),
         paints: MODEL_PAINTS[m.kind].map(([p, label]) => [p, label, pal[p]]),
         canvas: `<g id="model-back" opacity="${m.layer === "back" ? 1 : 0.45}">${modelLayer(m, "back")}</g>
-          <g id="model-ghost" opacity=".35">${modelGhost(m)}</g>
+          <g id="model-ghost" opacity=".35">${placed(modelGhost(m))}</g>
           <g id="model-front" opacity="${m.layer === "front" ? 1 : 0.45}">${modelLayer(m, "front")}</g>`,
         colorFields: m.kind === "race" ? `<div class="studio-colors"><span class="small-text">Skins</span>${m.skins.map((c, i) => `<input type="color" data-model-skin="${i}" value="${esc(c)}" aria-label="Skin ${i + 1}">`).join("")}</div>
           <div class="studio-colors"><label>Accent <input type="color" name="accent" value="${esc(m.accent)}"></label></div>` : "",
+        corner: m.kind !== "beard" ? `<div class="layer-switch" role="group" aria-label="Draw">
+            <label><input type="radio" name="layer" value="front" ${m.layer === "front" ? "checked" : ""}><span>In front</span></label><label><input type="radio" name="layer" value="back" ${m.layer === "back" ? "checked" : ""}><span>Behind</span></label></div>` : "",
+        more: m.kind === "race" ? `<div class="checks"><label><input type="checkbox" name="short" ${m.short ? "checked" : ""}> Short, like halflings</label><label><input type="checkbox" name="noEars" ${m.noEars ? "checked" : ""}> Hide human ears</label></div>` : "",
         settings: `
-          <div class="form-row"><label>Make a</label><select name="kind" ${m.id ? "disabled" : ""}>${options(MODEL_KINDS, m.kind)}</select></div>
-          <div class="form-row"><label>Name</label><input name="name" required maxlength="30" value="${esc(m.name)}" placeholder="${m.kind === "race" ? "Lizardfolk" : m.kind === "beard" ? "Braided" : "Pigtails"}"></div>
-          ${m.kind !== "beard" ? `<div class="form-row"><span class="field-label">Draw</span><div class="checks">
-            <label><input type="radio" name="layer" value="front" ${m.layer === "front" ? "checked" : ""}> In front</label>
-            <label><input type="radio" name="layer" value="back" ${m.layer === "back" ? "checked" : ""}> Behind the body (${m.kind === "race" ? "tails, wings" : "long hair"})</label></div></div>` : ""}
-          ${m.kind === "race" ? `<div class="checks"><label><input type="checkbox" name="short" ${m.short ? "checked" : ""}> Short, like halflings</label><label><input type="checkbox" name="noEars" ${m.noEars ? "checked" : ""}> Hide human ears</label></div>` : ""}`,
-        title: m.id ? `Edit ${kindName(m.kind).toLowerCase()}` : "New look",
-        previews: `<div id="model-previews" class="forge-previews">${modelPreviews(m)}</div>`,
-        note: `You draw on a bald hero. ${hint} Drawings fit halflings, and helmets hide modeled hair.`,
-        save: m.id ? "Save" : "Add it", cancelKind: m.id ? "look" : "",
+          <div class="form-row"><label>Name</label><input name="name" required maxlength="30" value="${esc(m.name)}" placeholder="${m.kind === "race" ? "Lizardfolk" : m.kind === "beard" ? "Braided" : "Pigtails"}"></div>`,
+        title: `New ${kindName(m.kind).toLowerCase()}`, finishTitle: `Finish your ${kindName(m.kind).toLowerCase()}`,
+        previews: `<div class="forge-previews">${modelPreviews(m)}</div>`,
+        note: `${hint} Drawings fit halflings, and helmets hide modeled hair.`,
+        save: m.id ? "Save" : "Add it",
+      });
+    }
+    return panel("Workshop", PILLS[7], "~/gm/workshop.txt", `${workshopTabs()}
+      ${launcher("model", "look", {
+        title: `New ${kindName(m.kind).toLowerCase()}`, hint: "Pick what you're making, then draw it on a hero.",
+        pic: m.front.size || m.back.size ? modelMini(m) : icon("pen"),
+        fields: `<div class="form-row"><label>Make a</label><select name="kind" ${m.id ? "disabled" : ""}>${options(MODEL_KINDS, m.kind)}</select></div>`,
       })}
       <h4 style="margin-top:1.5rem">${state.me.is_gm ? "Your looks" : "Party looks"}</h4>
       ${rows}
@@ -1909,9 +2319,41 @@
       render();
       window.scrollTo({ top: 0 });
     },
+    "studio-open": () => openStudio(),
+    "studio-close": () => closeStudio(),
+    "studio-done": (el) => {
+      closePopups();
+      el.closest(".studio").classList.add("finishing");
+      EDITORS[edNow()].preview(state[edNow()]);
+    },
+    "studio-back": (el) => el.closest(".studio").classList.remove("finishing"),
+    "studio-pop": (el) => {
+      const p = document.querySelector(`.studio-popup[data-popup="${el.dataset.pop}"]`), show = p && p.hidden;
+      closePopups();
+      if (show) p.hidden = false;
+    },
+    "studio-mini": (el) => el.classList.toggle("tiny"),
+    "studio-zoom": (el) => { if (el.dataset.dir === "fit") studioView.fit(); else studioView.zoom(el.dataset.dir === "in" ? 1.5 : 1 / 1.5); },
+    "studio-pref": (el) => {
+      if (el.dataset.pref === "finger") localStorage.setItem(FINGER_KEY, fingerDraws() ? "no" : "yes");
+      else if (localStorage.getItem(LEFTY_KEY)) localStorage.removeItem(LEFTY_KEY); else localStorage.setItem(LEFTY_KEY, "1");
+      const on = el.dataset.pref === "finger" ? fingerDraws() : !!localStorage.getItem(LEFTY_KEY);
+      el.classList.toggle("primary", on);
+      el.setAttribute("aria-pressed", on);
+      if (el.dataset.pref === "lefty") el.closest(".studio").classList.toggle("lefty", on);
+    },
+    "studio-discard": (el) => {
+      const ed = el.dataset.ed, s = state[ed];
+      if (s.draft && !confirm(s.id ? "Undo your unsaved changes to this design?" : "Throw away this drawing?")) return;
+      dropDraft(ed, s.id);
+      state[ed] = null;
+      state.edit[EDITORS[ed].form] = null;
+      render();
+    },
     edit: (el) => {
       state.edit[el.dataset.kind] = el.dataset.id ? parseInt(el.dataset.id, 10) : null;
       render();
+      if (edOf(el.dataset.kind) && el.dataset.id) { openStudio(); return; }
       const form = root.querySelector(`[data-form="${el.dataset.kind}"]`);
       if (form && el.dataset.id) form.scrollIntoView({ behavior: "smooth", block: "center" });
     },
@@ -2033,17 +2475,17 @@
     },
     item: (f, d) => act(() => api("POST", "/items", {
       id: state.forge.id, name: d.name, slot: d.slot, rarity: d.rarity, color: d.color, accent: d.accent, pixels: forgePixels(state.forge),
-    }).then((r) => { state.edit.item = null; state.forge = null; return r; }), (r) => `${r ? r.name : "Gear"} forged. Pick it as a trophy, stock it in the armory or give it away.`),
+    }).then((r) => finishDesign("forge", r)), (r) => `${r ? r.name : "Gear"} forged. Pick it as a trophy, stock it in the armory or give it away.`),
     look: (f, d) => act(() => {
       const m = state.model;
       return api("POST", "/looks", { id: m.id, kind: m.kind, name: d.name, data: modelDef(m) })
-        .then((r) => { state.edit.look = null; state.model = null; return r; });
+        .then((r) => finishDesign("model", r));
     }, (r) => `${r ? r.name : "Look"} added. Heroes can pick it in Settings.`),
     furniture: (f, d) => act(() => api("POST", "/furniture", {
-      id: state.furn.id, name: d.name, slot: d.slot, rarity: d.rarity,
+      id: state.furn.id, name: d.name, slot: state.furn.slot, rarity: d.rarity,
       price: d.price === "" || d.price == null ? null : parseInt(d.price, 10),
       color: d.color, accent: d.accent, pixels: forgePixels(state.furn),
-    }).then((r) => { state.edit.furniture = null; state.furn = null; return r; }), (r) => `${r ? r.name : "Furniture"} added to the Furniture shop.`),
+    }).then((r) => finishDesign("furn", r)), (r) => `${r ? r.name : "Furniture"} added to the Furniture shop.`),
     give: (f, d) => act(() => api("POST", "/items/give", { item_key: d.item_key, player_id: +d.player_id }), `Given to ${nameOf(+d.player_id)}.`),
     bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, stat_point: d.stat_point || null, reason: d.reason }), (r) => `Bonus given.${r && r.stat_point ? ` +1 ${r.stat_point}!` : ""}`),
     quest: (f, d) => act(() => api("POST", "/quest", {
@@ -2152,8 +2594,8 @@
     const mf = e.target.closest('[data-form="look"]');
     if (mf && state.model) {
       const m = state.model, n = e.target.name;
-      if (n === "kind") { state.model = { ...m, kind: e.target.value, paint: e.target.value === "race" ? "s" : "h", layer: "front" }; render(); return; }
-      if (n === "name") m.name = e.target.value;
+      if (n === "kind") { state.model = { ...m, kind: e.target.value, paint: e.target.value === "race" ? "s" : "h", layer: "front" }; markDraft("model"); render(); return; }
+      if (n === "name") { m.name = e.target.value; studioName(m.name); }
       if (n === "layer") m.layer = e.target.value;
       if (n === "accent") m.accent = e.target.value;
       if (n === "short" || n === "noEars") m[n] = e.target.checked;
@@ -2170,7 +2612,7 @@
     if (ff && state.forge) {
       const n = e.target.name, fs = state.forge;
       if (e.target.dataset.forge === "mirror") fs.mirror = e.target.checked;
-      if (["name", "slot", "rarity", "color", "accent"].includes(n)) fs[n] = e.target.value;
+      if (["name", "slot", "rarity", "color", "accent"].includes(n)) fs[n] = e.target.value; if (n === "name") studioName(fs.name);
       if (n === "color" || n === "accent") {
         const pal = HH.forgePalette(fs.color, fs.accent);
         ff.querySelectorAll("[data-act=forge-paint]").forEach((b) => { const i = b.querySelector(".chip"); if (i) i.style.background = pal[b.dataset.paint]; });
@@ -2190,10 +2632,12 @@
         }
         fs.undo = [];
         fs.redo = [];
+        fs.view = null;
+        markDraft("furn");
         render();
         return;
       }
-      if (["name", "rarity", "price", "color", "accent"].includes(n)) fs[n] = e.target.value;
+      if (["name", "rarity", "price", "color", "accent"].includes(n)) fs[n] = e.target.value; if (n === "name") studioName(fs.name);
       if (n === "color" || n === "accent") {
         const pal = HH.forgePalette(fs.color, fs.accent);
         fu.querySelectorAll("[data-act=furn-paint]").forEach((b) => { const i = b.querySelector(".chip"); if (i) i.style.background = pal[b.dataset.paint]; });
@@ -2542,7 +2986,7 @@
     try {
       await loadPayload();
       const wanted = new URLSearchParams(location.search).get("open");
-      if (wanted) { goTo(wanted); history.replaceState(null, "", location.pathname); }
+      if (wanted) { goTo(wanted); history.replaceState(null, "", location.pathname); } else restoreStudio();
       render();
       checkLevelUp();
       if (HH.pushSync) HH.pushSync();
