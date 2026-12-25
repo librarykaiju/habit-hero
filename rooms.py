@@ -861,6 +861,156 @@ def _draw_globe(a):
     _shape(a, [[27, 5, 10], [28, 4, 11], [29, 2, 13], [30, 1, 14], [31, 1, 14]], _ACCENT)
 
 
+def _pillow(a, x0, x1):
+    a.rect(x0, 15, x1, 24, 'd'); a.rect(x0 + 1, 16, x1 - 1, 23, 'w'); a.rect(x0 + 1, 23, x1 - 1, 23, 'b')
+
+
+def _blanket(a, x0, x1):
+    # same rows as the other beds, so the sleeping hero lines up
+    a.rect(x0, 25, x1, 30, 'w'); a.rect(x0, 29, x1, 30, 'b')
+    a.rect(x0, 31, x1, 53, 'd'); a.rect(x0 + 1, 31, x1 - 1, 52, 'm'); a.rect(x0 + 1, 31, x1 - 1, 32, 'l'); a.rect(x0 + 1, 33, x0 + 1, 51, 'l')
+
+
+def _draw_celestial_bed(a):
+    # low purple panel, with a gold crescent cradling a star as the headboard
+    _shape(a, [[y, 3, 44] for y in range(17, 34)])
+    moon = {(x, y) for x in range(48) for y in range(30)
+            if ((x + .5 - 24) / 22.5) ** 2 + ((y + .5 - 7) / 19) ** 2 <= 1
+            and ((x + .5 - 24) / 19.6) ** 2 + ((y + .5 - 0) / 14.5) ** 2 > 1}
+    for x, y in moon:
+        edge = any((x + dx, y + dy) not in moon for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        a.put(x, y, 'e' if edge else 'a')
+    for x, y in moon:
+        if a.get(x, y) == 'a' and x < 24 and a.get(x - 1, y) == 'e': a.put(x, y, 'b')
+    a.rect(23, 12, 24, 15, 'e')
+    star = [[0, 23, 24], [1, 22, 25], [2, 22, 25], [3, 21, 26], [4, 17, 30], [5, 17, 30], [6, 18, 29], [7, 19, 28],
+            [8, 20, 27], [9, 19, 28], [10, 19, 28], [11, 18, 22], [11, 25, 29], [12, 18, 20], [12, 27, 29]]
+    _shape(a, star, _ACCENT)
+    a.rect(23, 3, 24, 4, 'w'); a.put(22, 5, 'w')
+    # posts
+    for x in (1, 43): _box(a, x, 20, x + 3, 63); a.rect(x, 18, x + 3, 20, 'e'); a.rect(x + 1, 18, x + 2, 19, 'a')
+    # pillows, gold fold, purple blanket
+    a.rect(5, 23, 42, 26, 'w')
+    for x0, x1 in ((8, 22), (25, 39)):
+        a.rect(x0, 15, x1, 24, 'e'); a.rect(x0 + 1, 16, x1 - 1, 23, 'w'); a.rect(x0 + 1, 23, x1 - 1, 23, 'b')
+    _blanket(a, 5, 42)
+    a.rect(5, 26, 42, 30, 'a'); a.rect(5, 26, 42, 26, 'b'); a.rect(5, 30, 42, 30, 'e')
+    a.rect(6, 50, 41, 51, 'a'); a.rect(6, 51, 41, 51, 'e')
+    big = ['..a..', '..a..', 'aawaa', '..a..', '..a..']
+    for x, y in ((9, 34), (34, 42)): _rows(a, x, y, big)
+    for x, y in ((35, 34), (9, 43)): _rows(a, x, y, ['.aa.', 'aa..', 'a...', 'aa..', '.aa.'])
+    for x, y in ((18, 36), (30, 37), (16, 46), (28, 47), (22, 41)): a.put(x, y, 'b')
+    # footboard with the phases of the moon
+    _box(a, 1, 53, 46, 63); a.rect(2, 54, 45, 54, 'a'); a.rect(2, 55, 45, 55, 'e')
+    for x, r in ((8, ['.a.', 'a..', 'a..', '.a.']), (15, ['.aa.', 'aa..', 'aa..', '.aa.']), (22, ['.aa.', 'abba', 'aaaa', '.aa.']),
+                 (29, ['.aa.', '..aa', '..aa', '.aa.']), (37, ['.a.', '..a', '..a', '.a.'])):
+        _rows(a, x, 57, r)
+
+
+def _draw_telescope(a):
+    # tripod
+    for k in range(20):
+        y = 27 + k
+        for x in (15 - k // 2, 16 + k // 2): a.rect(x, y, x + 1, y, 'e'); a.put(x, y, 'a')
+        a.rect(15, y, 16, min(y, 42), 'e')
+    a.rect(4, 46, 8, 47, 'e'); a.rect(24, 46, 28, 47, 'e'); a.rect(10, 37, 21, 37, 'e')
+    # tube, pointing up to the right in even steps
+    s = set()
+    for k in range(12):
+        x, y = 3 + 2 * k, 31 - k
+        h = 5 if k < 4 else 7 if k < 9 else 9
+        s |= {(xx, yy) for xx in (x, x + 1) for yy in range(y - h // 2 - 1, y + h // 2 + 1)}
+    for x, y in s:
+        edge = any((x + dx, y + dy) not in s for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        a.put(x, y, 'd' if edge else 'm')
+    for x, y in s:
+        if a.get(x, y) == 'm' and a.get(x, y - 1) == 'd': a.put(x, y, 'l')
+    for k in (4, 9):  # gold bands
+        for x in (3 + 2 * k, 4 + 2 * k):
+            ys = [y for xx, y in s if xx == x]
+            for y in ys: a.put(x, y, 'a')
+            a.put(x, min(ys), 'e'); a.put(x, max(ys), 'e'); a.put(x, min(ys) + 1, 'b')
+    ys = [y for x, y in s if x == 26]
+    a.rect(26, min(ys) + 1, 26, max(ys) - 1, 'w')
+    a.ellipse(16, 28.5, 2.6, 2.6, 'e'); a.ellipse(16, 28.5, 1.6, 1.6, 'a')
+
+
+def _draw_planet_rug(a):
+    a.ellipse(32, 16, 31.5, 15.8, 'd'); a.ellipse(32, 16, 30, 14.4, 'a'); a.ellipse(32, 16, 28.4, 13, 'm')
+    # ringed planet
+    a.ellipse(32, 16, 17, 4.6, 'e'); a.ellipse(32, 16, 15.6, 3.4, 'b'); a.ellipse(32, 16, 12, 2, 'm')
+    a.ellipse(32, 15.5, 9.4, 8.6, 'e'); a.ellipse(32, 15.5, 8.4, 7.6, 'a')
+    a.rect(26, 11, 34, 12, 'b'); a.rect(25, 14, 30, 14, 'b'); a.rect(31, 20, 37, 20, 'e')
+    for x in range(20, 44):
+        y = 17 if 24 <= x < 40 else 16
+        a.rect(x, y, x, y + 1, 'b'); a.put(x, y + 2, 'e')
+    for x, y in ((13, 11), (50, 10), (47, 22), (17, 22)): _rows(a, x - 1, y - 1, ['.w.', 'www', '.w.'])
+    for x, y in ((10, 17), (22, 7), (42, 6), (54, 16), (38, 26), (24, 26)): a.rect(x, y, x + 1, y, 'l')
+
+
+def _draw_porthole(a):
+    a.ellipse(16, 16, 15.6, 15.6, 'e'); a.ellipse(16, 16, 14.6, 14.6, 'a')
+    for x, y in ((8, 4), (9, 3), (10, 3), (4, 8), (3, 9), (3, 10), (5, 6), (6, 5), (11, 2), (12, 2), (2, 11), (2, 12)): a.put(x, y, 'b')
+    for x, y in ((15, 1), (15, 28), (1, 15), (28, 15), (5, 24), (24, 5), (25, 24)): a.rect(x, y, x + 1, y + 1, 'e')
+    a.ellipse(16, 16, 11.6, 11.6, 'e'); a.ellipse(16, 16, 10.6, 10.6, 'm')
+    # moon ground, planet, stars
+    s = {(x, y) for y in range(20, 27) for x in range(5, 27) if ((x + .5 - 16) / 10.6) ** 2 + ((y + .5 - 16) / 10.6) ** 2 <= 1}
+    for x, y in s:
+        if y >= 21 + (abs(x - 15) // 5): a.put(x, y, 'w')
+    a.rect(12, 23, 14, 23, 'l'); a.rect(18, 24, 21, 24, 'l')
+    a.ellipse(19.5, 12, 3.6, 3.6, 'a'); a.rect(17, 10, 19, 10, 'b'); a.rect(19, 14, 21, 14, 'e')
+    for x, y in ((9, 13), (13, 8), (12, 16), (24, 17), (22, 7)): a.put(x, y, 'w')
+    _rows(a, 9, 9, ['.w.', 'www', '.w.'])
+
+
+def _draw_leaf_bed(a):
+    # wooden posts holding a leafy canopy
+    a.rect(4, 6, 43, 30, 'e'); a.rect(5, 8, 42, 24, 'a')
+    for x in (14, 24, 34): a.rect(x, 8, x, 24, 'e')
+    a.rect(5, 22, 42, 26, 'w')
+    _pillow(a, 8, 22); _pillow(a, 25, 39)
+    _blanket(a, 5, 42)
+    for x, y in ((11, 37), (24, 40), (36, 36), (15, 47), (32, 47)):  # leaves on the blanket
+        _rows(a, x - 2, y - 1, ['.ww.', 'wwwl', '.wl.'])
+    for x0 in (1, 43): _box(a, x0, 4, x0 + 3, 63, _ACCENT)
+    _box(a, 1, 53, 46, 63, _ACCENT); a.rect(8, 56, 39, 60, 'e'); a.rect(9, 57, 38, 59, 'a'); a.rect(9, 57, 38, 57, 'b')
+    _blob(a, [[5, 5, 5, 4.6], [13, 4, 5.4, 3.8], [22, 3.6, 5.6, 3.6], [31, 3.8, 5.6, 3.6], [39, 4.4, 5, 4], [43.4, 6, 4.4, 4.4]], 'm', 'l', 'd')
+    for x, h in ((3, 12), (44, 14)):  # trailing vines
+        for k in range(h): a.put(x + (k // 2) % 2, 8 + k, 'd')
+        for k in range(1, h, 4): a.rect(x, 8 + k, x + 1, 9 + k, 'm'); a.put(x, 8 + k, 'l')
+    for x, y in ((10, 4), (20, 3), (29, 4), (38, 5)): a.rect(x, y, x + 1, y, 'w')
+
+
+def _draw_mushroom(a):
+    _shape(a, [[y, 5, 10] for y in range(20, 28)] + [[28, 4, 11], [29, 4, 11], [30, 4, 11], [31, 5, 10]], _ACCENT)
+    a.rect(6, 20, 9, 21, 'e')
+    _shape(a, [[10, 5, 10], [11, 3, 12], [12, 2, 13], [13, 1, 14], [14, 1, 14]] + [[y, 0, 15] for y in range(15, 19)] + [[19, 1, 14], [20, 3, 12]])
+    a.rect(5, 12, 7, 14, 'w'); a.rect(10, 13, 11, 14, 'w'); a.rect(2, 16, 3, 17, 'w'); a.rect(8, 16, 10, 17, 'w'); a.rect(13, 16, 13, 17, 'w')
+
+
+def _draw_pet_basket(a):
+    # woven basket, cushion inside, a bone-shaped toy
+    a.ellipse(16, 36, 15.6, 7, 'e'); a.ellipse(16, 36, 14.6, 6, 'a')
+    a.ellipse(16, 37, 12.6, 5, 'd'); a.ellipse(16, 37.4, 11.6, 4.2, 'm'); a.rect(8, 35, 18, 35, 'l'); a.rect(7, 36, 10, 36, 'l')
+    _shape(a, [[38, 0, 6], [38, 25, 31], [39, 0, 9], [39, 22, 31], [40, 0, 31], [41, 0, 31], [42, 1, 30], [43, 1, 30], [44, 2, 29], [45, 3, 28], [46, 4, 27], [47, 6, 25]], _ACCENT)
+    for r, y in enumerate((41, 43, 45)):
+        for x in range(3 + (r % 2) * 2, 29, 4):
+            if a.get(x + 1, y) == 'a' or a.get(x + 1, y) == 'b': a.rect(x, y, x + 1, y, 'e')
+    _rows(a, 12, 35, ['ww....ww', 'wwwwwwww', 'wwwwwwww', 'ww....ww'])
+
+
+def _draw_fairy_lights(a):
+    ys = [2, 3, 4, 5, 5, 6, 6, 6, 6, 5, 5, 4, 3, 2, 1, 1]
+    for i, y in enumerate(ys + ys[::-1][2:] + [2, 1]):
+        if i < 32: a.put(i, y, 'd')
+    a.rect(0, 0, 1, 2, 'd'); a.rect(15, 0, 16, 1, 'd'); a.rect(30, 0, 31, 2, 'd')
+    for i, (x, y) in enumerate([(2, 5), (6, 7), (11, 6), (18, 5), (23, 7), (27, 5)]):
+        f, l, d = _ACCENT if i % 2 == 0 else _MAIN
+        a.rect(x, y, x + 1, y, 'd')
+        _shape(a, [[y + 1, x - 1, x + 2], [y + 2, x - 1, x + 2], [y + 3, x - 1, x + 2], [y + 4, x - 1, x + 2], [y + 5, x, x + 1]], (f, l, d))
+        a.put(x, y + 2, 'w')
+
+
 def _starter_art(slot, draw_fn, **kw):
     cw, ch = canvas_size(slot)
     art = _Art(cw, ch)
@@ -935,6 +1085,22 @@ STARTER_FURNITURE = [
      "pixels": _starter_art("banner", _draw_world_map)},
     {"name": "Globe", "slot": "plant", "rarity": "uncommon", "price": 30, "color": "#4f8fe0", "accent": "#d9a441",
      "pixels": _starter_art("plant", _draw_globe)},
+    {"name": "Celestial Bed", "slot": "bed", "rarity": "epic", "price": 150, "color": "#7a58c0", "accent": "#ecb93f",
+     "pixels": _starter_art("bed", _draw_celestial_bed)},
+    {"name": "Telescope", "slot": "bookshelf", "rarity": "rare", "price": 70, "color": "#6a7fd6", "accent": "#e9b82f",
+     "pixels": _starter_art("bookshelf", _draw_telescope)},
+    {"name": "Planet Rug", "slot": "rug", "rarity": "uncommon", "price": 35, "color": "#4a4a8c", "accent": "#f0a860",
+     "pixels": _starter_art("rug", _draw_planet_rug)},
+    {"name": "Space Porthole", "slot": "window", "rarity": "rare", "price": 70, "color": "#3a3a6c", "accent": "#c9a24a",
+     "pixels": _starter_art("window", _draw_porthole)},
+    {"name": "Leafy Bed", "slot": "bed", "rarity": "rare", "price": 60, "color": "#4caf6a", "accent": "#b57a45",
+     "pixels": _starter_art("bed", _draw_leaf_bed)},
+    {"name": "Mushroom Stool", "slot": "plant", "rarity": "common", "price": 12, "color": "#e2574c", "accent": "#f0d9b5",
+     "pixels": _starter_art("plant", _draw_mushroom)},
+    {"name": "Pet Basket", "slot": "bookshelf", "rarity": "common", "price": 20, "color": "#f08aa8", "accent": "#c98a52",
+     "pixels": _starter_art("bookshelf", _draw_pet_basket)},
+    {"name": "Fairy Lights", "slot": "banner", "rarity": "uncommon", "price": 30, "color": "#4caf6a", "accent": "#f9c94e",
+     "pixels": _starter_art("banner", _draw_fairy_lights)},
 ]
 
 

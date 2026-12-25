@@ -375,7 +375,7 @@ class TestRooms(EngineCase):
     def test_starter_furniture_and_shop_and_placement(self):
         import rooms
         furn = self.conn.execute("SELECT * FROM custom_furniture ORDER BY id").fetchall()
-        self.assertEqual(len(furn), 33)
+        self.assertEqual(len(furn), 41)
         self.assertTrue(all(f["official"] == 1 and f["artist"] == "Habit Hero" for f in furn))
         for f in furn:
             t = rooms.FURNITURE_TYPES[f["slot"]]

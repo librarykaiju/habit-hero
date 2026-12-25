@@ -466,6 +466,55 @@
     return out;
   }
 
+  // Lights that glow once the room goes dark. glow = [x, y, across, down] in the
+  // piece's own art pixels; lit says which of its pixels stay fully bright.
+  const LIGHTS = {
+    "Floor Lamp": { glow: [8, 9, 46, 42], lit: (x, y) => y <= 14 },
+    "Fairy Lights": { glow: [16, 7, 42, 28], lit: (x, y, p) => p !== "d" },
+    "Stone Fireplace": { glow: [24, 29, 62, 46], lit: (x, y, p) => p !== "k" && p !== "d" && ((y >= 22 && y <= 35 && x >= 16 && x <= 31) || (y <= 2 && (x === 7 || x === 40))) },
+  };
+  // [size, how much of the dark stays, share of the warm tint]: many fine steps, brightest in the middle.
+  const GLOW_RINGS = Array.from({ length: 14 }, (_, i) => {
+    const t = (i + 1) / 14, ease = t * t * (3 - 2 * t);
+    return [1.15 - 1.05 * (i / 13), 1 - 0.6 * ease, t];
+  });
+
+  function nightSvg(placed, id) {
+    const lights = placed.filter((o) => LIGHTS[o.name] && o.official !== 0);
+    const dim = (extra) => `<rect class="room-dim" x="0" y="0" width="${ROOM_W}" height="${ROOM_H}" fill="rgba(20,22,58,.45)" pointer-events="none"${extra}/>`;
+    if (!lights.length) return dim("");
+    // One path per ring for all lights, so overlapping glows join up instead of stacking.
+    const rings = GLOW_RINGS.map(([size]) => lights.map((o) => {
+      const b = boxFor(o), [gx, gy, w, h] = LIGHTS[o.name].glow, cx = b.x + gx, cy = b.y + gy, rx = w * size, ry = h * size;
+      let d = "";
+      for (let y = -Math.ceil(ry); y < ry; y++) {
+        const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - ((y + 0.5) / ry) ** 2)));
+        if (half) d += `M${cx - half} ${cy + y}h${half * 2}v1h${-half * 2}z`;
+      }
+      return d;
+    }).join(""));
+    // The bulbs and flames themselves, minus anything standing in front of them.
+    let lit = "";
+    for (const o of lights) {
+      const b = boxFor(o), hidden = new Set();
+      for (const p of placed) {
+        if (p === o || isWall(p.slot) || isRug(p.slot)) continue;
+        const pb = floorBox(p);
+        if (!isWall(o.slot) && pb.bottom <= b.bottom) continue;
+        for (const [x, y] of p.pixels || []) hidden.add(`${pb.x + x},${pb.y + y}`);
+      }
+      for (const [x, y, p] of o.pixels || []) {
+        if (LIGHTS[o.name].lit(x, y, p) && !hidden.has(`${b.x + x},${b.y + y}`)) lit += `M${b.x + x} ${b.y + y}h1v1h-1z`;
+      }
+    }
+    const grey = (v) => { const c = Math.round(v * 255); return `rgb(${c},${c},${c})`; };
+    const mask = (mid, back, col, more) => `<mask id="${mid}" maskUnits="userSpaceOnUse" x="0" y="0" width="${ROOM_W}" height="${ROOM_H}" style="color-interpolation:sRGB">
+        <rect width="${ROOM_W}" height="${ROOM_H}" fill="${back}"/>${rings.map((d, i) => `<path d="${d}" fill="${grey(GLOW_RINGS[i][col])}"/>`).join("")}${more}</mask>`;
+    // The warm tint is one layer with its own mask: stacking faint layers rounds off into odd colored bands.
+    return mask(id, "#fff", 1, `<path d="${lit}" fill="#000"/>`) + mask(id + "-warm", "#000", 2, "") + dim(` mask="url(#${id})"`) +
+      `<rect class="room-glow" width="${ROOM_W}" height="${ROOM_H}" fill="#ffc45e" opacity=".17" mask="url(#${id}-warm)" pointer-events="none"/>`;
+  }
+
   function sceneSvg(state, me, room, owned, pet, selItem) {
     const wall = room.wallpaper || DEFAULT_WALL;
     const floor = room.floor || DEFAULT_FLOOR;
@@ -567,7 +616,7 @@
       out += `</g>`;
     }
     // Lights out: dim the whole room at night.
-    if (plan.part === "night") out += `<rect class="room-dim" x="0" y="0" width="${ROOM_W}" height="${ROOM_H}" fill="rgba(20,22,58,.45)" pointer-events="none"/>`;
+    if (plan.part === "night") out += nightSvg(placed, "room-night-" + me.id);
     out += `<g id="room-ghost" class="room-ghost" pointer-events="none"></g>`;
     out += `</g>`;
 
