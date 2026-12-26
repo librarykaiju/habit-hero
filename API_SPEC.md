@@ -262,6 +262,9 @@ key (`HABIT_HERO_SHARED_KEY`) with `X-Dashboard-Parent` and
 - `POST /api/items` `{id?, name, slot, rarity, color, accent, pixels, party_id?}` (game master). `slot` is head, body, weapon, offhand, back, feet or gloves. `pixels` is a list of `[x, y, paint]` cells on the 34x42 avatar grid, drawn on a human hero (head top at row 7). Paint is `m` main, `l` light, `d` dark, `a` accent, `k` ink or `w` white. The avatar shifts the drawing to fit other races. Returns the item with `key` (`custom:<id>`).
 - `POST /api/items/delete` `{id}` (game master). Refused while a hero owns the item or a habit uses it as a trophy.
 - `POST /api/items/give` `{item_key, player_id}` (game master). Gives a catalog or forged item.
+- `POST /api/items/add` `{item_key}`. Puts one free copy of your own design (`custom:<id>`) in your inventory. Game masters can add any design they manage. Official designs are refused.
+- `POST /api/items/break` `{inventory_id}`. Removes drawn gear that was added or given from your own inventory. The design stays. Loot, trophies and bought gear are refused.
+- `POST /api/items/swap` `{inventory_id, item_key}`. Breaks the item and adds another of your designs for the same slot. If the old one was worn, the new one is worn.
 - Habits take `trophy_item`: empty for the stat's default, a built-in shape (`gloves`, `boots`, `broom`, `tome`, `circlet`, `cape`) or `custom:<id>`. A forged trophy keeps its drawing and takes its main color from the material (leather, iron, gold, crystal, flame).
 - The armory accepts `custom:<id>` keys. Inventory rows for forged items carry `pixels`, `color` and `accent`. The payload carries `custom_items` and `trophy_choices`.
 

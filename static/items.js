@@ -128,6 +128,24 @@
     </div>`;
   }
 
+  // Drawn gear that was added or given for free can be broken, or swapped for
+  // another of your designs worn in the same place (a remix, say).
+  function drawnActions(c, i, mine) {
+    const st = c.state, me = st.me, designs = st.payload.custom_items || [];
+    const design = designs.find((d) => d.key === i.item_key);
+    if (!design || design.official || !["workshop", "gift"].includes(i.source)) return "";
+    const choices = designs.filter((d) => !d.official && d.slot === i.slot && (me.is_gm || d.created_by === me.id)
+      && !mine.some((x) => x.item_key === d.key));
+    if (st.swapItem === i.id && choices.length) {
+      return `<form class="swap-form" data-form="item-swap" data-id="${i.id}">
+        <label for="swap-${i.id}">Swap for</label>
+        <select id="swap-${i.id}" name="item_key">${choices.map((d) => `<option value="${c.esc(d.key)}">${c.esc(d.name)}</option>`).join("")}</select>
+        <button class="small primary" type="submit">Swap</button>
+        <button class="small" type="button" data-act="item-swap-open" data-id="">Cancel</button></form>`;
+    }
+    return `${choices.length ? `<button class="small" data-act="item-swap-open" data-id="${i.id}">Swap</button>` : ""}<button class="small danger" data-act="item-break" data-id="${i.id}" data-name="${c.esc(i.name)}">Break</button>`;
+  }
+
   HH.renderInventory = function (c) {
     const st = c.state, me = st.me;
     const mine = (st.payload.inventory || []).filter((i) => i.player_id === me.id);
@@ -146,7 +164,7 @@
     const bag = mine.length ? groups.filter(([, list]) => list.length).map(([label, list]) => `
       <div class="section-head"><h4>${label}</h4><span class="muted small-text">${c.plural(list.length, "item")}</span></div>
       <div class="item-grid">${list.map((i) => tile(c, i, {
-        actions: `<button class="small ${i.equipped ? "ghost" : "primary"}" data-act="equip" data-id="${i.id}" data-equip="${i.equipped ? 0 : 1}">${i.equipped ? "Take off" : "Wear"}</button>`,
+        actions: `<div class="actions"><button class="small ${i.equipped ? "ghost" : "primary"}" data-act="equip" data-id="${i.id}" data-equip="${i.equipped ? 0 : 1}">${i.equipped ? "Take off" : "Wear"}</button>${drawnActions(c, i, mine)}</div>`,
       })).join("")}</div>`).join("")
       : `<p class="empty">No items yet. Quests can drop loot (harder quests drop more), every level opens a chest, and habit weeks earn trophies.</p>`;
 
@@ -184,6 +202,9 @@
   function boot() {
     if (!HH.actions) return setTimeout(boot, 0);
     HH.actions.equip = (el) => HH.act(() => HH.api("POST", "/equip", { inventory_id: +el.dataset.id, equip: el.dataset.equip === "1" }), el.dataset.equip === "1" ? "Looking sharp." : "Taken off.");
+    HH.actions["item-break"] = (el) => confirm(`Break ${el.dataset.name}? It leaves your inventory, but the design stays in the Workshop.`)
+      && HH.act(() => HH.api("POST", "/items/break", { inventory_id: +el.dataset.id }), (r) => `${r ? r.name : "Item"} broken.`);
+    HH.actions["item-swap-open"] = (el) => { HH._roomState().state.swapItem = +el.dataset.id || null; HH.rerender(); };
     HH.actions.buy = (el) => HH.act(() => HH.api("POST", "/armory/buy", { armory_id: +el.dataset.id }), "Bought!");
   }
   boot();

@@ -69,6 +69,54 @@ class TestWorkshopForEveryone(EngineCase):
         with self.assertRaises(PermissionError):
             heroes.give_item(self.conn, {"item_key": item["key"], "player_id": self.kid_id}, self.player())
 
+    def draw(self, name, slot="back", who=None):
+        return heroes.save_custom_item(self.conn, {"name": name, "slot": slot, "pixels": PIX}, who or self.player())
+
+    def bag(self):
+        return {r["item_key"]: r for r in self.conn.execute("SELECT * FROM inventory WHERE player_id=?", (self.kid_id,))}
+
+    def test_add_own_design_once(self):
+        cape = self.draw("Cape")
+        heroes.add_own_item(self.conn, {"item_key": cape["key"]}, self.player())
+        self.assertEqual(self.bag()[cape["key"]]["source"], "workshop")
+        with self.assertRaises(ValueError):
+            heroes.add_own_item(self.conn, {"item_key": cape["key"]}, self.player())
+        with self.assertRaises(PermissionError):
+            heroes.add_own_item(self.conn, {"item_key": cape["key"]}, self.player(self.sib_id))
+        heroes.add_own_item(self.conn, {"item_key": cape["key"]}, self.gm)
+        official = heroes.save_custom_item(self.conn, {"name": "Relic", "slot": "back", "pixels": PIX}, self.gm, official=True)
+        for key in (official["key"], "custom:9999", "sword", None):
+            with self.assertRaises(ValueError):
+                heroes.add_own_item(self.conn, {"item_key": key}, self.gm)
+
+    def test_break_keeps_the_design(self):
+        cape = self.draw("Cape")
+        inv = heroes.add_own_item(self.conn, {"item_key": cape["key"]}, self.player())["inventory_id"]
+        with self.assertRaises(ValueError):
+            heroes.break_item(self.conn, {"inventory_id": inv}, self.player(self.sib_id))
+        heroes.break_item(self.conn, {"inventory_id": inv}, self.player())
+        self.assertEqual(self.bag(), {})
+        self.assertTrue(self.conn.execute("SELECT 1 FROM custom_items WHERE id=?", (cape["id"],)).fetchone())
+        heroes.add_own_item(self.conn, {"item_key": cape["key"]}, self.player())  # can be added again
+
+    def test_earned_gear_cannot_be_broken(self):
+        item = heroes.item_for_key(self.conn, self.draw("Cape")["key"])
+        for source in ("armory", "trophy", "loot"):
+            inv = heroes.grant_item(self.conn, self.kid_id, item, source)
+            with self.assertRaises(ValueError):
+                heroes.break_item(self.conn, {"inventory_id": inv}, self.player())
+
+    def test_swap_for_a_remix_stays_worn(self):
+        cape, remix, hat = self.draw("Cape"), self.draw("Cape remix"), self.draw("Hat", "head")
+        inv = heroes.give_item(self.conn, {"item_key": cape["key"], "player_id": self.kid_id}, self.gm)["inventory_id"]
+        heroes.equip_item(self.conn, {"inventory_id": inv, "equip": True}, self.player())
+        with self.assertRaises(ValueError):
+            heroes.swap_item(self.conn, {"inventory_id": inv, "item_key": hat["key"]}, self.player())
+        self.assertIn(cape["key"], self.bag())
+        heroes.swap_item(self.conn, {"inventory_id": inv, "item_key": remix["key"]}, self.player())
+        self.assertEqual(list(self.bag()), [remix["key"]])
+        self.assertEqual(self.bag()[remix["key"]]["equipped"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
