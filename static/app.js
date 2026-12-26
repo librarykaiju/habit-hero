@@ -1280,7 +1280,7 @@
         <div class="rar">${esc(i.rarity)} · ${esc((ITEM_SLOTS.find((s) => s[0] === i.slot) || [0, i.slot])[1].split(" (")[0])}${isOfficial ? ` · by ${esc(i.artist || "Unknown artist")}` : ""}</div>
         ${isOfficial
           ? `${remixCredit(i)}<div class="actions">${remixButton(i, "item")}</div>`
-          : remixCredit(i) + designActions(i, "item")}
+          : remixCredit(i) + addButton(i) + designActions(i, "item")}
       </div>`;
     const list = mine.length ? `<div class="item-grid">${mine.map((i) => tile(i, false)).join("")}</div>` : `<p class="empty">Nothing forged yet.</p>`;
     const officialList = official.length ? `<div class="item-grid">${official.map((i) => tile(i, true)).join("")}</div>` : `<p class="empty">No official designs loaded yet.</p>`;
@@ -1558,6 +1558,14 @@
       return `<div class="actions">${by ? `<span class="pill tag">by ${esc(by.name)}</span>` : ""}${remixButton(i, kind)}</div>`;
     }
     return `<div class="actions"><button class="small" data-act="edit" data-kind="${kind}" data-id="${i.id}">${hasDraft(edOf(kind), i.id) ? "Keep drawing" : "Edit"}</button>${remixButton(i, kind)}${me.is_gm ? `<button class="small" data-act="submit-${kind}" data-id="${i.id}">Submit as official</button>` : ""}<button class="small danger" data-act="${kind}-delete" data-id="${i.id}">Delete</button></div>`;
+  }
+
+  // One free copy of your own gear, to wear. Breaking and swapping it is in the Inventory.
+  function addButton(i) {
+    const me = state.me;
+    if (i.official || (!me.is_gm && i.created_by !== me.id)) return "";
+    const owned = (state.payload.inventory || []).some((x) => x.player_id === me.id && x.item_key === i.key);
+    return `<div class="actions"><button class="small ${owned ? "ghost" : "primary"}" data-act="item-add" data-key="${esc(i.key)}" ${owned ? "disabled" : ""}>${owned ? "In your inventory" : "Add to my inventory"}</button></div>`;
   }
 
   const remixButton = (i, kind) => `<button class="small" data-act="remix" data-kind="${kind}" data-id="${i.id}" title="Open a copy to change. The original stays as it is.">Remix</button>`;
@@ -2719,6 +2727,7 @@
     "forge-template": (el) => applyTemplate(el.dataset.key),
     "forge-clear": () => { dropSel("forge"); remember("forge"); state.forge.px = new Map(); refreshForge(); },
     "item-delete": (el) => confirm("Delete this item from the library?") && act(() => api("POST", "/items/delete", { id: +el.dataset.id }), "Item deleted."),
+    "item-add": (el) => act(() => api("POST", "/items/add", { item_key: el.dataset.key }), (r) => `${r ? r.name : "Gear"} is in your inventory.`),
     "submit-item": (el) => {
       const item = (state.payload.custom_items || []).find((i) => i.id === +el.dataset.id);
       if (item) exportDesign("gear", item);
@@ -2776,7 +2785,7 @@
     },
     item: (f, d) => act(() => api("POST", "/items", {
       id: state.forge.id, remix_id: state.forge.remix, name: d.name, slot: d.slot, rarity: d.rarity, color: d.color, accent: d.accent, pixels: forgePixels(state.forge),
-    }).then((r) => finishDesign("forge", r)), (r) => `${r ? r.name : "Gear"} forged. Pick it as a trophy, stock it in the armory or give it away.`),
+    }).then((r) => finishDesign("forge", r)), (r) => `${r ? r.name : "Gear"} forged. Tap "Add to my inventory" to wear it.`),
     look: (f, d) => act(() => {
       const m = state.model;
       return api("POST", "/looks", { id: m.id, remix_id: m.remix, kind: m.kind, name: d.name, data: modelDef(m) })
@@ -2787,6 +2796,8 @@
       price: d.price === "" || d.price == null ? null : parseInt(d.price, 10),
       color: d.color, accent: d.accent, pixels: forgePixels(state.furn),
     }).then((r) => finishDesign("furn", r)), (r) => `${r ? r.name : "Furniture"} added to the Furniture shop.`),
+    "item-swap": (f, d) => act(() => api("POST", "/items/swap", { inventory_id: +f.dataset.id, item_key: d.item_key })
+      .then((r) => { state.swapItem = null; return r; }), (r) => (r ? `${r.name} took the place of ${r.replaced}.` : "Swapped.")),
     give: (f, d) => act(() => api("POST", "/items/give", { item_key: d.item_key, player_id: +d.player_id }), `Given to ${nameOf(+d.player_id)}.`),
     bonus: (f, d) => act(() => api("POST", "/bonus", { player_id: +d.player_id, xp: +d.xp || 0, gold: +d.gold || 0, stat_point: d.stat_point || null, reason: d.reason }), (r) => `Bonus given.${r && r.stat_point ? ` +1 ${r.stat_point}!` : ""}`),
     quest: (f, d) => act(() => api("POST", "/quest", {

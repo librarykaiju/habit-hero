@@ -464,6 +464,9 @@ details > summary { cursor: pointer; font-family: var(--display); font-weight: 7
 .item-tile .icon svg { width: 80%; height: 80%; image-rendering: pixelated; }
 .item-tile .nm { font-weight: 700; line-height: 1.15; }
 .item-tile .rar { font-family: var(--display); font-size: .68rem; text-transform: uppercase; }
+.item-tile .actions { justify-content: center; gap: .35rem; }
+.item-tile .swap-form { display: grid; gap: .35rem; width: 100%; }
+.item-tile .swap-form select { width: 100%; min-width: 0; }
 .item-tile.equipped::after {
   content: "ON";
   position: absolute;

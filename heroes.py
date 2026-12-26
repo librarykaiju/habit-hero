@@ -2215,6 +2215,68 @@ def give_item(conn, data: dict, by_player) -> dict:
     return {"inventory_id": inv_id}
 
 
+def _own_design(conn, key, by_player) -> dict:
+    """A Workshop design this player may put in their own bag: one they drew,
+    or any design a game master manages. Official designs are earned instead."""
+    item = item_for_key(conn, key) if str(key or "").startswith("custom:") else None
+    if not item:
+        raise ValueError("Item not found")
+    row = conn.execute("SELECT * FROM custom_items WHERE id=?", (int(key.split(":")[1]),)).fetchone()
+    if row["official"]:
+        raise ValueError("Official designs are earned, not added. Remix it to make your own.")
+    if not by_player["is_gm"] and row["created_by"] != by_player["id"]:
+        raise PermissionError("You can only add designs you made")
+    assert_design_rights(conn, by_player, row)
+    if conn.execute("SELECT 1 FROM inventory WHERE player_id=? AND item_key=?", (by_player["id"], key)).fetchone():
+        raise ValueError(f"{row['name']} is already in your inventory")
+    return item
+
+
+def _breakable(conn, inventory_id, by_player) -> sqlite3.Row:
+    """An item in the player's own bag that was added or given for free from a
+    Workshop design. Loot, trophies and bought gear can't be broken."""
+    inv = conn.execute("SELECT * FROM inventory WHERE id=? AND player_id=?", (int(inventory_id), by_player["id"])).fetchone()
+    if not inv:
+        raise ValueError("Item not found")
+    if not can_break(conn, inv):
+        raise ValueError("Only gear drawn in the Workshop can be broken")
+    return inv
+
+
+def can_break(conn, inv) -> bool:
+    if inv["source"] not in ("workshop", "gift") or not inv["item_key"].startswith("custom:"):
+        return False
+    row = conn.execute("SELECT official FROM custom_items WHERE id=?", (int(inv["item_key"].split(":")[1]),)).fetchone()
+    return bool(row) and not row["official"]
+
+
+def add_own_item(conn, data: dict, by_player) -> dict:
+    """Put one copy of your own design in your bag, for free."""
+    item = _own_design(conn, data.get("item_key"), by_player)
+    return {"inventory_id": grant_item(conn, by_player["id"], item, "workshop"), "name": item["name"]}
+
+
+def break_item(conn, data: dict, by_player) -> dict:
+    """Take a drawn item out of the bag. The design stays in the Workshop."""
+    inv = _breakable(conn, data["inventory_id"], by_player)
+    conn.execute("DELETE FROM inventory WHERE id=?", (inv["id"],))
+    return {"broken": inv["id"], "name": inv["name"]}
+
+
+def swap_item(conn, data: dict, by_player) -> dict:
+    """Break a drawn item and put another design for the same slot in its place.
+    If the old one was worn, the new one is worn."""
+    inv = _breakable(conn, data["inventory_id"], by_player)
+    item = _own_design(conn, data.get("item_key"), by_player)
+    if item["slot"] != inv["slot"]:
+        raise ValueError("Pick a design worn in the same place")
+    conn.execute("DELETE FROM inventory WHERE id=?", (inv["id"],))
+    inv_id = grant_item(conn, by_player["id"], item, "workshop")
+    if inv["equipped"]:
+        equip_item(conn, {"inventory_id": inv_id, "equip": True}, by_player)
+    return {"inventory_id": inv_id, "name": item["name"], "replaced": inv["name"]}
+
+
 TROPHY_CHOICES = {shape: name for shape, name in loot.TROPHY_SHAPES.values()}
 
 
@@ -4369,6 +4431,12 @@ class Handler(SimpleHTTPRequestHandler):
             return delete_custom_item(conn, body, p)
         if path == "/api/items/give":
             return give_item(conn, body, p)
+        if path == "/api/items/add":
+            return add_own_item(conn, body, p)
+        if path == "/api/items/break":
+            return break_item(conn, body, p)
+        if path == "/api/items/swap":
+            return swap_item(conn, body, p)
 
         # Character modeler
         if path == "/api/looks":
