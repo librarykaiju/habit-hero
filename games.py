@@ -31,6 +31,8 @@ Rules (see the handoff section "Next feature: pet mini games"):
 import re
 from datetime import date
 
+import clock
+
 DEFAULT_PLAYS_PER_DAY = 5
 MAX_PLAYS_PER_DAY = 50
 GOLD_REWARD = 2
@@ -142,7 +144,7 @@ def player_games(conn, player, today: date | None = None) -> dict:
 
     The top-level plays_left and played_today add up all the built games.
     """
-    today = today or date.today()
+    today = today or clock.today()
     day = today.isoformat()
     limit = plays_per_day(conn)
     played = _plays_on(conn, player["id"], day)
@@ -181,7 +183,7 @@ def record_play(conn, player, game, score, today: date | None = None) -> dict:
     limit = plays_per_day(conn)
     if limit <= 0:
         raise ValueError("Games are turned off")
-    today = today or date.today()
+    today = today or clock.today()
     day = today.isoformat()
     played = _plays_on(conn, player["id"], day)
     pet = _active_pet(conn, player["id"])

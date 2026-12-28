@@ -64,6 +64,12 @@ docker compose up -d
 `compose.yaml` publishes the app on port 8082 and keeps the database in `./data`.
 Change the port mapping to suit your network.
 
+### On Cloudflare
+
+Habit Hero can also run on Cloudflare, with nothing at home to look after.
+[docs/CLOUDFLARE.md](docs/CLOUDFLARE.md) covers cost, setup, backups, moving an
+existing game there, and moving it back.
+
 ### Settings
 
 | Variable | Default | What it does |

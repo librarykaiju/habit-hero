@@ -11,3 +11,12 @@ data_test/
 private/
 .env.archive
 compose.archive.yaml
+
+# Cloudflare: generated files, local databases and local secrets
+cloudflare/build/
+cloudflare/python_modules/
+cloudflare/pylock.toml
+cloudflare/.venv/
+cloudflare/.venv-workers/
+cloudflare/.wrangler/
+cloudflare/.dev.vars*

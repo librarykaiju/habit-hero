@@ -135,7 +135,7 @@
   async function api(method, path, body) {
     const opts = { method, headers: { "Content-Type": "application/json" }, cache: "no-store" };
     if (state.token) opts.headers.Authorization = "Bearer " + state.token;
-    else if (SCREEN_KEY) opts.headers["X-Screen-Key"] = SCREEN_KEY;
+    if (SCREEN_KEY) opts.headers["X-Screen-Key"] = SCREEN_KEY; // a login still comes first
     if (body !== undefined) opts.body = JSON.stringify(body);
     let res;
     try {
@@ -148,6 +148,12 @@
     if (text) {
       // A proxy or Cloudflare error page is HTML, not our JSON: show a short message instead.
       try { data = JSON.parse(text); } catch (e) { data = { error: `Couldn't reach Habit Hero (error ${res.status}). Nothing was saved. Try again in a moment.` }; }
+    }
+    // On Cloudflare a device gives the family passcode once, before anything else. The wall
+    // screen asks for its page with its own key, so only a wrong key brings the passcode up.
+    if (res.status === 401 && data && data.passcode && !(SCREEN_KEY && path === "/setup")) {
+      showPasscode();
+      return new Promise(() => {}); // the page starts over once the passcode is right
     }
     if (!res.ok) {
       const err = new Error((data && data.error) || "HTTP " + res.status);
@@ -374,6 +380,31 @@
             ${error ? `<p class="error">${esc(error)}</p>` : ""}
           </form>`)}
       </div>`;
+  }
+
+  function showPasscode(error) {
+    if (!error && document.querySelector('[data-form="passcode"]')) return; // keep what is being typed
+    document.documentElement.style.setProperty("--hero", PILLS[4]);
+    root.innerHTML = `
+      <div class="login-wrap">
+        <div class="brand" style="justify-content:center;margin-bottom:1.5rem;"><span class="logo">${logoSvg()}</span> Habit Hero</div>
+        ${panel("Family passcode", PILLS[3], "~/castle/gate.txt", `
+          <p>Enter your family's passcode. This device will remember it.</p>
+          <form class="form" data-form="passcode">
+            <div class="form-row"><label for="f-passcode">Passcode</label><input id="f-passcode" name="passcode" type="password" autocomplete="off" autocapitalize="none" required autofocus></div>
+            <div class="actions"><button class="primary" type="submit">Open the gate</button></div>
+            ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}
+          </form>`)}
+      </div>`;
+  }
+
+  async function onPasscode(form) {
+    try {
+      await api("POST", "/gate", { passcode: formData(form).passcode });
+      location.reload();
+    } catch (err) {
+      showPasscode(err.message);
+    }
   }
 
   async function onLogin(form, firstRun) {
@@ -2744,6 +2775,7 @@
   };
 
   const forms = {
+    passcode: (f) => onPasscode(f),
     login: (f) => onLogin(f, false),
     setup: (f) => onLogin(f, true),
     character: (f, d) => {

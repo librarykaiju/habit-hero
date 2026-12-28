@@ -19,6 +19,7 @@ import json
 import math
 from datetime import date, datetime, timedelta
 
+import clock
 from heroes import (
     STATS,
     STAT_NAMES,
@@ -82,7 +83,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
     """Return the dashboard-shaped payload the existing front end expects."""
     from heroes import visible_party_ids, active_minutes_habit
 
-    today = date.today()
+    today = clock.today()
     day = today.isoformat()
     monday = week_start(today)
     visible = visible_party_ids(conn, actor)
@@ -100,7 +101,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
     # Ledger is the single source of truth for XP/gold/stats.
     ledger_rows = []
     for r in conn.execute(
-        "SELECT * FROM ledger WHERE pending=0 AND undone=0 ORDER BY created DESC LIMIT 500"
+        "SELECT * FROM ledger WHERE pending=0 AND undone=0 ORDER BY created DESC, id DESC LIMIT 500"
     ):
         owner = conn.execute("SELECT party_id, name FROM players WHERE id=?", (r["player_id"],)).fetchone()
         if owner and owner["party_id"] in visible:
@@ -189,7 +190,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
               for q in quests if _scheduled(q, today) and not _who_list(q["who"])]
 
     pending = [dict(r) for r in conn.execute(
-        "SELECT * FROM ledger WHERE pending=1 AND undone=0 ORDER BY created"
+        "SELECT * FROM ledger WHERE pending=1 AND undone=0 ORDER BY created, id"
     )]
 
     # Habits: derive ticks from ledger entries of kind='habit'.
@@ -256,7 +257,7 @@ def dashboard_rpg_payload(conn, actor) -> dict:
             wk = [dict(r) for r in conn.execute(
                 """SELECT id, player_id, log_date, amount AS minutes, by, created, updated
                    FROM ledger WHERE kind='habit' AND ref_id=? AND player_id=? AND pending=0 AND undone=0
-                   AND amount IS NOT NULL AND log_date>=? ORDER BY created DESC""",
+                   AND amount IS NOT NULL AND log_date>=? ORDER BY created DESC, id DESC""",
                 (habit["id"], pid, monday.isoformat()),
             )]
             target = habit["target"] or FIT_DEFAULT_TARGET
@@ -383,7 +384,7 @@ def translate_dashboard_op(conn, op: str, body: dict, parent: bool):
         return "/api/quest/done", {
             "quest_id": int(body["id"]),
             "player_id": pid(target),
-            "date": body.get("day") or date.today().isoformat(),
+            "date": body.get("day") or clock.today().isoformat(),
         }, actor, target_name, gm
 
     if op == "quest_undo":
@@ -489,7 +490,7 @@ def translate_dashboard_op(conn, op: str, body: dict, parent: bool):
         return "/api/habit/tick", {
             "habit_id": int(body["id"]),
             "player_id": pid(target),
-            "date": body.get("day") or date.today().isoformat(),
+            "date": body.get("day") or clock.today().isoformat(),
         }, actor, target_name, gm
 
     if op == "fit_log":
@@ -498,7 +499,7 @@ def translate_dashboard_op(conn, op: str, body: dict, parent: bool):
             "minutes": int(body.get("minutes") or 0),
             "kind": body.get("kind") or "Other",
             "note": body.get("note") or "",
-            "date": body.get("day") or date.today().isoformat(),
+            "date": body.get("day") or clock.today().isoformat(),
         }, actor, target_name, gm
 
     if op == "fit_undo":
