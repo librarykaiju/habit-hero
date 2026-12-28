@@ -169,7 +169,7 @@ rounds. Its header comment lists what a new game gives it and gets back.
 - `POST /api/approve` and `POST /api/reject` `{ledger_id}`: resolve a pending entry
 - `POST /api/bonus` `{player_id, xp?, gold?, stat_point?, reason}`: `stat_point` is a stat such as `"STR"` and raises that score by 1. Refused at 30. Undoing the bonus takes the point back
 - `POST /api/undo` `{done_id}`: game masters can undo anything in their parties; players can undo their own entries from today
-- `POST /api/settings` `{backlog_days?, kid_approval?, habit_wait_easy?, habit_wait_medium?, habit_wait_hard?, pet_drawings?, boss_on?, boss_hp_per_hero?, game_gold?, game_plays_per_day?}`
+- `POST /api/settings` `{backlog_days?, kid_approval?, habit_wait_easy?, habit_wait_medium?, habit_wait_hard?, pet_drawings?, campaign_on?, boss_on?, boss_hp_per_hero?, game_gold?, game_plays_per_day?}`
 - `POST /api/boss/skip` `{party_id?}` (game master): skip this week's party boss for the party (defaults to the game master's party). Refused once the boss was defeated. Returns `{skipped, week_start}`.
 - `POST /api/starter-pack` `{}` (game master): add the starter pack to an existing game. Anything with the same name as something already there is skipped. Returns `{added, skipped, added_total, skipped_total}` with counts by category.
 
@@ -218,6 +218,31 @@ week_start}`, or `null` when bosses are off (`boss_on = 0`) or this week is skip
   `defeat_line`); `last_hits` lists the five newest damage-dealing rows
   `{player, player_id, damage, note, when}`.
 - If the week ends with the boss standing it slips away; nothing is taken away.
+
+## Campaign
+
+Off by default (`campaign_on`). While off, `campaign` in the payload is `null` and every
+route below is a 400; nothing is deleted. The rules are in `campaign.py`.
+
+`GET /api/payload` includes `campaign`: `{party_id, finished, chapter}`. `finished` counts the
+chapters in the storybook. `chapter` is the open one or `null`: `{id, party_id, title, scene,
+next_scene, goal, deeds, filled, ending, started_on, ended_on, links: [{kind, id, title, line, deeds}],
+actions: [{id, player_id, name, body, reply_to, created, can_delete}]}`.
+
+- A deed is one finished quest, or one habit on one day by one hero, dated on or after
+  `started_on`. Pending and undone entries don't count.
+- `next_scene` is `""` until the bar has filled once; it then stays shown. Game masters also get
+  `next_scene_draft`. The wall screen never does.
+- `POST /api/chapter` (game master) `{id?, party_id?, title, scene, next_scene?, goal?, links: [{kind: "quest" | "habit", id, line?}]}`:
+  opens a chapter or changes one. One open chapter per party. `goal` is 1 to 500 (default 10) and is
+  fixed once the bar has filled. For a finished chapter only `title`, `scene`, `next_scene` and `ending` change.
+- `POST /api/chapter/end` (game master) `{chapter_id, ending}`: closes it, at any time.
+- `POST /api/chapter/delete` (game master) `{chapter_id}`: also deletes its actions.
+- `POST /api/chapter/act` `{chapter_id, body, reply_to?}`: up to 200 characters, 20 per hero per chapter.
+  `reply_to` is an action to add to; additions stay one level deep.
+- `POST /api/chapter/unact` `{action_id}`: your own, or any for a game master, while the chapter is open.
+- `GET /api/storybook` returns `{chapters}`, the finished ones, newest first.
+- Tables: `chapters`, `chapter_links`, `chapter_actions`.
 
 ## Hero rooms
 

@@ -23,6 +23,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import boss
+import campaign
 import clock
 import games
 import loot
@@ -100,6 +101,7 @@ DEFAULT_SETTINGS = {
     "pet_drawings": "0",
     "boss_on": "1",
     "boss_hp_per_hero": str(boss.DEFAULT_HP_PER_HERO),
+    "campaign_on": "0",
     "game_gold": "1",
     "game_plays_per_day": str(games.DEFAULT_PLAYS_PER_DAY),
     **push.DEFAULT_SETTINGS,
@@ -582,6 +584,7 @@ def _schema_sql() -> str:
 def _init_schema(conn: sqlite3.Connection):
     conn.executescript(_schema_sql())
     conn.executescript(push.SCHEMA)
+    conn.executescript(campaign.SCHEMA)
     for key, value in DEFAULT_SETTINGS.items():
         conn.execute(
             "INSERT OR IGNORE INTO settings (key, value, updated) VALUES (?, ?, ?)",
@@ -1334,6 +1337,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
         visible_sorted = sorted(visible)
         boss_party = visible_sorted[0] if visible_sorted else None
     boss_data = boss.boss_payload(conn, boss_party, today)
+    campaign_data = campaign.payload(conn, boss_party, player, screen=screen)
     games_data = games.player_games(conn, player, today)
 
     players = []
@@ -1420,6 +1424,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
         "pet_rules": {"brush_bond": petrules.BRUSH_BOND, "trick_stars": petrules.TRICK_STARS},
         "settings": settings,
         "boss": boss_data,
+        "campaign": campaign_data,
         "games": games_data,
         "screen_key": screen_key(conn) if player["is_gm"] else None,
         "furniture": room_data["furniture"],
@@ -3768,7 +3773,7 @@ def save_settings(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) 
                 value = str(max(boss.HP_PER_HERO_MIN, min(boss.HP_PER_HERO_MAX, int(value))))
             except (TypeError, ValueError):
                 raise ValueError("HP per hero must be a whole number")
-        elif key == "boss_on":
+        elif key in ("boss_on", "campaign_on"):
             value = "0" if str(value).strip().lower() in ("0", "false", "off", "no", "") else "1"
         elif key == "game_gold":
             value = "0" if str(value).strip().lower() in ("0", "false", "off", "no", "") else "1"
@@ -4104,6 +4109,11 @@ class Handler(SimpleHTTPRequestHandler):
                 p = self._require_player()
                 with _db_lock, _conn() as conn:
                     self._ok({"parties": list_parties(conn, p)})
+                return
+            if path == "/api/storybook":
+                p = self._require_player()
+                with _db_lock, _conn() as conn:
+                    self._ok(campaign.storybook(conn, p))
                 return
             # static files for unmatched paths
             self.path = "/index.html" if path == "/" else path
@@ -4543,6 +4553,16 @@ class Handler(SimpleHTTPRequestHandler):
             return save_settings(conn, body, p)
         if path == "/api/boss/skip":
             return skip_boss_week(conn, body, p)
+        if path == "/api/chapter":
+            return campaign.save_chapter(conn, body, p)
+        if path == "/api/chapter/end":
+            return campaign.end_chapter(conn, body, p)
+        if path == "/api/chapter/delete":
+            return campaign.delete_chapter(conn, body, p)
+        if path == "/api/chapter/act":
+            return campaign.add_action(conn, body, p)
+        if path == "/api/chapter/unact":
+            return campaign.delete_action(conn, body, p)
         if path == "/api/game/play":
             return games.record_play(conn, p, body.get("game"), body.get("score"))
         if path == "/api/starter-pack":

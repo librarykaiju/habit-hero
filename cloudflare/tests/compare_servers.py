@@ -251,6 +251,18 @@ def story(do):
     for game in [g["id"] for g in now["games"]["list"]] + ["nope"]:
         for score in (0, 12, 100000, "x", 2.5, 3, 4, 5, 6):
             P("/game/play", {"game": game, "score": score}, "kid", None)
+    P("/chapter", {"title": "Off", "scene": "x"}, "gm", 400)
+    P("/settings", {"campaign_on": True})
+    links = [{"kind": "quest", "id": quest["id"], "line": "Save the silver \u2728"}, {"kind": "habit", "id": habit["id"]}]
+    chapter = P("/chapter", {"title": "The bridge", "scene": "It is blocked.", "next_scene": "It lowers.", "goal": 2, "links": links})
+    P("/chapter", {"title": "Two", "scene": "x", "links": links}, "gm", 400)
+    said = P("/chapter/act", {"chapter_id": chapter["id"], "body": "I bow \u2728"}, "kid")
+    P("/chapter/act", {"chapter_id": chapter["id"], "body": "I bow too", "reply_to": said["id"]}, "cy")
+    oops = P("/chapter/act", {"chapter_id": chapter["id"], "body": "Oops"}, "cy")
+    P("/chapter/unact", {"action_id": oops["id"]}, "cy")
+    G("/payload", "kid")
+    P("/chapter/end", {"chapter_id": chapter["id"], "ending": "They cross."})
+    G("/storybook", "kid")
     P("/boss/skip", {}, "kid", 403)
     P("/boss/skip", {}, "gm", None)
     P("/starter-pack")
