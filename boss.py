@@ -25,6 +25,8 @@ Rules (see the handoff section "Next feature: weekly party boss"):
 
 from datetime import date, timedelta
 
+import clock
+
 DEFAULT_HP_PER_HERO = 40
 HP_PER_HERO_MIN = 1
 HP_PER_HERO_MAX = 999
@@ -84,7 +86,7 @@ BOSS_BY_ID = {b["id"]: b for b in BOSSES}
 
 def week_bounds(today: date | None = None) -> tuple[date, date]:
     """Monday and Sunday of the week containing today."""
-    today = today or date.today()
+    today = today or clock.today()
     start = today - timedelta(days=today.weekday())
     return start, start + timedelta(days=6)
 
@@ -207,7 +209,7 @@ def boss_payload(conn, party_id: int | None, today: date | None = None) -> dict 
     Also settles a defeat the first time damage reaches HP."""
     if party_id is None or not bosses_enabled(conn):
         return None
-    today = today or date.today()
+    today = today or clock.today()
     start, end = week_bounds(today)
     row = ensure_current_boss(conn, party_id, today)
     if row is None or not row["boss_id"] or row["boss_id"] not in BOSS_BY_ID:

@@ -9,9 +9,11 @@ import time
 import unittest
 import urllib.request
 from datetime import date
+from unittest import mock
 from urllib.error import HTTPError
 
 import boss
+import clock
 import heroes
 
 
@@ -357,6 +359,7 @@ class TestWeekAndRotation(BossCase):
         self.assertIsNone(boss.boss_payload(self.conn, self.party, date(2026, 12, 22)))
         self.assertEqual(self.conn.execute("SELECT COUNT(*) c FROM party_bosses").fetchone()["c"], 0)
 
+    @mock.patch.object(clock, "today", lambda: date(2026, 12, 22))
     def test_skip_this_weeks_boss(self):
         first = boss.boss_payload(self.conn, self.party, date(2026, 12, 22))
         res = heroes.skip_boss_week(self.conn, {}, self.gm)
@@ -371,6 +374,7 @@ class TestWeekAndRotation(BossCase):
         self.assertEqual(nxt["hp"], 80)
         self.assertEqual(nxt["damage"], 0)
 
+    @mock.patch.object(clock, "today", lambda: date(2026, 12, 22))
     def test_cannot_skip_after_defeat_and_only_gms_can_skip(self):
         heroes.save_settings(self.conn, {"boss_hp_per_hero": 1}, self.gm)  # 2 heroes -> 2 HP
         boss.boss_payload(self.conn, self.party, date(2026, 12, 22))

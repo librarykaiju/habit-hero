@@ -1,0 +1,25 @@
+{
+  // Habit Hero on Cloudflare. Setup steps: docs/CLOUDFLARE.md. Never put secrets in this file.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "habit-hero",
+  "main": "build/src/entry.py", // made by build.py
+  "compatibility_date": "2026-12-15",
+  "compatibility_flags": ["python_workers", "nodejs_compat"],
+  "assets": {
+    "directory": "../static",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "FAMILY", "class_name": "Family" },
+      { "name": "GATE", "class_name": "Gate" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Family", "Gate"] }],
+  "vars": {
+    "HABIT_HERO_TZ": "America/Chicago",
+    "HABIT_HERO_PUSH_CONTACT": ""
+  },
+  "observability": { "enabled": true }
+}

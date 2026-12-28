@@ -1356,7 +1356,7 @@ def buy_furniture(conn, data: dict, by_player) -> dict:
     n = heroes.now_iso()
     lid = heroes.add_ledger(
         conn, "furniture", furniture_id, player_id, player["party_id"], 0, -item["price"],
-        heroes.date.today(), by_player["name"], note=f"Bought {item['name']}",
+        heroes.clock.today(), by_player["name"], note=f"Bought {item['name']}",
     )
     cur = conn.execute(
         """INSERT INTO player_furniture (player_id, furniture_id, spot, source, ledger_id, created, updated)

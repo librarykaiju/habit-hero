@@ -23,6 +23,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import boss
+import clock
 import games
 import loot
 import pets as petrules
@@ -1067,7 +1068,7 @@ def player_stat_points(conn: sqlite3.Connection, player_id: int) -> dict:
 
 def week_summary(conn: sqlite3.Connection, player_id: int, today: date | None = None) -> dict:
     """This week's progress for one hero (Monday start), counting pending entries separately."""
-    today = today or date.today()
+    today = today or clock.today()
     start = week_start(today).isoformat()
     quests: dict[str, int] = {}
     habits: dict[str, list[str]] = {}
@@ -1359,7 +1360,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
     # ledger: recent 200 entries the viewer is allowed to see
     ledger = []
     for r in conn.execute(
-        "SELECT * FROM ledger ORDER BY created DESC LIMIT 200"
+        "SELECT * FROM ledger ORDER BY created DESC, id DESC LIMIT 200"
     ):
         owner = conn.execute("SELECT party_id FROM players WHERE id=?", (r["player_id"],)).fetchone()
         if owner and owner["party_id"] in visible:
@@ -1370,7 +1371,7 @@ def rpg_payload(conn: sqlite3.Connection, player: sqlite3.Row, today: date | Non
         for a in conn.execute(
             """SELECT a.*, l.kind, l.ref_id, l.player_id, l.log_date, l.note
                FROM approvals a JOIN ledger l ON l.id=a.ledger_id
-               WHERE a.status='pending' ORDER BY a.created"""
+               WHERE a.status='pending' ORDER BY a.created, a.id"""
         ):
             owner = conn.execute("SELECT party_id FROM players WHERE id=?", (a["player_id"],)).fetchone()
             if owner and owner["party_id"] in visible:
@@ -1537,7 +1538,7 @@ def undo_ledger(conn: sqlite3.Connection, ledger_id: int, actor_is_gm: bool = Tr
         raise ValueError("Boss defeat rewards can't be undone")
     # Non-GM can only undo their own recent entries (same calendar day)
     if not actor_is_gm:
-        if row["log_date"] != date.today().isoformat():
+        if row["log_date"] != clock.today().isoformat():
             raise PermissionError("Can only undo today's entries")
     # Refund/deduct
     _deduct_xp_gold(conn, row["player_id"], row["xp"], row["gold"])
@@ -2337,7 +2338,7 @@ def buy_armory(conn, data: dict, by_player) -> dict:
     if (p["gold"] or 0) < a["price"]:
         raise ValueError("Not enough gold")
     # Cosmetic gear for in-game gold: no approval needed.
-    lid = add_ledger(conn, "armory", a["id"], player_id, a["party_id"], 0, -a["price"], date.today(),
+    lid = add_ledger(conn, "armory", a["id"], player_id, a["party_id"], 0, -a["price"], clock.today(),
                      by_player["name"], note=f"Bought {item['name']}")
     grant_item(conn, player_id, item, "armory", ledger_id=lid, source_ref=a["id"],
                event={"type": "loot", "from": "the armory"})
@@ -2484,7 +2485,7 @@ def pet_dict(conn, pet_id_or_row) -> dict:
     d["mood"] = "egg" if row["stage"] == "egg" else petrules.mood(full, happy)
     d["color"] = row["color"] or petrules.line_color(row["line"])
     d["line_name"] = petrules.line_name(row["line"])
-    today = date.today()
+    today = clock.today()
     d["played_today"] = petrules.played_today(row["last_play"], today)
     d["brushed_today"] = petrules.did_today(row["last_brush"], today)
     d["practiced_today"] = petrules.did_today(row["last_practice"], today)
@@ -2556,7 +2557,7 @@ def play_pet(conn, data, by_player) -> dict:
         raise ValueError("Eggs can't play yet")
     if not pet["active"]:
         raise ValueError("Bring this pet out of the stable first")
-    if petrules.played_today(pet["last_play"], date.today()):
+    if petrules.played_today(pet["last_play"], clock.today()):
         raise ValueError("Already played today. Come back tomorrow!")
     _care(conn, pet, 0, petrules.PLAY_HAPPY, petrules.PLAY_BOND, played=True)
     return pet_dict(conn, pet["id"])
@@ -2569,7 +2570,7 @@ def brush_pet(conn, data, by_player) -> dict:
         raise ValueError("Eggs don't need brushing yet. Habit days will hatch it.")
     if not pet["active"]:
         raise ValueError("Bring this pet out of the stable first")
-    if petrules.did_today(pet["last_brush"], date.today()):
+    if petrules.did_today(pet["last_brush"], clock.today()):
         raise ValueError("Already brushed today. Come back tomorrow!")
     _care(conn, pet, 0, 0, petrules.BRUSH_BOND, brushed=True)
     return pet_dict(conn, pet["id"])
@@ -2586,7 +2587,7 @@ def practice_pet(conn, data, by_player) -> dict:
     trick = data.get("trick")
     if not isinstance(trick, str) or trick not in petrules.TRICK_BY_ID:
         raise ValueError("Unknown trick")
-    if petrules.did_today(pet["last_practice"], date.today()):
+    if petrules.did_today(pet["last_practice"], clock.today()):
         raise ValueError("Already practiced today. Come back tomorrow!")
     rows = {r["trick"]: r for r in conn.execute("SELECT * FROM pet_tricks WHERE pet_id=?", (pet["id"],))}
     counts = {tid: int(rows[tid]["practices"]) if tid in rows else 0 for tid in petrules.TRICK_ORDER}
@@ -2671,11 +2672,11 @@ def add_drawing_pet(conn, data, by_player) -> dict:
 
 def backlog_window(conn: sqlite3.Connection) -> date:
     days = get_int_setting(conn, "backlog_days", DEFAULT_BACKLOG_DAYS)
-    return date.today() - timedelta(days=max(0, days))
+    return clock.today() - timedelta(days=max(0, days))
 
 
 def validate_backlog_date(conn: sqlite3.Connection, d: date, allow_future: bool = False) -> date:
-    today = date.today()
+    today = clock.today()
     if not allow_future and d > today:
         raise ValueError("Cannot log future dates")
     earliest = backlog_window(conn)
@@ -2872,7 +2873,7 @@ def make_bounty(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
 
 def reopen_due_bounties(conn: sqlite3.Connection, today: date | None = None):
     """Bounties set to reopen N days after a claim come back on their own."""
-    today = today or date.today()
+    today = today or clock.today()
     for q in conn.execute("SELECT id, reopen_days FROM quests WHERE bounty=1 AND reopen_days > 0").fetchall():
         c = bounty_claim(conn, q["id"])
         if c and not c["pending"] and parse_date(c["log_date"]) + timedelta(days=q["reopen_days"]) <= today:
@@ -2899,7 +2900,7 @@ def do_quest(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> di
         raise ValueError("Quest not found")
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to log for this player")
-    d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
+    d = validate_backlog_date(conn, parse_date(data.get("date", clock.today().isoformat())))
 
     done_this_week = count_done_this_week(conn, quest_id, player_id, "quest", d)
     if quest["hidden"]:
@@ -3057,7 +3058,7 @@ def tick_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         raise ValueError("This habit counts an amount. Log an amount instead")
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to log for this player")
-    d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
+    d = validate_backlog_date(conn, parse_date(data.get("date", clock.today().isoformat())))
 
     if count_done_on_date(conn, habit_id, player_id, "habit", d) > 0:
         raise ValueError("Habit already ticked for this date")
@@ -3100,7 +3101,7 @@ def log_habit_amount(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Ro
         raise ValueError("This habit counts once a day. Tick it instead")
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to log for this player")
-    d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
+    d = validate_backlog_date(conn, parse_date(data.get("date", clock.today().isoformat())))
     what = (data.get("what") or "").strip()
     if what and what not in FIT_KINDS:
         raise ValueError("Pick an activity from the list")
@@ -3175,7 +3176,7 @@ def habit_ideas(conn: sqlite3.Connection, player: sqlite3.Row) -> list[dict]:
 
 def habit_pick_status(conn: sqlite3.Connection, player_id: int, today: date | None = None) -> dict:
     """The hero's open request, and the first day they can add another habit."""
-    today = today or date.today()
+    today = today or clock.today()
     waiting = conn.execute(
         "SELECT id, habit_id, title, diff FROM habit_picks WHERE player_id=? AND status='pending' ORDER BY id LIMIT 1",
         (player_id,)).fetchone()
@@ -3201,7 +3202,7 @@ def habit_requests(conn: sqlite3.Connection, player: sqlite3.Row, visible: set[i
 
 def pick_habit(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row, today: date | None = None) -> dict:
     """A player asks to add a habit from the list. Kids wait for a game master."""
-    today = today or date.today()
+    today = today or clock.today()
     habit = conn.execute("SELECT * FROM habits WHERE id=? AND template=1", (int(data["habit_id"]),)).fetchone()
     if not habit or habit["party_id"] not in (None, by_player["party_id"]):
         raise ValueError("That habit isn't on the list any more")
@@ -3260,7 +3261,7 @@ def resolve_habit_pick(conn: sqlite3.Connection, data: dict, by_player: sqlite3.
         raise ValueError("That request was already answered")
     assert_gm_scope(conn, by_player, row["party_id"])
     if approved:
-        return _add_picked_habit(conn, row["id"], today or date.today())
+        return _add_picked_habit(conn, row["id"], today or clock.today())
     conn.execute("UPDATE habit_picks SET status='declined', updated=? WHERE id=?", (now_iso(), row["id"]))
     return {"pick_id": row["id"], "declined": True}
 
@@ -3329,7 +3330,7 @@ def progress_goal(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) 
         "UPDATE goals SET progress=?, status=?, updated=? WHERE id=?",
         (progress, status, now_iso(), goal_id),
     )
-    d = date.today()
+    d = clock.today()
     if progress >= 1:
         pending = entry_needs_approval(conn, by_player, goal["player_id"])
         lid = add_ledger(
@@ -3527,7 +3528,7 @@ def log_fitness(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) ->
         raise ValueError("Minutes must be positive")
     if not player_visible(conn, by_player, player_id):
         raise PermissionError("Not allowed to log for this player")
-    d = validate_backlog_date(conn, parse_date(data.get("date", date.today().isoformat())))
+    d = validate_backlog_date(conn, parse_date(data.get("date", clock.today().isoformat())))
     habit = active_minutes_habit(conn, player_id, create=True)
     res = log_habit_amount(
         conn, {"habit_id": habit["id"], "player_id": player_id, "amount": minutes, "date": d.isoformat()}, by_player
@@ -3562,7 +3563,7 @@ def set_fitness_target(conn: sqlite3.Connection, data: dict, by_player: sqlite3.
         raise PermissionError("Not allowed to set target for this player")
     habit = active_minutes_habit(conn, player_id, create=True)
     conn.execute("UPDATE habits SET target=?, updated=? WHERE id=?", (target, now_iso(), habit["id"]))
-    week = week_start(date.today()).isoformat()
+    week = week_start(clock.today()).isoformat()
     conn.execute(
         """INSERT INTO fitness_targets (player_id, target, week, created, updated)
            VALUES (?, ?, ?, ?, ?)
@@ -3659,7 +3660,7 @@ def redeem_reward(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) 
         reward["party_id"],
         0,
         -reward["price"],
-        date.today(),
+        clock.today(),
         by_player["name"],
         pending=pending,
         note=reward["title"],
@@ -3724,7 +3725,7 @@ def give_bonus(conn: sqlite3.Connection, data: dict, by_player: sqlite3.Row) -> 
         None,
         xp,
         gold,
-        date.today(),
+        clock.today(),
         by_player["name"],
         pending=False,
         note=reason,

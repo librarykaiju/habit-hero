@@ -1,0 +1,10 @@
+[project]
+name = "habit-hero-cloudflare"
+version = "1.0.0"
+description = "Habit Hero as a Cloudflare Worker. The home server version doesn't use this folder."
+requires-python = ">=3.12"
+# Cloudflare's Python has no time zone list of its own.
+dependencies = ["tzdata"]
+
+[dependency-groups]
+dev = ["workers-py==1.17.10", "workers-runtime-sdk==1.9.7"]

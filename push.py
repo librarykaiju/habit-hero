@@ -126,6 +126,15 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
+def _new_pair() -> tuple[str, str]:
+    """A fresh (private, public) key pair. On Cloudflare the Worker swaps in its own version."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    private = _b64(key.private_numbers().private_value.to_bytes(32, "big"))
+    public = _b64(key.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint))
+    return private, public
+
+
 def keys(conn: sqlite3.Connection) -> sqlite3.Row | None:
     """This server's push key pair, made on first use.
 
@@ -138,10 +147,7 @@ def keys(conn: sqlite3.Connection) -> sqlite3.Row | None:
     row = conn.execute("SELECT * FROM push_keys WHERE id=1").fetchone()
     if row:
         return row
-    key = ec.generate_private_key(ec.SECP256R1())
-    private = _b64(key.private_numbers().private_value.to_bytes(32, "big"))
-    public = _b64(key.public_key().public_bytes(
-        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint))
+    private, public = _new_pair()
     conn.execute("INSERT INTO push_keys (id, private_key, public_key, created) VALUES (1, ?, ?, ?)",
                  (private, public, _utc_now().isoformat()))
     return conn.execute("SELECT * FROM push_keys WHERE id=1").fetchone()
@@ -415,6 +421,39 @@ def due_jobs(conn: sqlite3.Connection, now: datetime) -> list[dict]:
                      "ttl": ttl if category != "test" else MIN_TTL, "tries": max(r["tries"] for r in rows),
                      "devices": [dict(d) for d in devices]})
     return jobs
+
+
+def next_due(conn: sqlite3.Connection, now: datetime) -> datetime | None:
+    """When the next queued alert may go out, or None when nothing is queued.
+
+    The home server just looks every WORKER_SECONDS. Cloudflare uses this to
+    sleep until there is something to send.
+    """
+    groups: dict = {}
+    for r in conn.execute("SELECT player_id, category, not_before FROM push_queue"):
+        groups.setdefault((r["player_id"], r["category"]), []).append(r["not_before"])
+    times = []
+    for (player_id, category), waits in groups.items():
+        when = max([now] + [datetime.fromisoformat(w) for w in waits if w])
+        if category == "approvals":
+            last = conn.execute("SELECT last_sent FROM push_prefs WHERE player_id=? AND category=?",
+                                (player_id, category)).fetchone()
+            if last and last["last_sent"]:
+                when = max(when, datetime.fromisoformat(last["last_sent"]) + APPROVAL_BATCH)
+        if category != "test":
+            when = _after_quiet(conn, when)
+        times.append(when)
+    return min(times) if times else None
+
+
+def _after_quiet(conn: sqlite3.Connection, when: datetime) -> datetime:
+    """`when`, or the end of quiet hours if it falls inside them."""
+    if not quiet_state(conn, when)[0]:
+        return when
+    end = _quiet_setting(conn)[1]
+    local = when.replace(tzinfo=timezone.utc).astimezone(ZONE)
+    minutes = (end - (local.hour * 60 + local.minute)) % 1440
+    return when.replace(second=0, microsecond=0) + timedelta(minutes=minutes)
 
 
 def _drop(conn: sqlite3.Connection, queue_ids):

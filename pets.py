@@ -25,6 +25,8 @@ Pure functions; heroes.py owns the database rows.
 
 from datetime import date, datetime, timezone
 
+import clock
+
 METER_MAX = 100
 METER_FLOOR = 20
 DRIFT_PER_DAY = 20
@@ -151,7 +153,7 @@ def did_today(timestamp: str | None, today: date) -> bool:
         return timestamp[:10] == today.isoformat()
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
-    return when.astimezone().date() == today
+    return clock.local(when).date() == today
 
 
 def played_today(last_play: str | None, today: date) -> bool:
