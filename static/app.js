@@ -26,6 +26,7 @@
   const TABS = [
     { id: "character", label: "Character sheet", color: PILLS[4] },
     { id: "bounty", label: "Bounty board", color: PILLS[3] },
+    { id: "story", label: "Story", color: PILLS[7], when: () => !!state.payload.campaign },
     { id: "shop", label: "Reward shop", color: PILLS[5] },
     { id: "inventory", label: "Inventory", color: PILLS[6] },
     { id: "pet", label: "Pet", color: PILLS[0] },
@@ -456,7 +457,8 @@
       if (HH.initGame) HH.initGame(state.playGame);
       return;
     }
-    const tabs = TABS.filter((t) => !t.gm || me.is_gm);
+    const tabs = TABS.filter((t) => (!t.gm || me.is_gm) && (!t.when || t.when()));
+    const storyWaiting = !!HH.storyWaiting && HH.storyWaiting(state);
     if (state.tab !== "settings" && !tabs.find((t) => t.id === state.tab)) state.tab = "character";
     const lp = levelProgress(me.xp);
     const pendingCount = waitingCount();
@@ -483,7 +485,7 @@
       </button>
       <div id="main-menu" class="menu ${state.menuOpen ? "open" : ""}">
         <nav class="tab-bar" role="tablist">
-          ${tabs.map((t) => `<button role="tab" aria-selected="${t.id === state.tab}" style="--tab-color:${t.color}" data-act="tab" data-tab="${t.id}">${esc(t.label)}${t.id === "gm" && pendingCount ? `<span class="badge">${pendingCount}</span>` : ""}${t.id === "messages" && unreadCount ? `<span class="badge msg-badge" title="Unread messages">${unreadCount}</span>` : ""}</button>`).join("")}
+          ${tabs.map((t) => `<button role="tab" aria-selected="${t.id === state.tab}" style="--tab-color:${t.color}" data-act="tab" data-tab="${t.id}">${esc(t.label)}${t.id === "gm" && pendingCount ? `<span class="badge">${pendingCount}</span>` : ""}${t.id === "messages" && unreadCount ? `<span class="badge msg-badge" title="Unread messages">${unreadCount}</span>` : ""}${t.id === "story" && storyWaiting ? `<span class="badge story-badge" title="Your hero hasn't acted yet">!</span>` : ""}</button>`).join("")}
         </nav>
         <div class="menu-links">
           <a class="pill" href="party.html">Party view</a>
@@ -500,6 +502,7 @@
 
   function renderTab(id) {
     if (id === "bounty") return renderBounty();
+    if (id === "story") return HH.renderStory(ctx());
     if (id === "shop") return renderGoldShop();
     if (id === "inventory") return HH.renderInventory ? HH.renderInventory(ctx()) : panel("Inventory", PILLS[6], "~/loot/inventory.txt", `<p class="empty">Loot and gear will show up here.</p>`);
     if (id === "pet") return HH.renderPet ? HH.renderPet(ctx()) : panel("Pet", PILLS[0], "~/pets/stable.txt", `<p class="empty">Your pet will show up here.</p>`);
@@ -572,7 +575,7 @@
 
   // Shared helpers handed to the inventory / pet / room renderers.
   function ctx() {
-    return { state, esc, panel, titleBar, bar, options, PILLS, STATS, STAT_NAMES, fmtDay, today, plural, nameOf, setting, slug, heroColor };
+    return { state, esc, panel, titleBar, bar, options, PILLS, STATS, STAT_NAMES, fmtDay, today, plural, nameOf, setting, slug, heroColor, messageTime };
   }
 
   // ------------------------------------------------------------------ character sheet
@@ -742,7 +745,7 @@
       const stat = q.stat || jsonList(q.stats)[0] || "DEX";
       const mine = q.claimed_by_id === state.me.id;
       return `<div class="card ${q.claimed_by ? "done" : ""}">
-        <div class="card-head"><h5>${esc(q.title)}</h5><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span></div>
+        <div class="card-head"><h5>${esc(q.title)}</h5><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span></div>${HH.storyLine(state.payload, "quest", q.id)}
         <div class="meta"><span class="num">+${q.xp} XP</span>·<span class="num">+${q.gold} gold</span>·<span>${esc(stat)}</span></div>
         ${q.claimed_by
           ? `<div class="meta"><strong>${mine ? "You claimed it" : `Claimed by ${esc(q.claimed_by)}`}</strong>·<span>${esc(fmtDay(q.claimed_on))}</span>${q.claim_pending ? `·<span class="pill tag">waiting</span>` : ""}</div>
@@ -766,7 +769,7 @@
       const full = done >= q.repeats;
       const stat = q.stat || jsonList(q.stats)[0] || "DEX";
       return `<div class="card ${full ? "done" : ""}">
-        <div class="card-head"><h5>${esc(q.title)}</h5><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span></div>
+        <div class="card-head"><h5>${esc(q.title)}</h5><span class="pill tag diff-${esc(q.diff)}">${esc(q.diff)}</span></div>${HH.storyLine(state.payload, "quest", q.id)}
         <div class="meta"><span class="num">+${q.xp} XP</span>·<span class="num">+${q.gold} gold</span>·<span>${esc(stat)}</span>·<span>${done}/${q.repeats} this week</span></div>
         ${full ? `<div class="meta"><strong>Done for this week.</strong></div>` : `<form class="actions" data-form="quest-done" data-id="${q.id}">${dateSelect("date")}<button class="small primary" type="submit">Done!</button></form>`}
       </div>`;
@@ -837,7 +840,7 @@
     if (!habits.length) body = `<p class="empty">No habits yet.</p>`;
     else {
       const row = (x) => `<div class="habit-row ${x.met ? "met" : ""} ${x.amount ? "amount" : ""}">
-        <div class="habit-info"><div class="habit-name">${esc(x.h.title)}</div><div class="habit-sub"><span class="pill tag">${esc(x.h.stat)}</span> ${progress(x)}${x.met ? ", aim met" : ""}</div></div>
+        <div class="habit-info"><div class="habit-name">${esc(x.h.title)}</div>${HH.storyLine(state.payload, "habit", x.h.id)}<div class="habit-sub"><span class="pill tag">${esc(x.h.stat)}</span> ${progress(x)}${x.met ? ", aim met" : ""}</div></div>
         ${x.amount ? `<div class="habit-amount">${bar(pct(x), PILLS[4], true)}${habitAmountForm(x.h, x.unit)}</div>`
           : `<div class="week">${days.map((d) => habitTickButton(x.h, d, x.done, x.wait, t, earliest)).join("")}</div>`}
       </div>`;
@@ -924,19 +927,21 @@
 
   // The game master page is split into sections, so each one fits on a screen
   // instead of one long two-column page.
-  const GM_SECTIONS = [["today", "Today"], ["quests", "Quests"], ["habits", "Habits"], ["rewards", "Rewards"],
+  const GM_SECTIONS = [["today", "Today"], ["quests", "Quests"], ["habits", "Habits"], ["story", "Story"], ["rewards", "Rewards"],
     ["heroes", "Heroes"], ["settings", "Settings"], ["history", "History"]];
+  const gmSections = () => GM_SECTIONS.filter(([k]) => k !== "story" || state.payload.campaign);
   const waitingCount = () => (state.payload.pending || []).length + (state.payload.habit_requests || []).length;
   function renderGM() {
     if (!state.me.is_gm) return "";
-    const cur = GM_SECTIONS.some(([k]) => k === state.gmSection) ? state.gmSection : "today";
+    const cur = gmSections().some(([k]) => k === state.gmSection) ? state.gmSection : "today";
     const pending = waitingCount();
-    const tabs = `<div class="workshop-tabs gm-tabs" role="tablist">${GM_SECTIONS.map(([k, label]) =>
+    const tabs = `<div class="workshop-tabs gm-tabs" role="tablist">${gmSections().map(([k, label]) =>
       `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? "primary" : ""}" data-act="gm-section" data-tab="${k}">${label}${k === "today" && pending ? `<span class="badge">${pending}</span>` : ""}</button>`).join("")}</div>`;
     const body = {
       today: () => `<div class="grid two"><div class="stack">${gmHabitRequests()}${gmApprovals()}${gmGoals()}</div><div class="stack">${gmLogForParty()}${gmBonus()}</div></div>`,
       quests: gmQuests,
       habits: gmHabits,
+      story: () => HH.gmStory(ctx()),
       rewards: gmRewards,
       heroes: () => `<div class="grid two"><div class="stack">${gmPlayers()}</div><div class="stack">${gmParties()}</div></div>`,
       settings: gmSettings,
@@ -2474,6 +2479,7 @@
     const bossOn = !["0", "false", "off", ""].includes(String(setting("boss_on", "1")));
     const bossHp = parseInt(setting("boss_hp_per_hero", "40"), 10) || 40;
     const boss = state.payload.boss;
+    const campaignOn = !["0", "false", "off", ""].includes(String(setting("campaign_on", "0")));
     const gameGold = !["0", "false", "off", ""].includes(String(setting("game_gold", "1")));
     const gamePlays = setting("game_plays_per_day", "5");
     const bossStatus = !bossOn ? ""
@@ -2497,6 +2503,9 @@
         <div class="form-row"><label>Boss</label><label><input type="checkbox" name="boss_on" ${bossOn ? "checked" : ""}> a weekly boss for the whole party to fight together</label></div>
         <div class="form-row"><label>HP per hero</label><input type="number" name="boss_hp_per_hero" min="1" max="999" value="${bossHp}"><span class="muted small-text">boss HP = this × heroes in the party</span></div>
         <p class="muted small-text">Every action that earns XP deals damage (XP ÷ 5). Beating the boss pays every helper +10 gold and a treat. If it is still standing on Sunday it slips away and nothing is lost.</p>
+        <div class="section-head" style="margin-top:.4rem"><h4>Campaign</h4></div>
+        <div class="form-row"><label>Story</label><label><input type="checkbox" name="campaign_on" ${campaignOn ? "checked" : ""}> chapters you write and the party answers together</label></div>
+        <p class="muted small-text">On adds a Story tab for everyone and a Story section here, where you write. Off hides it all and keeps everything you wrote.</p>
         <div class="section-head" style="margin-top:.4rem"><h4>Pet mini games</h4></div>
         <div class="form-row"><label>Rounds a day</label><input type="number" name="game_plays_per_day" min="0" max="50" value="${esc(gamePlays)}"><span class="muted small-text">per hero, for each game; 0 turns mini games off</span></div>
         <div class="form-row"><label>Gold</label><label><input type="checkbox" name="game_gold" ${gameGold ? "checked" : ""}> +2 gold for reaching a game's goal (once a day, across all the games)</label></div>
@@ -2863,7 +2872,7 @@
     settings: (f, d) => act(() => api("POST", "/settings", {
       backlog_days: parseInt(d.backlog_days, 10) || 0, kid_approval: !!d.kid_approval, pet_drawings: !!d.pet_drawings,
       habit_wait_easy: +d.habit_wait_easy, habit_wait_medium: +d.habit_wait_medium, habit_wait_hard: +d.habit_wait_hard,
-      boss_on: !!d.boss_on, boss_hp_per_hero: parseInt(d.boss_hp_per_hero, 10) || 40,
+      campaign_on: !!d.campaign_on, boss_on: !!d.boss_on, boss_hp_per_hero: parseInt(d.boss_hp_per_hero, 10) || 40,
       game_gold: !!d.game_gold, quiet_start: d.quiet_start, quiet_end: d.quiet_end,
       game_plays_per_day: Number.isFinite(parseInt(d.game_plays_per_day, 10)) ? parseInt(d.game_plays_per_day, 10) : 5,
     }), "Settings saved."),
@@ -2871,7 +2880,8 @@
   };
 
   // items.js and creatures.js add their own handlers here.
-  Object.assign(actions, HH.pushActions);
+  Object.assign(actions, HH.pushActions, HH.storyActions);
+  Object.assign(forms, HH.storyForms);
   HH.actions = actions;
   HH.forms = forms;
   HH.act = act;
@@ -3250,7 +3260,7 @@
           </div>
           <div class="party-side">
             ${bossPanelHtml(payload, bossHurt)}
-            ${panel("From the bookshelf", PILLS[7], "", `<div id="party-quote"></div>`)}
+            ${HH.partyStory(ctx()) || panel("From the bookshelf", PILLS[7], "", `<div id="party-quote"></div>`)}
             ${panel("This week", PILLS[6], "", weekBody)}
             ${panel("Today in the party", PILLS[1], "", feedBody)}
             ${panel("Bounty board", PILLS[3], "", bountyBody)}
@@ -3363,7 +3373,8 @@
     // Don't wipe a half-filled form, a drawing, a pet game, a pet care session, an open field guide or a half-typed message.
     const msgDraft = document.querySelector('[data-form="message"] textarea');
     if (!manual && (busyTyping() || state.tab === "workshop" || document.querySelector(".game-full") ||
-        document.querySelector(".pet-stage.brushing, .train-dock, .fg-overlay") || (msgDraft && msgDraft.value.trim()))) return;
+        document.querySelector(".pet-stage.brushing, .train-dock, .fg-overlay") || (msgDraft && msgDraft.value.trim()) ||
+        (HH.storyDrafting && HH.storyDrafting()))) return;
     freshening = true;
     try {
       if (await newVersionOut()) { location.reload(); return; }

@@ -25,6 +25,7 @@ build step.
 - **Rewards and an armory** where gold buys real-life treats (approved by the game master) or gear.
 - **Game master tools**: approval queue, logging for several kids and days at once, bonuses (XP, gold or a stat point), undo, and settings for backlog days and kid approval.
 - **Party view** for a wall tablet or TV, refreshing every 30 seconds.
+- **Campaign** (off until you turn it on in Settings). The game master writes a chapter and links real quests and habits to it. Players answer with what their heroes do, everyone's deeds fill one shared bar, and finished chapters go in a storybook.
 - **Party messages** between family members: messages to the whole party show on the kitchen screen; private messages stay only between the sender and recipient.
 - **Phone alerts** for new messages and, for game masters, things to approve. Each player turns them on per device under Settings and picks which ones they want. Alerts name the sender, never the message, and wait during quiet hours.
 - Works on phones.

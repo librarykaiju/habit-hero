@@ -1666,3 +1666,36 @@ body.kiosk .party-messages .panel-body { gap: .4rem; }
 body.kiosk .party-message { font-size: 1.06rem; gap: .3rem .55rem; }
 body.kiosk .party-message .msg-from { font-size: .84rem; padding: 0 .35rem; }
 body.kiosk .party-message-time { font-size: .74rem; }
+
+/* ---------- Campaign: Story tab, game master's Story section, party page panel ---------- */
+.story-page { max-width: 48rem; margin-inline: auto; }
+.story-text { font-family: Georgia, "Times New Roman", serif; font-size: 1.1rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.story-line { display: block; color: var(--heading); font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: .92rem; line-height: 1.35; overflow-wrap: anywhere; }
+.story-next { margin-top: 1rem; }
+.story-deeds { margin-top: 1rem; }
+.story-links { margin-top: .75rem; }
+.story-links ul { margin: .5rem 0; padding-left: 1.1rem; display: grid; gap: .45rem; }
+.story-links li > .muted { display: block; }
+.story-gm { margin-top: .75rem; }
+.story-page textarea, .story-field input, .story-field textarea { width: 100%; max-width: 100%; min-width: 0; resize: vertical; line-height: 1.45; }
+.story-field { display: grid; gap: .25rem; }
+.story-to { display: flex; align-items: center; justify-content: space-between; gap: .5rem; border-left: 4px solid var(--c6); padding-left: .6rem; font-size: .92rem; overflow-wrap: anywhere; }
+.story-to > span { min-width: 0; }
+.story-to button { flex: none; }
+.story-actions { display: grid; gap: .75rem; margin: 1rem 0; }
+.story-thread { display: grid; gap: .45rem; min-width: 0; }
+.story-action { border: 2px solid var(--ink); background: var(--paper); padding: .5rem .65rem; display: grid; gap: .3rem; min-width: 0; }
+.story-more { display: grid; gap: .45rem; margin-left: 1.25rem; min-width: 0; }
+.story-action-foot { display: flex; flex-wrap: wrap; gap: .4rem; }
+.story-chapter + .story-chapter { margin-top: .75rem; }
+.story-chapter > summary { font-weight: 700; }
+.story-chapter > .story-text { margin-top: .75rem; }
+.story-fix { margin-top: .5rem; }
+.story-pick { display: grid; gap: .3rem; padding: .3rem 0; }
+.story-pick > input { width: 100%; min-width: 0; }
+.story-pick:not(:has(input:checked)) > input { display: none; }
+.tab-bar .badge.story-badge { background: var(--c4); }
+/* The wall screen has to fit on one page, so long scenes are cut there. */
+.party-story .story-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: normal; font-size: 1rem; line-height: 1.4; }
+.party-story .story-deeds { margin-top: .5rem; }
+.party-action { margin: .35rem 0 0; font-size: .9rem; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }

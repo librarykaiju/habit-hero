@@ -236,7 +236,7 @@ class TestClock(unittest.TestCase):
             self.assertFalse(pets.did_today("2026-12-28T07:00:00", date(2026, 12, 27)))
 
     def test_no_other_way_to_ask_for_today(self):
-        for name in ("heroes", "boss", "games", "pets", "rooms", "dashboard_compat", "push", "starter_pack", "official_art"):
+        for name in ("heroes", "boss", "campaign", "games", "pets", "rooms", "dashboard_compat", "push", "starter_pack", "official_art"):
             text = (FOLDER.parent / f"{name}.py").read_text(encoding="utf-8")
             self.assertNotIn("date.today()", text, name)
             self.assertNotIn(".astimezone()", text, name)

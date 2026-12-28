@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "build" / "src"
-GAME = ("heroes", "boss", "clock", "dashboard_compat", "games", "loot", "official_art", "pets", "push", "rooms",
+GAME = ("heroes", "boss", "campaign", "clock", "dashboard_compat", "games", "loot", "official_art", "pets", "push", "rooms",
         "starter_pack")
 
 
