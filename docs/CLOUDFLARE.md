@@ -13,12 +13,13 @@ home with Python or Docker doesn't use that folder at all.
 ## What it costs
 
 The **free plan is enough for a trial**, and maybe for a family that only uses phones.
-**With a wall screen, plan on the Workers Paid plan, $5 a month.**
+**With a wall screen that stays on, expect to need the Workers Paid plan, $5 a month,
+as your history grows.**
 
 The limit that matters is database rows read: 5 million a day on the free plan. One
-page load read about 11,000 rows for a made-up family of four with two months of
-play, and that grows slowly as history builds up. A wall screen refreshes every
-minute, which comes to about 15 million a day. Past the limit, the app stops working
+page load reads about 2,000 rows for a family of four in its first weeks, and about
+11,000 after two months of heavy play. A wall screen refreshes every minute, so left on
+all day it goes from about 3 million rows a day to 15 million. Past the limit, the app stops working
 until the next day (midnight UTC). Nothing is lost.
 
 The paid plan includes 25 billion rows a month, far more than one family uses. Check
@@ -134,7 +135,8 @@ and each hero's XP, gold and items.
 python data_tool.py copy --url https://hero.example.com --family home --db ../data/habithero.db
 ```
 
-`compare` does only the checking. Differences are normal once people have played.
+`compare` does only the checking. Differences are normal once anyone has opened the
+app: even its own start-up checks can update the time on a row.
 
 **Rewind.** Cloudflare can put a family's database back to any moment in the last
 30 days. Everything after that moment is undone. It prints a code that undoes the

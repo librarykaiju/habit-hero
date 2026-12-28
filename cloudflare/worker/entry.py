@@ -53,6 +53,9 @@ INDEXES = (
     "CREATE INDEX IF NOT EXISTS cf_ledger_stat ON ledger(player_id, stat_point) WHERE stat_point IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS cf_ledger_new ON ledger(created, id)",
 )
+# A game that was just copied in. The start-up checks wait until someone opens it, because they
+# can touch a row, and the copy gets compared with the original first.
+COPIED = "copied"
 _ready = False
 
 
@@ -205,12 +208,15 @@ class Family(DurableObject):
     def _run(self, work):
         return cfdb.transaction(self.ctx.storage, self.conn, work)
 
-    def _start(self):
+    def _start(self, copying=False):
         """Bring the database up to date, once per new version rather than each time this wakes."""
         _prepare(self.env)
         if self.started:
             return
-        if self.ctx.storage.kv.get("build") != BUILD_ID:
+        build = self.ctx.storage.kv.get("build")
+        if copying and build == COPIED:
+            return
+        if build != BUILD_ID:
             def work():
                 heroes.init_db()
                 for sql in INDEXES:
@@ -226,7 +232,7 @@ class Family(DurableObject):
         headers = [(k, v) for k, v in request.headers.items() if k.lower() != FAMILY_HEADER.lower()]
         raw = bytes(await request.bytes()) if request.method not in ("GET", "HEAD") else b""
         families = gate.load_families(_setting(self.env, "FAMILIES"))
-        self._start()
+        self._start(copying=url.path.startswith("/_admin/"))
         if url.path.startswith("/_admin/"):
             return await self._admin(url.path[len("/_admin/"):], dict(parse_qsl(url.query)), raw)
 
@@ -278,7 +284,7 @@ class Family(DurableObject):
         except heroes.sqlite3.Error as e:
             return _json(400, {"error": f"The database refused that: {e}. Nothing was changed."})
         if action == "import/finish":
-            storage.kv.put("build", "")  # run the usual start-up checks on the copied game
+            storage.kv.put("build", COPIED)
             self.started = False
             await self._plan_alerts()
         # Changes whenever anything is written, so an export can tell if the game moved under it.
