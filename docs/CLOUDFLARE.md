@@ -12,11 +12,17 @@ home with Python or Docker doesn't use that folder at all.
 
 ## What it costs
 
-Plan on the **Workers Paid plan, $5 a month**. The free plan allows 10 ms of
-computing per request. Checking one PIN safely takes about 40 ms and loading the
-app about 100 ms (measured on a PC, not on Cloudflare), so the free plan is likely
-to refuse logins. One family's use is far below what the paid plan includes. Check
-[Cloudflare's prices](https://developers.cloudflare.com/workers/platform/pricing/)
+The **free plan is enough for a trial**, and maybe for a family that only uses phones.
+**With a wall screen, plan on the Workers Paid plan, $5 a month.**
+
+The limit that matters is database rows read: 5 million a day on the free plan. One
+page load read about 11,000 rows for a made-up family of four with two months of
+play, and that grows slowly as history builds up. A wall screen refreshes every
+minute, which comes to about 15 million a day. Past the limit, the app stops working
+until the next day (midnight UTC). Nothing is lost.
+
+The paid plan includes 25 billion rows a month, far more than one family uses. Check
+[Cloudflare's prices](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 before you sign up.
 
 ## Set it up
@@ -45,7 +51,8 @@ uv run pywrangler deploy --name habit-hero-trial
 ```
 
 It prints an address ending in `workers.dev`. It answers "isn't set up yet" until
-it has its secrets. Add `--name habit-hero-trial` to every `pywrangler` command
+it has its secrets. For the first minute or so after a deploy or a new secret, some
+requests may still get the old answer or an error. Wait and try again. Add `--name habit-hero-trial` to every `pywrangler` command
 that is meant for the trial. Delete it when you are done:
 `uv run pywrangler delete --name habit-hero-trial`. That deletes its data too.
 
@@ -137,8 +144,8 @@ rewind, so keep it.
 python data_tool.py rewind --url https://hero.example.com --family home --to "2027-01-05 18:30"
 ```
 
-This can't be tried on your own computer, only once deployed, so practise on the
-trial before you need it.
+This only works once deployed, not on your own computer. Practise on the trial
+before you need it.
 
 **Restore a backup file.** Add a new family name with a new passcode to `FAMILIES`
 (two families can't share a passcode), `copy` the backup into it, and check it.
@@ -211,5 +218,6 @@ Each file explains how to run it.
 - The passcode screen.
 - Wrong passcodes: ten in 15 minutes and that internet address waits, even with the
   right one. Devices that are already in aren't affected.
+- The Worker adds a few database indexes, because Cloudflare counts every row read.
 - Alerts go out when they are due instead of being checked for on a timer.
 - `import_dashboard.py` works on a file. Run it at home, then `copy`.

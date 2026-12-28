@@ -45,6 +45,14 @@ cfpush.install()
 MAX_BODY = 1_000_000  # the same as heroes.read_body
 MAX_ADMIN_BODY = 8_000_000
 FAMILY_HEADER = "X-HH-Family"
+# Cloudflare limits (and past a point charges for) every row a query looks at. Without these, one
+# page load reads the family's whole history dozens of times. A home server doesn't need them.
+INDEXES = (
+    "CREATE INDEX IF NOT EXISTS cf_ledger_ref ON ledger(kind, ref_id)",
+    "CREATE INDEX IF NOT EXISTS cf_ledger_day ON ledger(player_id, log_date)",
+    "CREATE INDEX IF NOT EXISTS cf_ledger_stat ON ledger(player_id, stat_point) WHERE stat_point IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS cf_ledger_new ON ledger(created, id)",
+)
 _ready = False
 
 
@@ -205,6 +213,8 @@ class Family(DurableObject):
         if self.ctx.storage.kv.get("build") != BUILD_ID:
             def work():
                 heroes.init_db()
+                for sql in INDEXES:
+                    self.conn.execute(sql)
                 self.ctx.storage.kv.put("build", BUILD_ID)
             self._run(work)
         self.started = True
